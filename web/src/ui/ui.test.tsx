@@ -88,6 +88,29 @@ describe('ActionBar', () => {
     await until(() => !h.store.getState().training);
   });
 
+  it('changes Stop and greys out Good job! after the kid helps, and shows Made it home!', async () => {
+    const h = await makeHandle();
+    act(() => {
+      h.game.setMode('try');
+      h.game.tick();
+    });
+    mount(h, <ActionBar />);
+    expect(screen.getByText('Stop')).toBeTruthy();
+    expect(screen.getByText('Good job! (did it alone)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Good job!' })).toHaveProperty('disabled', false);
+    h.controls.press('brainling', 'left');
+    act(() => {
+      h.game.tick();
+    });
+    expect(screen.getByText('Stop & learn my help')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Good job!' })).toHaveProperty('disabled', true);
+    expect(screen.queryByText('🎉 Made it home!')).toBeNull();
+    act(() => {
+      h.store.setState({ madeIt: true, tryActive: false });
+    });
+    expect(screen.getByText('🎉 Made it home!')).toBeTruthy();
+  });
+
   it('offers Stop, Go and Good job! in Try', async () => {
     const h = await makeHandle();
     act(() => {

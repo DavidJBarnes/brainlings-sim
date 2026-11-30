@@ -32,6 +32,10 @@ export interface UiState {
   praiseFrames: number;
   /** The kid currently has the wheel. */
   wheel: boolean;
+  /** The kid took the wheel at least once in the current (or last) Try. */
+  helped: boolean;
+  /** The current (or last) Try delivered a ball onto the home pad. */
+  madeIt: boolean;
   /** Increments on every celebration (confetti, happy wiggle). */
   celebrate: number;
   /** Loss of the most recent training run. */
@@ -58,6 +62,8 @@ export function createAppStore(
     tryActive: false,
     praiseFrames: 0,
     wheel: false,
+    helped: false,
+    madeIt: false,
     celebrate: 0,
     lastLoss: null,
     parentOpen: false,

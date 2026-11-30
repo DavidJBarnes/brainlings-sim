@@ -18,6 +18,8 @@ export function ActionBar() {
   const tryActive = useUi((s) => s.tryActive);
   const praise = useUi((s) => s.praiseFrames);
   const training = useUi((s) => s.training);
+  const helped = useUi((s) => s.helped);
+  const madeIt = useUi((s) => s.madeIt);
 
   if (mode === 'build') {
     return (
@@ -49,6 +51,7 @@ export function ActionBar() {
         )}
         <IconButton
           label="Done"
+          caption="Done & learn"
           tip="Done: finish showing, then your Brainling learns from it"
           side="top"
           disabled={!recording || training}
@@ -62,11 +65,24 @@ export function ActionBar() {
     );
   }
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-end gap-2">
+      {madeIt && !tryActive && (
+        <span
+          role="status"
+          className="self-center rounded-full bg-amber-300 px-3 py-1 font-bold text-amber-950 shadow"
+        >
+          🎉 Made it home!
+        </span>
+      )}
       {tryActive ? (
         <IconButton
           label="Stop"
-          tip="Stop this try (if you helped, it learns from your help)"
+          caption={helped ? 'Stop & learn my help' : 'Stop'}
+          tip={
+            helped
+              ? 'Stop: your Brainling learns from the part you drove'
+              : 'Stop this try (nothing is learned unless you helped or press Good job!)'
+          }
           side="top"
           onClick={() => {
             game.stopTry();
@@ -77,6 +93,7 @@ export function ActionBar() {
       ) : (
         <IconButton
           label="Go"
+          caption="Go"
           tip="Go: start a new try in a slightly shuffled arena"
           side="top"
           onClick={() => {
@@ -88,9 +105,14 @@ export function ActionBar() {
       )}
       <IconButton
         label="Good job!"
-        tip="Good job! It did well: learn from this try"
+        caption="Good job! (did it alone)"
+        tip={
+          helped
+            ? 'You helped this time, so it learns from your help instead. Good job! is for tries it does all by itself.'
+            : 'Good job! It did it by itself: learn from what it did'
+        }
         side="top"
-        disabled={praise === 0}
+        disabled={praise === 0 || helped}
         onClick={() => {
           game.goodJob();
         }}
