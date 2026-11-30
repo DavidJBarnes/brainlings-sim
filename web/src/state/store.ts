@@ -35,6 +35,8 @@ export interface UiState {
   muted: boolean;
   /** Brain glow visibility. */
   glow: boolean;
+  /** On-screen controls footer open. */
+  padsOpen: boolean;
   /** False after a failed save. */
   saveOk: boolean;
   /** A training run is in progress. */
@@ -72,7 +74,7 @@ export type AppStore = StoreApi<UiState>;
 
 /** Creates the store with initial values. */
 export function createAppStore(
-  init: Pick<UiState, 'slots' | 'activeSlot' | 'world' | 'layout' | 'muted' | 'glow'>,
+  init: Pick<UiState, 'slots' | 'activeSlot' | 'world' | 'layout' | 'muted' | 'glow' | 'padsOpen'>,
 ): AppStore {
   return createStore<UiState>(() => ({
     mode: 'build',

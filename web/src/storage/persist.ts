@@ -9,7 +9,7 @@ export const SavedStateSchema = z.object({
   slots: z.array(SlotSchema.nullable()).length(3),
   activeSlot: z.number().int().min(0).max(2),
   world: z.string(),
-  settings: z.object({ muted: z.boolean(), glow: z.boolean() }),
+  settings: z.object({ muted: z.boolean(), glow: z.boolean(), pads: z.boolean().default(false) }),
 });
 /** The autosaved app state. */
 export type SavedState = z.infer<typeof SavedStateSchema>;

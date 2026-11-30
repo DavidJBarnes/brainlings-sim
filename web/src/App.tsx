@@ -3,7 +3,7 @@ import { attachKeyboard } from './input/controls';
 import { GameContext, type GameHandle } from './scene/GameContext';
 import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
-import { ControlPad } from './ui/ControlPad';
+import { ControlsFooter } from './ui/ControlsFooter';
 import { Confetti, Thinking } from './ui/Overlays';
 import { ParentPanel } from './ui/ParentPanel';
 import { ResultModal } from './ui/ResultModal';
@@ -23,12 +23,11 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
             <TopBar />
             <Thinking />
           </div>
-          <div className="flex items-end justify-between gap-2 p-3">
-            <ControlPad who="avatar" />
-            <div className="pointer-events-auto">
+          <div className="flex flex-col items-center">
+            <div className="pointer-events-auto px-3 pb-2">
               <ActionBar />
             </div>
-            <ControlPad who="brainling" />
+            <ControlsFooter />
           </div>
         </div>
         <ResultModal />

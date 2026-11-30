@@ -71,6 +71,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     layout,
     muted: saved?.settings.muted ?? false,
     glow: saved?.settings.glow ?? true,
+    padsOpen: saved?.settings.pads ?? false,
   });
   try {
     session.brain_load(slots[activeSlot]?.brain ?? '');
@@ -113,7 +114,8 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       s.activeSlot === p.activeSlot &&
       s.layout === p.layout &&
       s.muted === p.muted &&
-      s.glow === p.glow
+      s.glow === p.glow &&
+      s.padsOpen === p.padsOpen
     ) {
       return;
     }
@@ -121,7 +123,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       slots: s.slots,
       activeSlot: s.activeSlot,
       world: s.layout,
-      settings: { muted: s.muted, glow: s.glow },
+      settings: { muted: s.muted, glow: s.glow, pads: s.padsOpen },
     }).then((ok) => {
       store.setState({ saveOk: ok });
     });
