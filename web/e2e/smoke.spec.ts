@@ -50,6 +50,10 @@ test('build, teach, train, try', async ({ page }) => {
   await page.getByRole('button', { name: 'Done' }).click();
   await expect.poll(() => countEvents(page, 'teach_end')).toBe(1);
   await expect.poll(() => countEvents(page, 'train_complete'), { timeout: 15_000 }).toBe(1);
+  const trained = await page.evaluate(() =>
+    (window as unknown as Hooks).__brainlings?.events().find((e) => e.type === 'train_complete'),
+  );
+  console.log('train_complete', JSON.stringify(trained?.data));
 
   // Try: the Brainling acts on its own.
   await page.getByRole('button', { name: 'Try' }).click();
