@@ -157,7 +157,7 @@ pub fn apply(world: &mut World, action: Action) -> Outcome {
     match action {
         Action::Forward | Action::TurnLeft | Action::TurnRight => {
             let (x, z, h) = next_pose(b.x, b.z, b.heading, action);
-            if !world.blocked(x, z, BODY_RADIUS, Body::Brainling) {
+            if let Some((x, z)) = world.slide(b.x, b.z, x, z, Body::Brainling) {
                 world.brainling.x = x;
                 world.brainling.z = z;
                 world.brainling.heading = h;
@@ -256,6 +256,59 @@ mod tests {
         .unwrap();
         apply(&mut w, Action::Forward);
         assert!((w.brainling.x - 10.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn glancing_a_wall_slides_along_it() {
+        // Wall cell (11, 10) spans x 11..12, z 10..11. Heading 30° toward it, mostly +x.
+        let mut w = World::default();
+        w.brainling.x = 10.55;
+        w.brainling.z = 9.9;
+        w.brainling.heading = 30f32.to_radians();
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::Wall,
+            x: 11,
+            z: 10,
+        })
+        .unwrap();
+        apply(&mut w, Action::Forward);
+        // The x part would hit the wall: it slides along z instead of stopping dead.
+        assert!((w.brainling.x - 10.55).abs() < 1e-6);
+        assert!(w.brainling.z > 9.9);
+        // Head-on, nothing is free: it stays put.
+        let mut head_on = World::default();
+        head_on.brainling.x = 10.55;
+        head_on.brainling.z = 10.5;
+        head_on
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 11,
+                z: 10,
+            })
+            .unwrap();
+        apply(&mut head_on, Action::Forward);
+        assert!((head_on.brainling.x - 10.55).abs() < 1e-6 && (head_on.brainling.z - 10.5).abs() < 1e-6);
+        // Mostly-z movement tries the z axis first.
+        let mut steep = World::default();
+        steep.brainling.x = 10.5;
+        steep.brainling.z = 9.55;
+        steep.brainling.heading = 60f32.to_radians();
+        steep
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 10,
+                z: 10,
+            })
+            .unwrap();
+        apply(&mut steep, Action::Forward);
+        assert!(steep.brainling.x > 10.5 && (steep.brainling.z - 9.55).abs() < 1e-6);
+        // Pushed into a corner, both axes are blocked: it stays put.
+        let mut corner = World::default();
+        corner.brainling.x = 0.4;
+        corner.brainling.z = 0.4;
+        corner.brainling.heading = 225f32.to_radians();
+        apply(&mut corner, Action::Forward);
+        assert!((corner.brainling.x - 0.4).abs() < 1e-6 && (corner.brainling.z - 0.4).abs() < 1e-6);
     }
 
     #[test]
