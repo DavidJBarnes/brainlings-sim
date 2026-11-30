@@ -66,7 +66,7 @@ The touch pads live in a footer that is hidden by default. Tap **🎮 Show contr
 
 Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
 
-In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 16 sensor rays glows with how much it influenced the chosen action. 🔊 mutes everything: the sound effects and the soft background tune that plays during a Try. All audio is synthesized with Web Audio; there are no audio files.
+In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 16 sensor rays glows with how much it influenced the chosen action. 🔊 mutes everything: the sound effects, the soft background tune that plays during a Try, and the Brainling's own little noises. Those are a thud and "oof" when it bumps into something, quiet footsteps, a "hmph" when it grabs at nothing or has no room to drop, and a puzzled "hm?" when it has been going nowhere on its own for a few seconds. All audio is synthesized with Web Audio; there are no audio files.
 
 ## Parent panel
 
