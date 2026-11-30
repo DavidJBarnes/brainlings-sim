@@ -8,7 +8,8 @@ export type Cue =
   | 'bump'
   | 'step'
   | 'grunt'
-  | 'confused';
+  | 'confused'
+  | 'tick';
 
 /** The subset of Web Audio the synth needs. */
 export interface AudioLike {
@@ -60,6 +61,8 @@ export const RECIPES: Record<Cue, Note[]> = {
   step: [{ from: 1300, to: 900, at: 0, dur: 0.03, type: 'triangle', vol: 0.025 }],
   // Low "hmph".
   grunt: [{ from: 170, to: 120, at: 0, dur: 0.16, type: 'square', vol: 0.04 }],
+  // Soft clock tick for the last seconds of a Try.
+  tick: [{ from: 1800, to: 1700, at: 0, dur: 0.04, type: 'sine', vol: 0.05 }],
   // Questioning "hm… hm?" warble.
   confused: [
     { from: 340, to: 310, at: 0, dur: 0.14, type: 'sine', vol: 0.08 },

@@ -38,7 +38,7 @@ describe('persistence', () => {
     slots: [slot, null, null],
     activeSlot: 0,
     world: '{}',
-    settings: { muted: true, glow: false, pads: true },
+    settings: { muted: true, glow: false, pads: true, tryTicks: 300 },
   };
 
   it('saves and loads', async () => {

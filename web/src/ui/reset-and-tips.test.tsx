@@ -98,7 +98,7 @@ describe('reset', () => {
         slots: [null, null, null],
         activeSlot: 0,
         world: '{}',
-        settings: { muted: false, glow: true, pads: false },
+        settings: { muted: false, glow: true, pads: false, tryTicks: 600 },
       }),
     ).toBe(true);
     expect(await clearState(kv)).toBe(true);

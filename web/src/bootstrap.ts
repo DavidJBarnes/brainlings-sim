@@ -6,7 +6,7 @@ import type { GameHandle } from './scene/GameContext';
 import { TrainerClient, type WorkerLike } from './sim/trainerClient';
 import { parseWorld } from './sim/types';
 import { Session, dataset_append, dataset_len, fresh_brain, loadSim } from './sim/wasm';
-import { Game } from './state/game';
+import { Game, TRY_TICKS } from './state/game';
 import { createAppStore } from './state/store';
 import { COLORS, type Slot } from './storage/brainlingFile';
 import type { KV } from './storage/kv';
@@ -76,6 +76,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     muted: saved?.settings.muted ?? false,
     glow: saved?.settings.glow ?? true,
     padsOpen: saved?.settings.pads ?? false,
+    tryLimit: saved?.settings.tryTicks ?? TRY_TICKS,
   });
   try {
     session.brain_load(slots[activeSlot]?.brain ?? '');
@@ -134,7 +135,8 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       s.layout === p.layout &&
       s.muted === p.muted &&
       s.glow === p.glow &&
-      s.padsOpen === p.padsOpen
+      s.padsOpen === p.padsOpen &&
+      s.tryLimit === p.tryLimit
     ) {
       return;
     }
@@ -142,7 +144,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       slots: s.slots,
       activeSlot: s.activeSlot,
       world: s.layout,
-      settings: { muted: s.muted, glow: s.glow, pads: s.padsOpen },
+      settings: { muted: s.muted, glow: s.glow, pads: s.padsOpen, tryTicks: s.tryLimit },
     }).then((ok) => {
       store.setState({ saveOk: ok });
     });

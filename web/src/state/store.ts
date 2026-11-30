@@ -13,6 +13,8 @@ export interface TryResult {
   stars: number;
   /** The Brainling's star total after this Try. */
   total: number;
+  /** The Try clock ran out before a delivery. */
+  timeUp: boolean;
 }
 import type { Mode, ObjectKind, World } from '../sim/types';
 import { DEFAULT_VIEW, type View } from '../scene/view';
@@ -37,6 +39,10 @@ export interface UiState {
   glow: boolean;
   /** On-screen controls footer open. */
   padsOpen: boolean;
+  /** Try time limit in ticks (10 per second); saved with the course. */
+  tryLimit: number;
+  /** Ticks left on the Try clock (paused while the kid has the wheel). */
+  ticksLeft: number;
   /** False after a failed save. */
   saveOk: boolean;
   /** A training run is in progress. */
@@ -74,7 +80,10 @@ export type AppStore = StoreApi<UiState>;
 
 /** Creates the store with initial values. */
 export function createAppStore(
-  init: Pick<UiState, 'slots' | 'activeSlot' | 'world' | 'layout' | 'muted' | 'glow' | 'padsOpen'>,
+  init: Pick<
+    UiState,
+    'slots' | 'activeSlot' | 'world' | 'layout' | 'muted' | 'glow' | 'padsOpen' | 'tryLimit'
+  >,
 ): AppStore {
   return createStore<UiState>(() => ({
     mode: 'build',
@@ -89,6 +98,7 @@ export function createAppStore(
     madeIt: false,
     result: null,
     retryAfterTraining: false,
+    ticksLeft: 0,
     celebrate: 0,
     lastLoss: null,
     parentOpen: false,
