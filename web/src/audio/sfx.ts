@@ -36,6 +36,11 @@ interface Note {
   vol?: number;
 }
 
+/** Default peak level of a note. */
+export const BASE_LEVEL = 0.18;
+/** Overall effects boost (playtests found everything a little quiet). */
+export const SFX_BOOST = 1.4;
+
 /** Note recipes per cue. */
 export const RECIPES: Record<Cue, Note[]> = {
   'learn-done': [{ from: 400, to: 1200, at: 0, dur: 0.35, type: 'sine' }],
@@ -99,7 +104,7 @@ export function createSfx(makeContext: () => AudioLike | null): Sfx {
         osc.frequency.setValueAtTime(n.from, t0 + n.at);
         osc.frequency.exponentialRampToValueAtTime(n.to, t0 + n.at + n.dur);
         gain.gain.setValueAtTime(0.0001, t0 + n.at);
-        gain.gain.exponentialRampToValueAtTime(n.vol ?? 0.18, t0 + n.at + 0.01);
+        gain.gain.exponentialRampToValueAtTime((n.vol ?? BASE_LEVEL) * SFX_BOOST, t0 + n.at + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.at + n.dur);
         osc.connect(gain);
         gain.connect(ctx.destination);

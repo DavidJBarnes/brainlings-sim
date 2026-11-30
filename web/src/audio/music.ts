@@ -29,7 +29,7 @@ export const browserTimer: Timer = {
 };
 
 /** Overall music volume: well under the sound effects. */
-export const MUSIC_VOLUME = 0.05;
+export const MUSIC_VOLUME = 0.07;
 /** Seconds per step (eighth notes at 104 bpm). */
 export const STEP_SECONDS = 60 / 104 / 2;
 /** How far ahead notes are scheduled. */

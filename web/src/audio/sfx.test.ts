@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeAudio } from '../test/harness';
-import { RECIPES, browserAudio, createSfx, type Cue } from './sfx';
+import { BASE_LEVEL, RECIPES, SFX_BOOST, browserAudio, createSfx, type Cue } from './sfx';
 
 describe('sfx', () => {
   it('plays every cue unless muted', () => {
@@ -31,5 +31,38 @@ describe('sfx', () => {
     vi.stubGlobal('AudioContext', vi.fn());
     expect(browserAudio()).toBeTruthy();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('levels', () => {
+  it('boosts every cue by the same factor, keeping their balance', () => {
+    const peaks: number[] = [];
+    const gainParam = {
+      setValueAtTime: () => undefined,
+      exponentialRampToValueAtTime: (v: number) => {
+        peaks.push(v);
+      },
+    };
+    const freqParam = { setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined };
+    const ctx = {
+      currentTime: 0,
+      destination: {} as AudioNode,
+      resume: () => Promise.resolve(),
+      createOscillator: () =>
+        ({
+          type: 'sine',
+          frequency: freqParam,
+          connect: () => undefined,
+          start: () => undefined,
+          stop: () => undefined,
+        }) as unknown as OscillatorNode,
+      createGain: () => ({ gain: gainParam, connect: () => undefined }) as unknown as GainNode,
+    };
+    createSfx(() => ctx).play('grab');
+    expect(Math.max(...peaks)).toBeCloseTo(BASE_LEVEL * SFX_BOOST);
+    peaks.length = 0;
+    createSfx(() => ctx).play('step');
+    expect(Math.max(...peaks)).toBeCloseTo(0.025 * SFX_BOOST);
+    expect(SFX_BOOST).toBeGreaterThan(1);
   });
 });
