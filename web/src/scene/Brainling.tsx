@@ -3,6 +3,7 @@ import { RoundedBox } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Plane, Vector3, type Group } from 'three';
 import { fromThree, gazeAngle, lerpPose, moved, toThree } from './coords';
+import { brainlingHidden } from './seeThrough';
 import { useGame, useUi } from './GameContext';
 
 const GROUND = new Plane(new Vector3(0, 1, 0), 0);
@@ -56,10 +57,11 @@ export function Brainling() {
   const body = useRef<Group>(null);
   const eyes = useRef<Group>(null);
   const pupils = useRef<Group[]>([]);
+  const xray = useRef<Group>(null);
   const anim = useRef<Anim>({ nextBlink: 3, blinkUntil: 0, celebrateSeen: 0, celebrateUntil: 0 });
   const drag = useDrag('brainling');
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     const t = clock.elapsedTime;
     const s = store.getState();
     const a = anim.current;
@@ -77,6 +79,10 @@ export function Brainling() {
     }
     const hop = walking ? Math.abs(Math.sin(t * 14)) * 0.15 : 0;
     root.current?.position.set(x, hop, z);
+    if (xray.current) {
+      const cam = [camera.position.x, camera.position.y, camera.position.z] as const;
+      xray.current.visible = brainlingHidden(cam, x, z, s.world);
+    }
     root.current?.rotation.set(0, pose.heading + (happy ? Math.sin(t * 25) * 0.3 : 0), 0);
     body.current?.scale.set(1, 1 - hop * 0.6, 1 + hop * 0.4);
 
@@ -92,6 +98,13 @@ export function Brainling() {
 
   return (
     <group ref={root} name="brainling" scale={1.4} {...drag}>
+      {/* X-ray silhouette, drawn on top of everything while a wall hides the Brainling. */}
+      <group ref={xray} visible={false} name="xray">
+        <mesh position={[0, 0.55, 0]} renderOrder={10}>
+          <boxGeometry args={[0.72, 0.95, 0.72]} />
+          <meshBasicMaterial color={color} transparent opacity={0.45} depthTest={false} depthWrite={false} />
+        </mesh>
+      </group>
       <group ref={body}>
         <RoundedBox args={[0.7, 0.45, 0.7]} radius={0.15} position={[0, 0.35, 0]} castShadow>
           <meshStandardMaterial color={color} roughness={0.5} />

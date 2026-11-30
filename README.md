@@ -54,6 +54,10 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
 | Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
 
+**Camera.** In Build the camera frames the whole arena. In Teach and Try it moves closer and follows the Brainling. Scroll or pinch to zoom, and right-drag (mouse) or two-finger drag (touch) to turn and tilt the view. 🎥 resets it. Any wall that hides the Brainling turns see-through, and the Brainling shows a tinted outline. The controls don't depend on the camera, because "forward" is always the way the Brainling faces.
+
+**Grabbing.** Grab picks up a ball within 0.8 units and 45° of straight ahead, or one directly under the Brainling, whichever way it faces. The spec's 30° proved too finicky in playtests.
+
 Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
 
 In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 16 sensor rays glows with how much it influenced the chosen action. 🔊 mutes.

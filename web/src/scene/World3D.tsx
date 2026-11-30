@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
 import { Arena } from './Arena';
 import { Avatar } from './Avatar';
 import { Brainling } from './Brainling';
-import { toThree } from './coords';
+import { lerpPose, toThree } from './coords';
 import { useGame } from './GameContext';
 import { Objects } from './Objects';
 import { Rays } from './Rays';
+import { FOLLOW_ZOOM, cameraPosition, damp, fitDistance } from './view';
+import { ViewInput, attachViewInput } from './viewInput';
 
 /** Debug hooks exposed to the Playwright smoke test. */
 export interface DebugHooks {
@@ -24,15 +26,34 @@ function Ticker() {
   return null;
 }
 
-/** Frames the whole arena for the current aspect ratio and exposes cell→screen for tests. */
+/** Follows the Brainling in Teach and Try, frames the arena in Build, and applies the kid's orbit and zoom. */
 function CameraRig({ hooks }: { hooks: DebugHooks }) {
   const { camera, size } = useThree();
+  const { game, store } = useGame();
+  const current = useRef<{ tx: number; tz: number; dist: number } | null>(null);
+
+  useFrame((_, dt) => {
+    const s = store.getState();
+    const base = fitDistance(size.width / Math.max(size.height, 1));
+    let goal = { tx: 0, tz: 0, dist: base * s.view.zoom };
+    if (s.mode !== 'build') {
+      const pose = lerpPose(game.prev.brainling, game.curr.brainling, game.alpha);
+      const [bx, bz] = toThree(pose.x, pose.z);
+      goal = { tx: bx, tz: bz, dist: base * FOLLOW_ZOOM * s.view.zoom };
+    }
+    const c = current.current ?? goal;
+    current.current = {
+      tx: damp(c.tx, goal.tx, dt),
+      tz: damp(c.tz, goal.tz, dt),
+      dist: damp(c.dist, goal.dist, dt),
+    };
+    const { tx, tz, dist } = current.current;
+    camera.position.set(...cameraPosition(tx, tz, dist, s.view));
+    camera.lookAt(tx, 0, tz);
+    camera.updateMatrixWorld();
+  });
+
   useEffect(() => {
-    const aspect = size.width / Math.max(size.height, 1);
-    const dist = aspect < 1 ? 26 / aspect : 26;
-    camera.position.set(0, dist * 0.85, dist * 0.6);
-    camera.lookAt(0, 0, 0);
-    camera.updateProjectionMatrix();
     hooks.cellToScreen = (cx, cz) => {
       const [x, z] = toThree(cx + 0.5, cz + 0.5);
       const v = new Vector3(x, 0, z).project(camera);
@@ -42,11 +63,29 @@ function CameraRig({ hooks }: { hooks: DebugHooks }) {
   return null;
 }
 
+/** Wheel / pinch zoom and right-drag / two-finger orbit on the canvas element. */
+function ViewControls() {
+  const { store } = useGame();
+  const el = useThree((s) => s.gl.domElement) as HTMLElement | undefined;
+  useEffect(() => {
+    if (!el?.addEventListener) return;
+    const input = new ViewInput(
+      () => store.getState().view,
+      (view) => {
+        store.setState({ view });
+      },
+    );
+    return attachViewInput(el, input);
+  }, [el, store]);
+  return null;
+}
+
 /** Everything inside the canvas: lights, arena, objects, characters and rays. */
 export function World3D({ hooks = {} }: { hooks?: DebugHooks }) {
   return (
     <>
       <CameraRig hooks={hooks} />
+      <ViewControls />
       <Ticker />
       <color attach="background" args={['#bfe8ff']} />
       <ambientLight intensity={0.7} />

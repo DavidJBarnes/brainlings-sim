@@ -29,6 +29,11 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(h.store.getState().muted).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sound on' }));
+    act(() => {
+      h.store.setState({ view: { yaw: 1, pitch: 1, zoom: 0.5 } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
+    expect(h.store.getState().view.zoom).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Brainlings' }));
     expect(h.store.getState().slotsOpen).toBe(true);
     expect(screen.queryByText('not saved')).toBeNull();

@@ -1,6 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Slot } from '../storage/brainlingFile';
 import type { Mode, ObjectKind, World } from '../sim/types';
+import { DEFAULT_VIEW, type View } from '../scene/view';
 
 /** UI-facing application state. */
 export interface UiState {
@@ -44,6 +45,8 @@ export interface UiState {
   parentOpen: boolean;
   /** Slot panel open. */
   slotsOpen: boolean;
+  /** Camera orbit and zoom chosen by the kid. */
+  view: View;
 }
 
 /** The store type. */
@@ -68,6 +71,7 @@ export function createAppStore(
     lastLoss: null,
     parentOpen: false,
     slotsOpen: false,
+    view: DEFAULT_VIEW,
     ...init,
   }));
 }
