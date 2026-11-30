@@ -93,37 +93,24 @@ describe('ActionBar', () => {
     await until(() => !h.store.getState().training);
   });
 
-  it('changes Stop and greys out Good job! after the kid helps', async () => {
+  it('shows only Stop during a Try, captioned for help, and nothing between Tries', async () => {
     const h = await makeHandle();
     act(() => {
       h.game.setMode('try');
       h.game.tick();
     });
-    mount(h, <ActionBar />);
+    const { container } = mount(h, <ActionBar />);
     expect(screen.getByText('Stop')).toBeTruthy();
-    expect(screen.getByText('Good job! (did it alone)')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Good job!' })).toHaveProperty('disabled', false);
+    expect(screen.queryByRole('button', { name: 'Good job!' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go' })).toBeNull();
     h.controls.press('brainling', 'left');
     act(() => {
       h.game.tick();
     });
     expect(screen.getByText('Stop & learn my help')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Good job!' })).toHaveProperty('disabled', true);
-  });
-
-  it('offers Stop, Go and Good job! in Try', async () => {
-    const h = await makeHandle();
-    act(() => {
-      h.game.setMode('try');
-      h.game.tick();
-    });
-    mount(h, <ActionBar />);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(h.store.getState().tryActive).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Good job!' }));
-    expect(h.store.getState().celebrate).toBe(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
-    expect(h.store.getState().tryActive).toBe(true);
+    expect(container.textContent).toBe('');
     await until(() => !h.store.getState().training);
   });
 });

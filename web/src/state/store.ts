@@ -53,6 +53,8 @@ export interface UiState {
   madeIt: boolean;
   /** Result of the last Try, while its modal is showing. */
   result: TryResult | null;
+  /** "Good job! Try again" was pressed: the next Try starts once training finishes. */
+  retryAfterTraining: boolean;
   /** Increments on every celebration (confetti, happy wiggle). */
   celebrate: number;
   /** Loss of the most recent training run. */
@@ -84,6 +86,7 @@ export function createAppStore(
     helped: false,
     madeIt: false,
     result: null,
+    retryAfterTraining: false,
     celebrate: 0,
     lastLoss: null,
     parentOpen: false,

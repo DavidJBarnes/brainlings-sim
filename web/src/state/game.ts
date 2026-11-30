@@ -243,7 +243,7 @@ export class Game {
     if (from === mode) return;
     if (from === 'teach') this.cancelTeach();
     if (from === 'try' && this.s.tryActive) this.stopTry();
-    this.d.store.setState({ mode, result: null });
+    this.d.store.setState({ mode, result: null, retryAfterTraining: false });
     this.log('mode_change', { from, to: mode });
     if (mode === 'teach') this.newTeachRound();
     if (mode === 'try') this.startTry();
@@ -325,8 +325,8 @@ export class Game {
       total: this.activeSlot()?.stars ?? 0,
     };
     this.cheering = 0;
-    // The modal appears for a completed trick and whenever the kid stepped in.
-    this.d.store.setState({ tryActive: false, wheel: false, result: delivered || helped ? result : null });
+    // Every Try ends in the result modal, which holds all the next-step actions.
+    this.d.store.setState({ tryActive: false, wheel: false, result });
     this.log('try_end', { ticks: this.tryTick, corrections, autonomousFrames: autonomous, delivered, stars });
     if (corrections > 0) {
       this.appendFrames(this.corrections, SampleKind.Correction);
@@ -346,9 +346,17 @@ export class Game {
     this.requestTraining();
   }
 
-  /** Closes the result modal. */
-  dismissResult(): void {
-    this.d.store.setState({ result: null });
+  /** "Good job! Try again": praise this Try, then start the next one once the Brainling has learned,
+   *  so the new attempt uses the updated brain. */
+  praiseAndRetry(): void {
+    this.goodJob();
+    if (this.s.training) this.d.store.setState({ retryAfterTraining: true });
+    else this.startTry();
+  }
+
+  /** "Teach more": leave Try for Teach. */
+  teachMore(): void {
+    this.setMode('teach');
   }
 
   /** Appends a recording to the active slot's dataset and clears it. */
@@ -402,6 +410,9 @@ export class Game {
         if (this.trainPending) {
           this.trainPending = false;
           this.requestTraining();
+        } else if (this.s.retryAfterTraining) {
+          this.d.store.setState({ retryAfterTraining: false });
+          this.startTry();
         }
       });
   }

@@ -16,7 +16,6 @@ export function ActionBar() {
   const palette = useUi((s) => s.palette);
   const recording = useUi((s) => s.recording);
   const tryActive = useUi((s) => s.tryActive);
-  const praise = useUi((s) => s.praiseFrames);
   const training = useUi((s) => s.training);
   const helped = useUi((s) => s.helped);
 
@@ -63,53 +62,22 @@ export function ActionBar() {
       </div>
     );
   }
+  // Between Tries every next step lives in the result modal, so only Stop shows here.
+  if (!tryActive) return null;
   return (
     <div className="flex items-end gap-2">
-      {tryActive ? (
-        <IconButton
-          label="Stop"
-          caption={helped ? 'Stop & learn my help' : 'Stop'}
-          tip={
-            helped
-              ? 'Stop: your Brainling learns from the part you drove'
-              : 'Stop this try (nothing is learned unless you helped or press Good job!)'
-          }
-          side="top"
-          onClick={() => {
-            game.stopTry();
-          }}
-        >
-          ⏹️
-        </IconButton>
-      ) : (
-        <IconButton
-          label="Go"
-          caption="Go"
-          tip="Go: start a new try in a slightly shuffled arena"
-          side="top"
-          onClick={() => {
-            game.startTry();
-          }}
-        >
-          ▶️
-        </IconButton>
-      )}
       <IconButton
-        label="Good job!"
-        caption="Good job! (did it alone)"
+        label="Stop"
+        caption={helped ? 'Stop & learn my help' : 'Stop'}
         tip={
-          helped
-            ? 'You helped this time, so it learns from your help instead. Good job! is for tries it does all by itself.'
-            : 'Good job! It did it by itself: learn from what it did'
+          helped ? 'Stop: your Brainling learns from the part you drove' : 'Stop this try and see how it did'
         }
         side="top"
-        disabled={praise === 0 || helped}
         onClick={() => {
-          game.goodJob();
+          game.stopTry();
         }}
-        className="w-20"
       >
-        ⭐
+        ⏹️
       </IconButton>
     </div>
   );

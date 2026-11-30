@@ -7,10 +7,13 @@ The loop:
 1. **Build**: place walls, balls, a home pad and spooky blocks in a 20 × 20 arena.
 2. **Teach**: drive the Brainling to show it a trick. Recording starts on your first Brainling input and stops on ✅ Done, which also trains. Each demo starts from a slightly shuffled copy of your Build layout (the same jitter as Try), so a few demos cover a few different starting positions. Idle ticks between your last input and Done are dropped so the Brainling doesn't learn to sit still at the end.
 3. **Think**: the Brainling's neural network (119 → 48 → 48 → 6) trains in a Web Worker for up to 1.5 s.
-4. **Try**: the Brainling performs on its own in a slightly shuffled arena. ▶️ **Go** starts a Try, and ⏹ **Stop** ends it. A Try also ends on its own after 600 ticks, or one second after a ball lands on the home pad.🎉 _Made it home!_).
-   When a Try ends, a small modal shows how it went. **Trick completed!** appears when a ball reached home. A solo run earns ⭐⭐⭐, a run where the Brainling made at least half the moves earns ⭐⭐, and a run with lots of help earns ⭐. Stars add up per Brainling and are shown in the slot panel. After a solo run, the modal's call to action is **⭐ Good job! Learn from this**. If you helped, the same modal (or **Thanks for helping!** if the ball didn't make it home) explains that it's learning from your help and offers **Try again**.
+4. **Try**: the Brainling performs on its own in a slightly shuffled arena. Entering 🚀 Try starts a Try, and during it the bottom bar shows only ⏹ **Stop**. A Try also ends on its own after 600 ticks, or one second after a ball lands on the home pad.
+   Every Try ends in a small modal that holds all the next steps, each with one big button and small links:
+   - **Trick completed!** (solo, ⭐⭐⭐): the big button is **⭐ Good job! Try again**. It praises the Try, waits while the Brainling learns (🧠 Learning…), then starts the next Try with the updated brain. The small links are _Try again without praising_ and _Teach more_.
+   - **Trick completed!** with your help (⭐⭐ when the Brainling made at least half the moves, ⭐ otherwise), **Thanks for helping!** (you helped, no delivery), or **Not quite yet** (no help, no delivery): the big button is **▶️ Try again**, and the link is _Teach more_.
+   - Stars add up per Brainling and are shown in the slot panel.
 5. **Take the wheel**: any Brainling input during a Try overrides it. Those frames become corrections with 3× weight, and the Brainling learns from them when the Try ends. The Stop caption changes to _Stop & learn my help_. Control returns after 1.5 s with no input.
-6. **⭐ Good job! (did it alone)**: turns the Brainling's own moves in this Try into training data. It is greyed out once you have taken the wheel in that Try, because the moves just before you stepped in are usually the mistake. Your help is learned through Stop instead.
+6. **⭐ Good job!**: only offered in the modal after a solo trick. It turns the Brainling's own moves in that Try into training data. Tries with help are learned from your corrections instead, so they are never praised; praising them would reward the mistake you stepped in to fix.
 
 There are no levels or predefined tasks. The kid's demonstrations define the trick.
 
