@@ -1,0 +1,130 @@
+//! Exercises the wasm-bindgen API surface natively.
+
+mod common;
+
+use brainlings_sim::sensors::OBS_SIZE;
+use brainlings_sim::{dataset_append, dataset_len, fresh_brain, Session, Trainer, MODE_BUILD, MODE_TEACH, MODE_TRY};
+
+#[test]
+fn session_world_roundtrip_and_edits() {
+    let mut s = Session::new(1);
+    assert!(s.load_world("nope").is_err());
+    s.load_world(common::FETCH_ARENA).unwrap();
+    let json = s.world_json();
+    let mut t = Session::new(2);
+    t.load_world(&json).unwrap();
+    assert_eq!(t.world_json(), json);
+    assert!(s.edit_world("{}").is_err());
+    s.edit_world(r#"{"op":"place","kind":"wall","x":8,"z":8}"#).unwrap();
+    assert!(s.edit_world(r#"{"op":"place","kind":"home_pad","x":1,"z":1}"#).is_err());
+    s.edit_world(r#"{"op":"remove","x":8,"z":8}"#).unwrap();
+    assert_eq!(s.world_json(), json.replace(r#""next_id":5"#, r#""next_id":6"#));
+}
+
+#[test]
+fn step_reports_everything() {
+    let mut s = Session::new(3);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    assert!(s.step(None, None, 3).is_err());
+    assert!(s.step(Some(9), None, MODE_TEACH).is_err());
+    assert!(s.step(None, Some(9), MODE_TEACH).is_err());
+
+    let r = s.step(Some(0), Some(0), MODE_TEACH).unwrap();
+    assert!((r.brainling_x() - 5.15).abs() < 1e-5);
+    assert!((r.brainling_z() - 10.0).abs() < 1e-6);
+    assert!(r.brainling_heading().abs() < 1e-6);
+    assert!((r.avatar_x() - 2.65).abs() < 1e-5);
+    assert!((r.avatar_z() - 17.5).abs() < 1e-6);
+    assert!(r.avatar_heading().abs() < 1e-6);
+    assert_eq!(r.ball_ids(), vec![1]);
+    assert_eq!(r.balls(), vec![10.5, 5.5]);
+    assert_eq!(r.holding(), None);
+    assert_eq!(r.action(), 0);
+    assert!(!r.policy() && !r.grabbed() && !r.dropped() && !r.delivered());
+    assert!(r.saliency().iter().all(|v| *v == 0.0));
+    assert_eq!(r.ray_distances().len(), 16);
+    assert_eq!(r.observation().len(), OBS_SIZE);
+
+    // No input outside Try is Wait.
+    let r = s.step(None, None, MODE_BUILD).unwrap();
+    assert_eq!(r.action(), 5);
+    // Try: the policy acts and saliency is reported.
+    let r = s.step(None, None, MODE_TRY).unwrap();
+    assert!(r.policy());
+    assert!(r.saliency().iter().any(|v| (*v - 1.0).abs() < 1e-6));
+    // Take the wheel in Try.
+    let r = s.step(Some(1), None, MODE_TRY).unwrap();
+    assert!(!r.policy());
+    assert_eq!(r.action(), 1);
+}
+
+#[test]
+fn grab_drop_and_delivery_flags() {
+    let mut s = Session::new(4);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    let mut grabbed = false;
+    let mut dropped = false;
+    let mut delivered = false;
+    for _ in 0..600 {
+        let w = brainlings_sim::world::World::from_json(&s.world_json()).unwrap();
+        let r = s.step(Some(common::expert(&w).index()), None, MODE_TEACH).unwrap();
+        grabbed |= r.grabbed();
+        if r.holding().is_some() {
+            assert!(grabbed);
+        }
+        dropped |= r.dropped();
+        if r.delivered() {
+            delivered = true;
+            break;
+        }
+    }
+    assert!(grabbed && dropped && delivered);
+}
+
+#[test]
+fn try_shuffles_and_restores() {
+    let mut s = Session::new(5);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    let before = s.world_json();
+    s.begin_try();
+    s.begin_try();
+    assert_ne!(s.world_json(), before);
+    s.step(None, None, MODE_TRY).unwrap();
+    s.end_try();
+    assert_eq!(s.world_json(), before);
+    s.end_try();
+    assert_eq!(s.world_json(), before);
+}
+
+#[test]
+fn brains_load_and_train() {
+    let mut s = Session::new(6);
+    let b = fresh_brain(9);
+    assert_eq!(b, fresh_brain(9));
+    s.brain_load(&b).unwrap();
+    assert_eq!(s.brain_b64(), b);
+    assert!(s.brain_load("AAAA").is_err());
+
+    let mut trainer = Trainer::new(1);
+    assert!(trainer.train("x", "", 10.0).is_err());
+    assert!(trainer.train(&b, "x", 10.0).is_err());
+    let empty = trainer.train(&b, "", 10.0).unwrap();
+    assert_eq!((empty.epochs(), empty.samples()), (0, 0));
+    assert_eq!(empty.brain(), b);
+
+    let obs = vec![0.25_f32; OBS_SIZE * 3];
+    let data = dataset_append("", &obs, &[0, 3, 5], 0).unwrap();
+    let data = dataset_append(&data, &obs[..OBS_SIZE], &[2], 1).unwrap();
+    assert_eq!(dataset_len(&data).unwrap(), 4);
+    assert!(dataset_len("?").is_err());
+    assert!(dataset_append("?", &[], &[], 0).is_err());
+    assert!(dataset_append("", &[], &[], 7).is_err());
+    assert!(dataset_append("", &obs, &[0], 0).is_err());
+    assert!(dataset_append("", &obs[..OBS_SIZE], &[6], 2).is_err());
+
+    let r = trainer.train(&b, &data, 60_000.0).unwrap();
+    assert!(r.epochs() > 0);
+    assert_eq!(r.samples(), 4);
+    assert!(r.final_loss() >= 0.0);
+    assert_ne!(r.brain(), b);
+}
