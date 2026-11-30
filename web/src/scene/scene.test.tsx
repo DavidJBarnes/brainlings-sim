@@ -1,0 +1,175 @@
+import ReactThreeTestRenderer from '@react-three/test-renderer';
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { BufferAttribute, Group, InstancedMesh, LineSegments, Mesh } from 'three';
+import { makeHandle, withGame } from '../test/harness';
+import { Arena } from './Arena';
+import { Avatar } from './Avatar';
+import { Brainling, groundPoint } from './Brainling';
+import { toThree } from './coords';
+import { useGame } from './GameContext';
+import { Objects } from './Objects';
+import { Rays } from './Rays';
+import { World3D, type DebugHooks } from './World3D';
+
+type Handle = Awaited<ReturnType<typeof makeHandle>>;
+const render = (h: Handle, node: React.ReactNode) => ReactThreeTestRenderer.create(withGame(h, node));
+const ray = (px: number, pz: number) => ({
+  intersectPlane: (_p: unknown, target: { x: number; z: number }) => Object.assign(target, { x: px, z: pz }),
+});
+const skyRay = { intersectPlane: () => null };
+
+describe('GameContext', () => {
+  it('throws outside a provider', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => renderHook(() => useGame())).toThrow('useGame outside GameContext');
+    err.mockRestore();
+  });
+});
+
+describe('Arena', () => {
+  it('lays out 400 tiles and places objects on tap in Build only', async () => {
+    const h = await makeHandle();
+    const r = await render(h, <Arena />);
+    const ground = r.scene.findByProps({ name: 'ground' });
+    expect((ground.instance as InstancedMesh).count).toBe(400);
+    const [px, pz] = toThree(4.5, 6.5);
+    const stop = vi.fn();
+    await r.fireEvent(ground, 'onPointerDown', { point: { x: px, z: pz }, stopPropagation: stop });
+    expect(h.store.getState().world.objects).toMatchObject([{ kind: 'ball', x: 4.5, z: 6.5 }]);
+    expect(stop).toHaveBeenCalled();
+    h.game.setMode('teach');
+    await r.fireEvent(ground, 'onPointerDown', { point: { x: 0, z: 0 }, stopPropagation: stop });
+    expect(h.store.getState().world.objects).toHaveLength(1);
+    await r.unmount();
+  });
+});
+
+describe('Objects', () => {
+  it('renders every kind and moves balls with the frame', async () => {
+    const h = await makeHandle();
+    for (const [kind, x, z] of [
+      ['wall', 1, 1],
+      ['spooky', 3, 3],
+      ['home_pad', 6, 6],
+      ['ball', 12, 10],
+    ] as const) {
+      h.store.setState({ palette: kind });
+      h.game.tapCell(x, z);
+    }
+    const r = await render(h, <Objects />);
+    await r.advanceFrames(2, 0.016);
+    const ball = r.scene.findByProps({ name: 'ball-4' }).instance as Mesh;
+    expect(ball.position.y).toBeCloseTo(0.3);
+    expect(ball.position.x).toBeCloseTo(toThree(12.5, 10.5)[0]);
+    h.game.curr = { ...h.game.curr, holding: 4 };
+    h.game.prev = { ...h.game.prev, balls: [] };
+    await r.advanceFrames(1, 0.016);
+    expect(ball.position.y).toBeCloseTo(0.55);
+    h.game.curr = { ...h.game.curr, balls: [] };
+    await r.advanceFrames(1, 0.016);
+    expect(r.scene.findAll((n) => n.type === 'Mesh').length).toBeGreaterThan(5);
+    await r.unmount();
+  });
+});
+
+describe('Brainling and Avatar', () => {
+  it('animates pose, blinks, squints, thinks and celebrates', async () => {
+    const h = await makeHandle();
+    const r = await render(
+      h,
+      <>
+        <Brainling />
+        <Avatar />
+      </>,
+    );
+    const root = r.scene.findByProps({ name: 'brainling' }).instance as Group;
+    await r.advanceFrames(1, 0.016);
+    expect(root.position.x).toBeCloseTo(toThree(10, 10)[0]);
+    // Walking hop, wheel squint, thinking pupils, celebration wiggle, Try gaze.
+    h.controls.press('brainling', 'forward');
+    h.controls.press('avatar', 'forward');
+    h.game.tick();
+    h.store.setState({ wheel: true, training: true, celebrate: 1, mode: 'try' });
+    await r.advanceFrames(5, 0.5);
+    h.store.setState({ wheel: false, training: false });
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    // advanceFrames never moves the r3f clock, so set it past the first blink.
+    (
+      root as unknown as { __r3f: { root: { getState: () => { clock: { elapsedTime: number } } } } }
+    ).__r3f.root.getState().clock.elapsedTime = 10;
+    await r.advanceFrames(2, 0.5);
+    vi.restoreAllMocks();
+    const avatar = r.scene.findByProps({ name: 'avatar' }).instance as Group;
+    expect(avatar.position.x).toBeCloseTo(toThree(h.game.prev.avatar.x, 0)[0], 1);
+    await r.unmount();
+  });
+
+  it('drags characters in Build mode only', async () => {
+    const h = await makeHandle();
+    const r = await render(h, <Brainling />);
+    const node = r.scene.findByProps({ name: 'brainling' });
+    const capture = vi.fn();
+    const [px, pz] = toThree(6, 7);
+    await r.fireEvent(node, 'onPointerMove', { ray: ray(px, pz) }); // not dragging yet
+    expect(h.game.curr.brainling.x).toBe(10);
+    await r.fireEvent(node, 'onPointerDown', {
+      stopPropagation: vi.fn(),
+      target: { setPointerCapture: capture },
+      pointerId: 3,
+    });
+    expect(capture).toHaveBeenCalledWith(3);
+    await r.fireEvent(node, 'onPointerMove', { ray: ray(px, pz) });
+    expect(h.game.curr.brainling).toMatchObject({ x: 6, z: 7 });
+    await r.fireEvent(node, 'onPointerMove', { ray: skyRay });
+    await r.fireEvent(node, 'onPointerUp', { ray: ray(...toThree(7, 7)) });
+    expect(h.game.curr.brainling.x).toBe(7);
+    await r.fireEvent(node, 'onPointerUp', { ray: ray(0, 0) }); // not dragging
+    h.game.setMode('teach');
+    await r.fireEvent(node, 'onPointerDown', { stopPropagation: vi.fn(), target: null, pointerId: 1 });
+    await r.fireEvent(node, 'onPointerMove', { ray: ray(0, 0) });
+    expect(h.game.curr.brainling.x).toBe(7);
+    expect(groundPoint({ ray: skyRay } as never)).toBeNull();
+    await r.unmount();
+  });
+});
+
+describe('Rays', () => {
+  it('draws saliency-scaled rays only in Try with glow on', async () => {
+    const h = await makeHandle();
+    const r = await render(h, <Rays />);
+    const lines = r.scene.findByProps({ name: 'rays' }).instance as LineSegments;
+    await r.advanceFrames(1, 0.016);
+    expect(lines.visible).toBe(false);
+    await ReactThreeTestRenderer.act(async () => {
+      h.game.setMode('try');
+      h.game.tick();
+      await Promise.resolve();
+    });
+    await r.advanceFrames(1, 0.016);
+    expect(lines.visible).toBe(true);
+    const pos = lines.geometry.getAttribute('position') as BufferAttribute;
+    expect(pos.getY(0)).toBeCloseTo(0.6);
+    const col = lines.geometry.getAttribute('color') as BufferAttribute;
+    expect(Array.from({ length: 16 }, (_, i) => col.getW(2 * i)).some((w) => w > 0.9)).toBe(true);
+    h.game.curr = { ...h.game.curr, rays: [], saliency: [] };
+    await r.advanceFrames(1, 0.016);
+    await r.unmount();
+  });
+});
+
+describe('World3D', () => {
+  it('ticks the game and exposes cell→screen', async () => {
+    const h = await makeHandle();
+    const hooks: DebugHooks = {};
+    const r = await render(h, <World3D hooks={hooks} />);
+    h.controls.press('brainling', 'forward');
+    await r.advanceFrames(3, 0.1);
+    expect(h.game.curr.brainling.x).toBeGreaterThan(10);
+    const p = hooks.cellToScreen?.(10, 10);
+    expect(p?.x).toEqual(expect.any(Number));
+    await r.unmount();
+    const r2 = await ReactThreeTestRenderer.create(withGame(h, <World3D />), { width: 400, height: 800 });
+    await r2.unmount();
+  });
+});

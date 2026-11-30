@@ -1,0 +1,81 @@
+# Brainlings POC: the teach-a-trick loop
+
+This POC tests one hypothesis: **a 7–12 year old can teach a Brainling a trick in under a minute, and then wants to teach it another one.**
+
+The loop:
+
+1. **Build**: place walls, balls, a home pad and spooky blocks in a 20 × 20 arena.
+2. **Teach**: drive the Brainling to show it a trick. Recording starts on your first Brainling input and stops on ✅ Done.
+3. **Think**: the Brainling's neural network (119 → 48 → 48 → 6) trains in a Web Worker for up to 1.5 s.
+4. **Try**: the Brainling performs on its own in a slightly shuffled arena (🚀 starts a Try, ⏹ stops it, 600 ticks max).
+5. **Take the wheel**: any Brainling input during a Try overrides it. Those frames become corrections with 3× weight. Control returns after 1.5 s with no input.
+6. **⭐ Good job!**: turns the Try's autonomous frames into training data.
+
+There are no levels or predefined tasks. The kid's demonstrations define the trick.
+
+## Layout
+
+| Path   | What                                                                                                                             |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `sim/` | Rust crate compiled to WASM (`wasm-bindgen`) and native for tests: world, sensors, MLP + Adam, trainer, saliency, serialization. |
+| `web/` | React + TypeScript + Vite + Tailwind + `@react-three/fiber` app, zustand store, IndexedDB persistence, training worker.          |
+
+The simulation is deterministic: 10 ticks/s, seeded PCG32, `libm` math. A native test and a `wasm-bindgen-test` check that the same seed and inputs produce the same 1,000-tick trajectory hash.
+
+## Develop
+
+Prerequisites: Rust stable with the `wasm32-unknown-unknown` target, [`wasm-pack`](https://rustwasm.github.io/wasm-pack/), Node 22, and pnpm 9.
+
+```sh
+pnpm install
+pnpm dev        # builds the WASM package, then starts Vite on http://localhost:5173
+pnpm build      # production build in web/dist
+pnpm test       # Rust tests (except the falsification test) + WASM build + Vitest with coverage
+pnpm test:falsification   # the scripted-expert fetch test (release mode)
+pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
+```
+
+## Controls
+
+| Who       | Keyboard                                   | Touch                                |
+| --------- | ------------------------------------------ | ------------------------------------ |
+| Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
+| Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
+
+In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 16 sensor rays glows with how much it influenced the chosen action. 🔊 mutes.
+
+## Parent panel
+
+Long-press the **🧠 Brainlings** logo for 2 seconds. The panel shows a session summary: event counts per type and tricks taught (Teach sessions) per Brainling. It can also export the playtest log as JSON or clear it.
+
+Every log event has `ts`, `sessionId` (a UUID per page load), `slotId`, `type` and `data`. The event types are `session_start`, `mode_change`, `world_edit`, `slot_created`, `slot_switched`, `teach_start`, `teach_end`, `train_complete`, `try_start`, `try_end`, `take_wheel`, `good_job`, `export` and `import`. In dev builds, events are also mirrored to the console.
+
+## `.brainling` format
+
+```json
+{
+  "format": "brainling",
+  "version": 1,
+  "name": "Blip",
+  "color": "#3fa7ff",
+  "brain": "<base64>",
+  "dataset": "<base64>",
+  "createdAt": "<ISO>"
+}
+```
+
+- `brain`: little-endian binary, base64. Layout: `u32 version (1)`, `u32 layer count`, `u32` layer sizes (`119, 48, 48, 6`), then every weight and bias as `f32`, layer by layer (row-major `[out][in]` weights, then biases).
+- `dataset`: little-endian binary, base64. Layout: `u32 version (1)`, `u32 observation size (119)`, `u32 count`, then per sample `119 × f32` observation, `u8` action (Forward, TurnLeft, TurnRight, Grab, Drop, Wait) and `f32` weight. An empty string is an empty dataset.
+
+Imports are validated with zod and by decoding the brain and dataset. Exported brains round-trip byte for byte.
+
+## CI and deploy
+
+`.github/workflows/ci.yml` runs on every push and PR:
+
+- **rust**: fmt, clippy (pedantic, `-D warnings`), tests, `cargo llvm-cov` with a 100% line gate, `wasm-pack test --node`.
+- **falsification**: the scripted-expert fetch test (≥ 80% of 50 shuffled Tries after 10 demonstrations). It runs as its own job so its result is visible on its own.
+- **web**: lint (ESLint strict-type-checked + Prettier), typecheck, Vitest with a 100% line gate, build, and the Playwright smoke test in Chromium.
+- **deploy**: on pushes to `main` only, `web/dist` goes to Cloudflare Pages (project `brainlings-poc`).
+
+Required repository secrets: `CLOUDFLARE_API_TOKEN` (with Cloudflare Pages edit permission) and `CLOUDFLARE_ACCOUNT_ID`.
