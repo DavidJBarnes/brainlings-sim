@@ -1,0 +1,67 @@
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import type { Slot } from '../storage/brainlingFile';
+import type { Mode, ObjectKind, World } from '../sim/types';
+
+/** UI-facing application state. */
+export interface UiState {
+  /** Current mode. */
+  mode: Mode;
+  /** Selected Build palette object. */
+  palette: ObjectKind;
+  /** The three Brainling slots. */
+  slots: (Slot | null)[];
+  /** Index of the active slot. */
+  activeSlot: number;
+  /** Current world (re-read after edits, shuffles and restores). */
+  world: World;
+  /** The Build layout as JSON (what gets saved). */
+  layout: string;
+  /** Global mute. */
+  muted: boolean;
+  /** Brain glow visibility. */
+  glow: boolean;
+  /** False after a failed save. */
+  saveOk: boolean;
+  /** A training run is in progress. */
+  training: boolean;
+  /** Teach recording is in progress. */
+  recording: boolean;
+  /** A Try is in progress. */
+  tryActive: boolean;
+  /** Autonomous frames available for "Good job!". */
+  praiseFrames: number;
+  /** The kid currently has the wheel. */
+  wheel: boolean;
+  /** Increments on every celebration (confetti, happy wiggle). */
+  celebrate: number;
+  /** Loss of the most recent training run. */
+  lastLoss: number | null;
+  /** Parent panel open. */
+  parentOpen: boolean;
+  /** Slot panel open. */
+  slotsOpen: boolean;
+}
+
+/** The store type. */
+export type AppStore = StoreApi<UiState>;
+
+/** Creates the store with initial values. */
+export function createAppStore(
+  init: Pick<UiState, 'slots' | 'activeSlot' | 'world' | 'layout' | 'muted' | 'glow'>,
+): AppStore {
+  return createStore<UiState>(() => ({
+    mode: 'build',
+    palette: 'ball',
+    saveOk: true,
+    training: false,
+    recording: false,
+    tryActive: false,
+    praiseFrames: 0,
+    wheel: false,
+    celebrate: 0,
+    lastLoss: null,
+    parentOpen: false,
+    slotsOpen: false,
+    ...init,
+  }));
+}

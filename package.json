@@ -1,0 +1,12 @@
+{
+  "name": "brainlings-poc",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "wasm": "wasm-pack build sim --target web --out-dir pkg",
+    "dev": "pnpm wasm && pnpm --filter web dev",
+    "build": "pnpm wasm && pnpm --filter web build",
+    "test": "cargo test --manifest-path sim/Cargo.toml -- --skip scripted_expert && pnpm wasm && pnpm --filter web test",
+    "test:falsification": "cargo test --release --manifest-path sim/Cargo.toml --test expert_learning -- --nocapture"
+  }
+}

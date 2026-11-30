@@ -1,0 +1,436 @@
+import type { Cue, Sfx } from '../audio/sfx';
+import type { Controls } from '../input/controls';
+import type { EventLog } from '../log/events';
+import type { Trained } from '../sim/protocol';
+import {
+  Action,
+  MODE_CODE,
+  SampleKind,
+  frameFromWorld,
+  parseWorld,
+  type Frame,
+  type Mode,
+} from '../sim/types';
+import { exportSlot, type Slot } from '../storage/brainlingFile';
+import type { AppStore } from './store';
+
+/** Simulation tick length (10 ticks per second). */
+export const TICK_MS = 100;
+/** A Try ends after this many ticks. */
+export const TRY_TICKS = 600;
+/** Ticks without kid input before control returns to the Brainling (1.5 s). */
+export const WHEEL_TICKS = 15;
+
+/** The subset of a WASM tick result the game reads. */
+export interface TickLike {
+  readonly brainling_x: number;
+  readonly brainling_z: number;
+  readonly brainling_heading: number;
+  readonly avatar_x: number;
+  readonly avatar_z: number;
+  readonly avatar_heading: number;
+  readonly ball_ids: Uint32Array;
+  readonly balls: Float32Array;
+  readonly holding: number | undefined;
+  readonly action: number;
+  readonly grabbed: boolean;
+  readonly dropped: boolean;
+  readonly saliency: Float32Array;
+  readonly ray_distances: Float32Array;
+  readonly observation: Float32Array;
+  free(): void;
+}
+
+/** The subset of the WASM `Session` the game uses. */
+export interface SessionLike {
+  load_world(json: string): void;
+  world_json(): string;
+  edit_world(op: string): void;
+  step(b: number | null | undefined, a: number | null | undefined, mode: number): TickLike;
+  begin_try(): void;
+  end_try(): void;
+  brain_load(b64: string): void;
+}
+
+/** Everything the game talks to. */
+export interface GameDeps {
+  session: SessionLike;
+  trainer: { train(brain: string, dataset: string): Promise<Trained> };
+  datasetAppend: (dataset: string, obs: Float32Array, actions: Uint8Array, kind: number) => string;
+  freshBrain: (seed: number) => string;
+  datasetLen: (dataset: string) => number;
+  log: EventLog;
+  sfx: Sfx;
+  controls: Controls;
+  store: AppStore;
+  random: () => number;
+  nowIso: () => string;
+}
+
+/** A buffer of recorded frames. */
+class Recording {
+  obs: number[] = [];
+  actions: number[] = [];
+
+  /** Adds one frame. */
+  push(obs: Float32Array, action: number): void {
+    for (const v of obs) this.obs.push(v);
+    this.actions.push(action);
+  }
+
+  /** Number of frames. */
+  get length(): number {
+    return this.actions.length;
+  }
+
+  /** Empties the buffer. */
+  clear(): void {
+    this.obs = [];
+    this.actions = [];
+  }
+}
+
+/** Converts a tick result into a render frame. */
+export function toFrame(r: TickLike): Frame {
+  const ids = Array.from(r.ball_ids);
+  const pos = Array.from(r.balls);
+  return {
+    brainling: { x: r.brainling_x, z: r.brainling_z, heading: r.brainling_heading },
+    avatar: { x: r.avatar_x, z: r.avatar_z, heading: r.avatar_heading },
+    balls: ids.map((id, i) => ({ id, x: pos[2 * i] ?? 0, z: pos[2 * i + 1] ?? 0 })),
+    holding: r.holding ?? null,
+    saliency: Array.from(r.saliency),
+    rays: Array.from(r.ray_distances),
+    action: r.action,
+  };
+}
+
+/** The teach-a-trick loop: modes, recording, Try, take-the-wheel, Good job and training. */
+export class Game {
+  /** Frame before the latest tick (for interpolation). */
+  prev: Frame;
+  /** Latest frame. */
+  curr: Frame;
+  /** Interpolation factor between `prev` and `curr`. */
+  alpha = 0;
+  private acc = 0;
+  private teachLayout: string | null = null;
+  private readonly teach = new Recording();
+  private readonly autonomous = new Recording();
+  private readonly corrections = new Recording();
+  private tryTick = 0;
+  private lastKidTick = -WHEEL_TICKS;
+  private trainPending = false;
+
+  /** Creates the game around a session whose world is already loaded. */
+  constructor(private readonly d: GameDeps) {
+    this.curr = frameFromWorld(d.store.getState().world);
+    this.prev = this.curr;
+  }
+
+  /** Shorthand for the current store state. */
+  private get s() {
+    return this.d.store.getState();
+  }
+
+  /** The active slot, if any. */
+  activeSlot(): Slot | null {
+    return this.s.slots[this.s.activeSlot] ?? null;
+  }
+
+  /** Logs an event against the active slot. */
+  private log(type: Parameters<EventLog['log']>[0], data: Record<string, unknown> = {}): void {
+    this.d.log.log(type, this.s.activeSlot, data);
+  }
+
+  /** Plays a cue. */
+  private cue(c: Cue): void {
+    this.d.sfx.play(c);
+  }
+
+  /** Advances real time; runs whole ticks and updates the interpolation factor. */
+  advance(dtMs: number): void {
+    this.acc += Math.min(dtMs, 250);
+    while (this.acc >= TICK_MS) {
+      this.acc -= TICK_MS;
+      this.tick();
+    }
+    this.alpha = this.acc / TICK_MS;
+  }
+
+  /** Runs one simulation tick. */
+  tick(): void {
+    const { mode, recording, tryActive } = this.s;
+    const kid = this.d.controls.brainlingAction(this.curr.holding !== null);
+    const avatar = this.d.controls.avatarAction();
+    let r: TickLike;
+    if (mode === 'teach') {
+      if (!recording && kid !== null) this.startRecording();
+      r = this.d.session.step(kid, avatar, MODE_CODE.teach);
+      if (this.s.recording) this.teach.push(r.observation, r.action);
+    } else if (mode === 'try' && tryActive) {
+      this.tryTick += 1;
+      if (kid !== null) {
+        if (!this.s.wheel) {
+          this.d.store.setState({ wheel: true });
+          this.log('take_wheel', { tick: this.tryTick });
+          this.cue('take-wheel');
+        }
+        this.lastKidTick = this.tryTick;
+      } else if (this.s.wheel && this.tryTick - this.lastKidTick >= WHEEL_TICKS) {
+        this.d.store.setState({ wheel: false });
+      }
+      const wheel = this.s.wheel;
+      r = this.d.session.step(wheel ? (kid ?? Action.Wait) : null, avatar, MODE_CODE.try);
+      (wheel ? this.corrections : this.autonomous).push(r.observation, r.action);
+      if (!wheel) this.d.store.setState({ praiseFrames: this.autonomous.length });
+    } else {
+      r = this.d.session.step(kid, avatar, MODE_CODE.build);
+    }
+    if (r.grabbed) this.cue('grab');
+    if (r.dropped) this.cue('drop');
+    this.prev = this.curr;
+    this.curr = toFrame(r);
+    r.free();
+    if (mode === 'try' && tryActive && this.tryTick >= TRY_TICKS) this.stopTry();
+  }
+
+  /** Re-reads the world from the session and snaps the render frame to it. */
+  private refreshWorld(updateLayout: boolean): void {
+    const json = this.d.session.world_json();
+    const world = parseWorld(json);
+    this.d.store.setState(updateLayout ? { world, layout: json } : { world });
+    this.curr = frameFromWorld(world);
+    this.prev = this.curr;
+  }
+
+  /** Switches mode, cleanly ending any Teach recording or Try in progress. */
+  setMode(mode: Mode): void {
+    const from = this.s.mode;
+    if (from === mode) return;
+    if (from === 'teach') this.cancelTeach();
+    if (from === 'try' && this.s.tryActive) this.stopTry();
+    this.d.store.setState({ mode });
+    this.log('mode_change', { from, to: mode });
+    if (mode === 'teach') this.teachLayout = this.d.session.world_json();
+    if (mode === 'try') this.startTry();
+  }
+
+  /** Starts recording a demonstration (on the kid's first Brainling input). */
+  private startRecording(): void {
+    this.teach.clear();
+    this.d.store.setState({ recording: true });
+    this.log('teach_start');
+  }
+
+  /** Restores the layout saved when Teach began. */
+  private restoreTeachLayout(): void {
+    if (this.teachLayout !== null) {
+      this.d.session.load_world(this.teachLayout);
+      this.refreshWorld(false);
+    }
+  }
+
+  /** Abandons a recording (leaving Teach without Done). */
+  private cancelTeach(): void {
+    this.teach.clear();
+    this.d.store.setState({ recording: false });
+    this.restoreTeachLayout();
+    this.teachLayout = null;
+  }
+
+  /** Done: stores the demonstration, resets the arena and trains. */
+  teachDone(): void {
+    if (!this.s.recording) return;
+    const frames = this.teach.length;
+    this.appendFrames(this.teach, SampleKind.Demo);
+    this.d.store.setState({ recording: false });
+    this.updateSlot((s) => ({ ...s, teaches: s.teaches + 1 }));
+    this.log('teach_end', { ticks: frames, frames });
+    this.restoreTeachLayout();
+    this.requestTraining();
+  }
+
+  /** Starts a Try: shuffle, then the Brainling acts on its own. */
+  startTry(): void {
+    if (this.s.tryActive) return;
+    this.d.session.begin_try();
+    this.refreshWorld(false);
+    this.autonomous.clear();
+    this.corrections.clear();
+    this.tryTick = 0;
+    this.lastKidTick = -WHEEL_TICKS;
+    this.d.store.setState({ tryActive: true, wheel: false, praiseFrames: 0 });
+    this.log('try_start');
+  }
+
+  /** Stops the Try, restores the layout, and retrains if there were corrections. */
+  stopTry(): void {
+    if (!this.s.tryActive) return;
+    this.d.session.end_try();
+    this.refreshWorld(false);
+    const corrections = this.corrections.length;
+    this.d.store.setState({ tryActive: false, wheel: false });
+    this.log('try_end', { ticks: this.tryTick, corrections, autonomousFrames: this.autonomous.length });
+    if (corrections > 0) {
+      this.appendFrames(this.corrections, SampleKind.Correction);
+      this.requestTraining();
+    }
+  }
+
+  /** "Good job!": the Try's autonomous frames become training data. */
+  goodJob(): void {
+    const frames = this.autonomous.length;
+    if (frames === 0) return;
+    this.appendFrames(this.autonomous, SampleKind.GoodJob);
+    this.d.store.setState({ praiseFrames: 0, celebrate: this.s.celebrate + 1 });
+    this.cue('good-job');
+    this.log('good_job', { frames });
+    this.requestTraining();
+  }
+
+  /** Appends a recording to the active slot's dataset and clears it. */
+  private appendFrames(rec: Recording, kind: number): void {
+    if (rec.length > 0) {
+      const obs = Float32Array.from(rec.obs);
+      const actions = Uint8Array.from(rec.actions);
+      this.updateSlot((s) => ({ ...s, dataset: this.d.datasetAppend(s.dataset, obs, actions, kind) }));
+    }
+    rec.clear();
+  }
+
+  /** Replaces the active slot via `fn`. */
+  private updateSlot(fn: (s: Slot) => Slot, index = this.s.activeSlot): void {
+    const slots = [...this.s.slots];
+    const slot = slots[index];
+    if (!slot) return;
+    slots[index] = fn(slot);
+    this.d.store.setState({ slots });
+  }
+
+  /** Trains the active slot's brain in the worker (queued if one is running). */
+  requestTraining(): void {
+    const index = this.s.activeSlot;
+    const slot = this.s.slots[index];
+    if (!slot) return;
+    if (this.s.training) {
+      this.trainPending = true;
+      return;
+    }
+    this.d.store.setState({ training: true });
+    void this.d.trainer
+      .train(slot.brain, slot.dataset)
+      .then((res) => {
+        this.updateSlot((s) => ({ ...s, brain: res.brain }), index);
+        if (index === this.s.activeSlot) this.d.session.brain_load(res.brain);
+        this.d.store.setState({ lastLoss: res.finalLoss });
+        this.d.log.log('train_complete', index, {
+          loss: res.finalLoss,
+          epochs: res.epochs,
+          samples: res.samples,
+          ms: Math.round(res.ms),
+        });
+        this.cue('learn-done');
+      })
+      .catch((e: unknown) => {
+        console.error('training failed', e);
+      })
+      .finally(() => {
+        this.d.store.setState({ training: false });
+        if (this.trainPending) {
+          this.trainPending = false;
+          this.requestTraining();
+        }
+      });
+  }
+
+  /** Build: tap a cell to place the selected object or remove what is there. */
+  tapCell(cx: number, cz: number): void {
+    if (this.s.mode !== 'build') return;
+    const occupied = this.s.world.objects.some((o) => Math.floor(o.x) === cx && Math.floor(o.z) === cz);
+    const op = occupied
+      ? { op: 'remove', x: cx, z: cz }
+      : { op: 'place', kind: this.s.palette, x: cx, z: cz };
+    if (this.edit(op)) this.log('world_edit', op);
+  }
+
+  /** Build: drag a character to (x, z). Logs only when `final`. */
+  moveBody(who: 'brainling' | 'avatar', x: number, z: number, final: boolean): void {
+    if (this.s.mode !== 'build') return;
+    const op = { op: who === 'brainling' ? 'move_brainling' : 'move_avatar', x, z };
+    if (this.edit(op) && final) this.log('world_edit', op);
+  }
+
+  /** Applies an edit; returns false when the sim rejects it. */
+  private edit(op: Record<string, unknown>): boolean {
+    try {
+      this.d.session.edit_world(JSON.stringify(op));
+    } catch {
+      return false;
+    }
+    this.refreshWorld(true);
+    return true;
+  }
+
+  /** Leaves any Teach recording or Try before a slot change. */
+  private settle(): void {
+    if (this.s.mode === 'teach') {
+      this.cancelTeach();
+      this.teachLayout = this.d.session.world_json();
+    }
+    this.stopTry();
+  }
+
+  /** Creates a new Brainling in slot `index` and makes it active. */
+  createSlot(index: number, name: string, color: string): void {
+    const slots = [...this.s.slots];
+    slots[index] = {
+      name,
+      color,
+      brain: this.d.freshBrain(Math.floor(this.d.random() * 0xffffffff)),
+      dataset: '',
+      createdAt: this.d.nowIso(),
+      teaches: 0,
+    };
+    this.d.store.setState({ slots });
+    this.d.log.log('slot_created', index, { name, color });
+    this.switchSlot(index);
+  }
+
+  /** Makes slot `index` active (the world stays as is). */
+  switchSlot(index: number): void {
+    const slot = this.s.slots[index];
+    if (!slot) return;
+    this.settle();
+    this.d.session.brain_load(slot.brain);
+    this.d.store.setState({ activeSlot: index });
+    this.log('slot_switched', { slot: index });
+  }
+
+  /** Exports slot `index` as `.brainling` text. */
+  exportSlot(index: number): string | null {
+    const slot = this.s.slots[index];
+    if (!slot) return null;
+    this.d.log.log('export', index, { name: slot.name });
+    return exportSlot(slot);
+  }
+
+  /** Imports a slot into `index`, replacing what is there. Returns false when its brain or dataset is unusable. */
+  importSlot(index: number, slot: Slot): boolean {
+    const active = this.activeSlot();
+    try {
+      this.d.datasetLen(slot.dataset);
+      this.d.session.brain_load(slot.brain);
+    } catch {
+      if (active) this.d.session.brain_load(active.brain);
+      return false;
+    }
+    if (index === this.s.activeSlot) this.settle();
+    else if (active) this.d.session.brain_load(active.brain);
+    const slots = [...this.s.slots];
+    slots[index] = slot;
+    this.d.store.setState({ slots });
+    this.d.log.log('import', index, { name: slot.name });
+    return true;
+  }
+}
