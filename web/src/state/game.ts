@@ -42,6 +42,7 @@ export interface TickLike {
   readonly dropped: boolean;
   readonly delivered: boolean;
   readonly saliency: Float32Array;
+  readonly sense_saliency: Float32Array;
   readonly ray_distances: Float32Array;
   readonly observation: Float32Array;
   free(): void;
@@ -130,6 +131,7 @@ export function toFrame(r: TickLike): Frame {
     balls: ids.map((id, i) => ({ id, x: pos[2 * i] ?? 0, z: pos[2 * i + 1] ?? 0 })),
     holding: r.holding ?? null,
     saliency: Array.from(r.saliency),
+    sense: Array.from(r.sense_saliency),
     rays: Array.from(r.ray_distances),
     action: r.action,
   };

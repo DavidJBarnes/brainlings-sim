@@ -3,8 +3,8 @@
 
 use crate::rng::Pcg32;
 
-/// The Brainling architecture: 231 → 48 → 48 → 6.
-pub const ARCHITECTURE: [usize; 4] = [231, 48, 48, 6];
+/// The Brainling architecture: 237 → 48 → 48 → 6.
+pub const ARCHITECTURE: [usize; 4] = [237, 48, 48, 6];
 /// Adam learning rate.
 pub const LEARNING_RATE: f32 = 1e-3;
 /// Adam first-moment decay.
@@ -240,9 +240,9 @@ mod tests {
     fn shapes_and_counts() {
         let mut rng = Pcg32::new(1);
         let net = Mlp::new(&ARCHITECTURE, &mut rng);
-        assert_eq!(net.params().len(), 231 * 48 + 48 + 48 * 48 + 48 + 48 * 6 + 6);
+        assert_eq!(net.params().len(), 237 * 48 + 48 + 48 * 48 + 48 + 48 * 6 + 6);
         assert_eq!(net.sizes(), &ARCHITECTURE);
-        assert_eq!(net.forward(&[0.5; 231]).len(), 6);
+        assert_eq!(net.forward(&[0.5; 237]).len(), 6);
         assert!(Mlp::from_params(&[2, 2], vec![0.0; 3]).is_none());
         assert!(Mlp::from_params(&[2], vec![]).is_none());
         let mut copy = Mlp::from_params(&ARCHITECTURE, net.params().to_vec()).unwrap();

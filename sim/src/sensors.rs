@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use crate::brainling::NUM_ACTIONS;
-use crate::world::{Body, HitClass, World};
+use crate::world::{Body, HitClass, ObjectKind, World};
 
 /// Number of sensor rays.
 pub const NUM_RAYS: usize = 32;
@@ -13,8 +13,16 @@ pub const RAY_RANGE: f32 = 10.0;
 pub const NUM_CLASSES: usize = 6;
 /// Features per ray: one-hot class plus proximity.
 pub const FEATURES_PER_RAY: usize = NUM_CLASSES + 1;
-/// Total observation size: 32 × 7 + holding + one-hot last action = 231.
-pub const OBS_SIZE: usize = NUM_RAYS * FEATURES_PER_RAY + 1 + NUM_ACTIONS;
+/// Things the Brainling can sense the direction of: the nearest loose ball and the home pad.
+pub const SENSES: usize = 2;
+/// Features per sensed thing: sine and cosine of its bearing relative to the heading, and proximity.
+pub const SENSE_FEATURES: usize = 3;
+/// Distance at which sensed proximity reaches zero (the arena diagonal is about 28).
+pub const SENSE_RANGE: f32 = 20.0;
+/// Index of the first sense feature in the observation.
+pub const SENSE_OFFSET: usize = NUM_RAYS * FEATURES_PER_RAY + 1 + NUM_ACTIONS;
+/// Total observation size: 32 × 7 rays + holding + one-hot last action + 2 × 3 senses = 237.
+pub const OBS_SIZE: usize = SENSE_OFFSET + SENSES * SENSE_FEATURES;
 
 /// One ray's reading.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +50,7 @@ pub fn cast_rays(world: &World) -> [RayHit; NUM_RAYS] {
     })
 }
 
-/// Builds the 231-float observation for the Brainling.
+/// Builds the 237-float observation for the Brainling.
 #[must_use]
 pub fn observe(world: &World) -> ([f32; OBS_SIZE], [RayHit; NUM_RAYS]) {
     let hits = cast_rays(world);
@@ -57,7 +65,28 @@ pub fn observe(world: &World) -> ([f32; OBS_SIZE], [RayHit; NUM_RAYS]) {
     let tail = NUM_RAYS * FEATURES_PER_RAY;
     obs[tail] = if world.brainling.holding.is_some() { 1.0 } else { 0.0 };
     obs[tail + 1 + world.brainling.last_action as usize] = 1.0;
+    for (i, kind) in [ObjectKind::Ball, ObjectKind::HomePad].into_iter().enumerate() {
+        if let Some((dx, dz)) = nearest(world, kind) {
+            let base = SENSE_OFFSET + i * SENSE_FEATURES;
+            let bearing = libm::atan2f(dz, dx) - world.brainling.heading;
+            obs[base] = libm::sinf(bearing);
+            obs[base + 1] = libm::cosf(bearing);
+            obs[base + 2] = (1.0 - libm::sqrtf(dx * dx + dz * dz) / SENSE_RANGE).max(0.0);
+        }
+    }
     (obs, hits)
+}
+
+/// Offset from the Brainling to the nearest object of `kind`, ignoring a held ball.
+#[must_use]
+pub fn nearest(world: &World, kind: ObjectKind) -> Option<(f32, f32)> {
+    let b = &world.brainling;
+    world
+        .objects
+        .iter()
+        .filter(|o| o.kind == kind && Some(o.id) != b.holding)
+        .map(|o| (o.x - b.x, o.z - b.z))
+        .min_by(|p, q| (p.0 * p.0 + p.1 * p.1).total_cmp(&(q.0 * q.0 + q.1 * q.1)))
 }
 
 #[cfg(test)]
@@ -68,7 +97,7 @@ mod tests {
 
     #[test]
     fn observation_layout() {
-        assert_eq!(OBS_SIZE, 231);
+        assert_eq!(OBS_SIZE, 237);
         let mut w = World::default();
         w.edit(&EditOp::Place {
             kind: ObjectKind::Ball,
@@ -83,8 +112,8 @@ mod tests {
         assert_eq!(hits[0].class, HitClass::Ball);
         assert!((obs[2] - 1.0).abs() < f32::EPSILON);
         assert!((obs[6] - (1.0 - 2.2 / 10.0)).abs() < 1e-5);
-        assert!(obs[OBS_SIZE - 7].abs() < f32::EPSILON, "not holding");
-        assert!((obs[OBS_SIZE - 6 + 1] - 1.0).abs() < f32::EPSILON);
+        assert!(obs[SENSE_OFFSET - 7].abs() < f32::EPSILON, "not holding");
+        assert!((obs[SENSE_OFFSET - 6 + 1] - 1.0).abs() < f32::EPSILON);
         // Some rays reach nothing within range.
         let none = hits.iter().position(|h| h.class == HitClass::None).unwrap();
         assert!((obs[none * FEATURES_PER_RAY] - 1.0).abs() < f32::EPSILON);
@@ -98,8 +127,49 @@ mod tests {
         }
         w.brainling.holding = Some(1);
         let (obs, hits) = observe(&w);
-        assert!((obs[OBS_SIZE - 7] - 1.0).abs() < f32::EPSILON);
+        assert!((obs[SENSE_OFFSET - 7] - 1.0).abs() < f32::EPSILON);
         assert_ne!(hits[0].class, HitClass::Ball, "held ball is excluded");
+    }
+
+    #[test]
+    fn senses_direction_of_ball_and_home() {
+        let mut w = World::default(); // Brainling at (10, 10) facing +x
+        let at = |w: &World, i: usize| {
+            let (o, _) = observe(w);
+            let b = SENSE_OFFSET + i * SENSE_FEATURES;
+            (o[b], o[b + 1], o[b + 2])
+        };
+        assert_eq!(at(&w, 0), (0.0, 0.0, 0.0), "nothing to sense");
+        w.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::Ball,
+            x: 14.0,
+            z: 10.0,
+        });
+        w.objects.push(crate::world::Object {
+            id: 2,
+            kind: ObjectKind::Ball,
+            x: 10.0,
+            z: 18.0,
+        });
+        w.objects.push(crate::world::Object {
+            id: 3,
+            kind: ObjectKind::HomePad,
+            x: 10.0,
+            z: 15.0,
+        });
+        w.next_id = 4;
+        let (s, c, p) = at(&w, 0); // nearest ball straight ahead, 4 away
+        assert!(s.abs() < 1e-6 && (c - 1.0).abs() < 1e-6 && (p - 0.8).abs() < 1e-6);
+        let (s, c, p) = at(&w, 1); // home to the left (+z), 5 away
+        assert!((s - 1.0).abs() < 1e-6 && c.abs() < 1e-6 && (p - 0.75).abs() < 1e-6);
+        w.brainling.holding = Some(1); // a held ball is not sensed: the other one is
+        let (s, _, p) = at(&w, 0);
+        assert!((s - 1.0).abs() < 1e-6 && (p - 0.6).abs() < 1e-6);
+        w.brainling.x = 1.0; // far away: proximity bottoms out at zero
+        w.objects[1].x = 19.0;
+        w.objects[1].z = 19.0;
+        assert!(at(&w, 0).2.abs() < 1e-6);
     }
 
     #[test]

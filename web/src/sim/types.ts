@@ -67,6 +67,8 @@ export interface Frame {
   holding: number | null;
   /** Per-ray saliency in [0, 1]. */
   saliency: number[];
+  /** Ball and home-pad sense saliency in [0, 1], on the same scale as the rays. */
+  sense: number[];
   /** Per-ray hit distances. */
   rays: number[];
   /** Executed action index. */
@@ -93,6 +95,7 @@ export function frameFromWorld(world: World): Frame {
     balls: world.objects.filter((o) => o.kind === 'ball').map((o) => ({ id: o.id, x: o.x, z: o.z })),
     holding: world.brainling.holding,
     saliency: new Array<number>(NUM_RAYS).fill(0),
+    sense: [0, 0],
     rays: new Array<number>(NUM_RAYS).fill(RAY_RANGE),
     action: Action.Wait,
   };

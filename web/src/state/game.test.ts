@@ -514,6 +514,7 @@ describe('toFrame', () => {
       dropped: false,
       delivered: false,
       saliency: new Float32Array(16),
+      sense_saliency: new Float32Array(2),
       ray_distances: new Float32Array(16),
       observation: new Float32Array(119),
       free: () => undefined,

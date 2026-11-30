@@ -68,6 +68,8 @@ pub struct TickResult {
     delivered: bool,
     /// Per-ray saliency (Try mode; zeros otherwise).
     saliency: Vec<f32>,
+    /// Ball and home-pad sense saliency, on the same scale as `saliency`.
+    sense_saliency: Vec<f32>,
     /// Per-ray hit distance.
     ray_distances: Vec<f32>,
     /// Observation seen before acting (for recording).
@@ -160,6 +162,12 @@ impl TickResult {
     pub fn delivered(&self) -> bool {
         self.delivered
     }
+    /// Ball and home-pad sense saliency in `[0, 1]`, on the same scale as the rays.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn sense_saliency(&self) -> Vec<f32> {
+        self.sense_saliency.clone()
+    }
     /// Per-ray saliency in `[0, 1]`.
     #[wasm_bindgen(getter)]
     #[must_use]
@@ -172,7 +180,7 @@ impl TickResult {
     pub fn ray_distances(&self) -> Vec<f32> {
         self.ray_distances.clone()
     }
-    /// The 231-float observation seen before acting.
+    /// The 237-float observation seen before acting.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn observation(&self) -> Vec<f32> {
@@ -256,10 +264,13 @@ impl Session {
             None if mode == MODE_TRY => (crate::policy::sample(&self.brain, &obs, &mut self.rng), true),
             None => (Action::Wait, false),
         };
-        let saliency = if mode == MODE_TRY {
-            saliency::ray_saliency(&self.brain, &obs, usize::from(action.index()))
+        let influence = if mode == MODE_TRY {
+            saliency::influence(&self.brain, &obs, usize::from(action.index()))
         } else {
-            [0.0; NUM_RAYS]
+            saliency::Influence {
+                rays: [0.0; NUM_RAYS],
+                senses: [0.0; sensors::SENSES],
+            }
         };
         let outcome = brainling::apply(&mut self.world, action);
         if let Some(a) = avatar_act {
@@ -278,7 +289,8 @@ impl Session {
             grabbed: outcome.grabbed,
             dropped: outcome.dropped,
             delivered: w.ball_on_home(),
-            saliency: saliency.to_vec(),
+            saliency: influence.rays.to_vec(),
+            sense_saliency: influence.senses.to_vec(),
             ray_distances: hits.iter().map(|h| h.distance).collect(),
             observation: obs.to_vec(),
         })
@@ -415,7 +427,7 @@ pub fn fresh_brain(seed: u32) -> String {
     serialize::brain_to_b64(&Mlp::new(&ARCHITECTURE, &mut Pcg32::new(u64::from(seed))))
 }
 
-/// Appends recorded frames to a dataset. `observations` holds 231 floats per
+/// Appends recorded frames to a dataset. `observations` holds 237 floats per
 /// frame, `actions` one index per frame, and `kind` is 0 Teach, 1 correction,
 /// 2 Good job. Applies the weighting rules and the 20,000-sample cap.
 ///
