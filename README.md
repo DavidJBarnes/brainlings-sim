@@ -25,7 +25,7 @@ There are no levels or predefined tasks. The kid's demonstrations define the tri
 | **Try with brain glow**                          | **Brainling slots**                        |
 | ![Try mode](docs/screenshots/try-brain-glow.png) | ![Slot picker](docs/screenshots/slots.png) |
 
-On a tablet (iPad portrait), the on-screen pads drive the avatar (left) and the Brainling (right):
+On a tablet (iPad portrait), open the **🎮 Show controls** footer; its pads drive the avatar (left) and the Brainling (right):
 
 <img src="docs/screenshots/ipad.png" alt="iPad portrait" width="360">
 
@@ -57,6 +57,8 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 | --------- | ------------------------------------------ | ------------------------------------ |
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
 | Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
+
+The touch pads live in a footer that is hidden by default. Tap **🎮 Show controls ▲** at the bottom of the screen to open it, and **Hide controls ▼** to close it. The app remembers your choice. Keyboard controls work either way.
 
 **Camera.** In Build the camera frames the whole arena. In Teach and Try it moves closer and follows the Brainling. Scroll or pinch to zoom, and right-drag (mouse) or two-finger drag (touch) to turn and tilt the view. 🎥 resets it. Any wall that hides the Brainling turns see-through, and the Brainling shows a tinted outline. The controls don't depend on the camera, because "forward" is always the way the Brainling faces.
 
