@@ -50,7 +50,12 @@ export class FakeWorker implements WorkerLike {
 
 /** Fake Web Audio context recording created oscillators. */
 export function fakeAudio(): AudioLike & { oscillators: number } {
-  const param = () => ({ setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined });
+  const param = () => ({
+    value: 0.05,
+    setValueAtTime: () => undefined,
+    exponentialRampToValueAtTime: () => undefined,
+    cancelScheduledValues: () => undefined,
+  });
   const ctx = {
     oscillators: 0,
     currentTime: 0,
@@ -85,6 +90,7 @@ export function testEnv(overrides: Partial<Env> = {}): Env & { kv: MemoryKV; wor
     uuid: () => `session-${++n}`,
     random: () => 0.25,
     reload: vi.fn(),
+    timer: { every: () => 1, cancel: () => undefined },
     worker,
     ...overrides,
   } as Env & { kv: MemoryKV; worker: FakeWorker };
