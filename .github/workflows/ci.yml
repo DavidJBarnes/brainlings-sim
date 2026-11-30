@@ -30,7 +30,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings -W clippy::pedantic
       - run: cargo test -- --skip scripted_expert
-      - run: cargo llvm-cov --ignore-filename-regex 'tests/' --fail-under-lines 100 -- --skip scripted_expert
+      # opt-level 0: with optimisation, tiny wasm-bindgen getters are inlined across
+      # crates into the test binaries and their coverage counters are lost.
+      - run: cargo llvm-cov --ignore-filename-regex 'tests/' --show-missing-lines --fail-under-lines 100 -- --skip scripted_expert
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: '0'
       - run: wasm-pack test --node
 
   falsification:
