@@ -13,6 +13,18 @@ The loop:
 
 There are no levels or predefined tasks. The kid's demonstrations define the trick.
 
+## Screenshots
+
+| Build                                            | Teach (recording)                          |
+| ------------------------------------------------ | ------------------------------------------ |
+| ![Build mode](docs/screenshots/build.png)        | ![Teach mode](docs/screenshots/teach.png)  |
+| **Try with brain glow**                          | **Brainling slots**                        |
+| ![Try mode](docs/screenshots/try-brain-glow.png) | ![Slot picker](docs/screenshots/slots.png) |
+
+On a tablet (iPad portrait), the on-screen pads drive the avatar (left) and the Brainling (right):
+
+<img src="docs/screenshots/ipad.png" alt="iPad portrait" width="360">
+
 ## Layout
 
 | Path   | What                                                                                                                             |
