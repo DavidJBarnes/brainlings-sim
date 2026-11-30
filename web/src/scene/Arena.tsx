@@ -1,9 +1,24 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { Color, Object3D, type InstancedMesh } from 'three';
 import { ARENA } from '../sim/types';
 import { fromThree } from './coords';
 import { useGame, useUi } from './GameContext';
+import { BORDER, useSeeThrough } from './seeThrough';
+
+/** Pointer travel (px) beyond which a press is a drag or pinch, not a tap. */
+export const TAP_SLOP = 8;
+
+/** One boundary wall that fades when it hides the Brainling. */
+function BorderWall({ center, half }: (typeof BORDER)[number]) {
+  const material = useSeeThrough(center, half);
+  return (
+    <mesh position={center} castShadow receiveShadow>
+      <boxGeometry args={[half[0] * 2, half[1] * 2, half[2] * 2]} />
+      <meshStandardMaterial ref={material} color="#c68b59" roughness={0.8} />
+    </mesh>
+  );
+}
 
 const TILE_A = new Color('#9be37a');
 const TILE_B = new Color('#8bd86b');
@@ -29,18 +44,8 @@ export function Arena() {
     mesh.instanceMatrix.needsUpdate = true;
   }, []);
 
-  const border = useMemo(() => {
-    const h = ARENA / 2 + 0.5;
-    return [
-      { pos: [0, 0.5, -h] as const, size: [ARENA + 2, 1, 1] as const },
-      { pos: [0, 0.5, h] as const, size: [ARENA + 2, 1, 1] as const },
-      { pos: [-h, 0.5, 0] as const, size: [1, 1, ARENA] as const },
-      { pos: [h, 0.5, 0] as const, size: [1, 1, ARENA] as const },
-    ];
-  }, []);
-
-  const onTap = (e: ThreeEvent<PointerEvent>) => {
-    if (mode !== 'build') return;
+  const onTap = (e: ThreeEvent<MouseEvent>) => {
+    if (mode !== 'build' || e.delta > TAP_SLOP) return;
     e.stopPropagation();
     const [x, z] = fromThree(e.point.x, e.point.z);
     game.tapCell(Math.floor(x), Math.floor(z));
@@ -52,17 +57,14 @@ export function Arena() {
         ref={tiles}
         args={[undefined, undefined, ARENA * ARENA]}
         receiveShadow
-        onPointerDown={onTap}
+        onClick={onTap}
         name="ground"
       >
         <boxGeometry args={[1, 0.5, 1]} />
         <meshStandardMaterial roughness={0.9} />
       </instancedMesh>
-      {border.map((b, i) => (
-        <mesh key={i} position={[...b.pos]} castShadow receiveShadow>
-          <boxGeometry args={[...b.size]} />
-          <meshStandardMaterial color="#c68b59" roughness={0.8} />
-        </mesh>
+      {BORDER.map((b, i) => (
+        <BorderWall key={i} center={b.center} half={b.half} />
       ))}
     </group>
   );

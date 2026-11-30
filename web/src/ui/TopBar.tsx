@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { Mode } from '../sim/types';
 import { useGame, useUi } from '../scene/GameContext';
+import { DEFAULT_VIEW } from '../scene/view';
 import { IconButton } from './IconButton';
 
 const MODES: { mode: Mode; icon: string; label: string; tip: string }[] = [
@@ -84,6 +85,16 @@ export function TopBar() {
           }}
         >
           <span className="h-8 w-8 rounded-full border-4 border-white" style={{ background: slot?.color }} />
+        </IconButton>
+        <IconButton
+          label="Reset view"
+          tip="Reset the camera. Scroll or pinch to zoom; right-drag or two-finger drag to turn the view"
+          align="end"
+          onClick={() => {
+            store.setState({ view: DEFAULT_VIEW });
+          }}
+        >
+          🎥
         </IconButton>
         <IconButton
           label={glow ? 'Hide brain glow' : 'Show brain glow'}

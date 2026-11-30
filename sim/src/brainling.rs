@@ -10,8 +10,10 @@ pub const STEP: f32 = 0.15;
 pub const TURN: f32 = 15.0 * std::f32::consts::PI / 180.0;
 /// Maximum ball-center distance for `Grab`.
 pub const GRAB_RANGE: f32 = 0.8;
-/// Maximum angle off heading for `Grab` (30°).
-pub const GRAB_ANGLE: f32 = 30.0 * std::f32::consts::PI / 180.0;
+/// Maximum angle off heading for `Grab` (45°; the spec's 30° proved too finicky in playtests).
+pub const GRAB_ANGLE: f32 = 45.0 * std::f32::consts::PI / 180.0;
+/// A ball whose center is under the Brainling's body can be grabbed facing any way.
+pub const GRAB_UNDER: f32 = BODY_RADIUS;
 /// Distance in front of the Brainling where `Drop` places the ball.
 pub const DROP_DISTANCE: f32 = 0.6;
 /// Distance in front of the Brainling where a held ball is carried.
@@ -200,7 +202,7 @@ fn grab_target(world: &World) -> Option<u32> {
             let (dx, dz) = (o.x - b.x, o.z - b.z);
             let dist = libm::sqrtf(dx * dx + dz * dz);
             let off = wrap_angle(libm::atan2f(dz, dx) - b.heading).abs();
-            (dist <= GRAB_RANGE && off <= GRAB_ANGLE).then_some((o.id, dist))
+            (dist <= GRAB_UNDER || (dist <= GRAB_RANGE && off <= GRAB_ANGLE)).then_some((o.id, dist))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)
@@ -264,10 +266,12 @@ mod tests {
             x: 10,
             z: 9,
         })
-        .unwrap(); // (10.5, 9.5): off-angle
-        w.brainling.x = 9.9;
+        .unwrap(); // (10.5, 9.5)
+        w.brainling.x = 10.2;
         w.brainling.z = 10.0;
+        // About 59° off heading and 0.58 away: too far to the side, not underneath.
         assert!(!apply(&mut w, Action::Grab).grabbed);
+        w.brainling.x = 9.9;
         assert!(!apply(&mut w, Action::Drop).dropped, "nothing held");
         w.brainling.heading = libm::atan2f(-0.5, 0.6);
         let o = apply(&mut w, Action::Grab);
@@ -314,6 +318,21 @@ mod tests {
         w.brainling.holding = Some(42);
         assert!(apply(&mut w, Action::Drop).dropped);
         assert!(w.brainling.holding.is_none());
+    }
+
+    #[test]
+    fn grab_works_when_standing_on_the_ball() {
+        let mut w = World::default();
+        w.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::Ball,
+            x: 9.8,
+            z: 10.1,
+        });
+        w.next_id = 2;
+        // The ball is behind and slightly to the side, but under the body.
+        assert!(apply(&mut w, Action::Grab).grabbed);
+        assert_eq!(w.brainling.holding, Some(1));
     }
 
     #[test]

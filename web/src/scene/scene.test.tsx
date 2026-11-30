@@ -35,11 +35,14 @@ describe('Arena', () => {
     expect((ground.instance as InstancedMesh).count).toBe(400);
     const [px, pz] = toThree(4.5, 6.5);
     const stop = vi.fn();
-    await r.fireEvent(ground, 'onPointerDown', { point: { x: px, z: pz }, stopPropagation: stop });
+    // A drag or pinch (large pointer travel) is not a tap.
+    await r.fireEvent(ground, 'onClick', { point: { x: px, z: pz }, delta: 40, stopPropagation: stop });
+    expect(h.store.getState().world.objects).toHaveLength(0);
+    await r.fireEvent(ground, 'onClick', { point: { x: px, z: pz }, delta: 0, stopPropagation: stop });
     expect(h.store.getState().world.objects).toMatchObject([{ kind: 'ball', x: 4.5, z: 6.5 }]);
     expect(stop).toHaveBeenCalled();
     h.game.setMode('teach');
-    await r.fireEvent(ground, 'onPointerDown', { point: { x: 0, z: 0 }, stopPropagation: stop });
+    await r.fireEvent(ground, 'onClick', { point: { x: 0, z: 0 }, delta: 0, stopPropagation: stop });
     expect(h.store.getState().world.objects).toHaveLength(1);
     await r.unmount();
   });
