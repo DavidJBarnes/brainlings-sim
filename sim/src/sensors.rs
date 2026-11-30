@@ -6,14 +6,14 @@ use crate::brainling::NUM_ACTIONS;
 use crate::world::{Body, HitClass, World};
 
 /// Number of sensor rays.
-pub const NUM_RAYS: usize = 16;
+pub const NUM_RAYS: usize = 32;
 /// Maximum ray range in world units.
 pub const RAY_RANGE: f32 = 10.0;
 /// Number of hit classes (one-hot width per ray).
 pub const NUM_CLASSES: usize = 6;
 /// Features per ray: one-hot class plus proximity.
 pub const FEATURES_PER_RAY: usize = NUM_CLASSES + 1;
-/// Total observation size: 16 × 7 + holding + one-hot last action = 119.
+/// Total observation size: 32 × 7 + holding + one-hot last action = 231.
 pub const OBS_SIZE: usize = NUM_RAYS * FEATURES_PER_RAY + 1 + NUM_ACTIONS;
 
 /// One ray's reading.
@@ -27,12 +27,12 @@ pub struct RayHit {
 
 /// Returns the absolute angle of ray `i` for a body facing `heading`.
 #[must_use]
-#[allow(clippy::cast_precision_loss)] // i < 16.
+#[allow(clippy::cast_precision_loss)] // i < 32.
 pub fn ray_angle(heading: f32, i: usize) -> f32 {
     heading + TAU * i as f32 / NUM_RAYS as f32
 }
 
-/// Casts all 16 rays from the Brainling.
+/// Casts all 32 rays from the Brainling.
 #[must_use]
 pub fn cast_rays(world: &World) -> [RayHit; NUM_RAYS] {
     let b = &world.brainling;
@@ -42,7 +42,7 @@ pub fn cast_rays(world: &World) -> [RayHit; NUM_RAYS] {
     })
 }
 
-/// Builds the 119-float observation for the Brainling.
+/// Builds the 231-float observation for the Brainling.
 #[must_use]
 pub fn observe(world: &World) -> ([f32; OBS_SIZE], [RayHit; NUM_RAYS]) {
     let hits = cast_rays(world);
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn observation_layout() {
-        assert_eq!(OBS_SIZE, 119);
+        assert_eq!(OBS_SIZE, 231);
         let mut w = World::default();
         w.edit(&EditOp::Place {
             kind: ObjectKind::Ball,
@@ -105,6 +105,6 @@ mod tests {
     #[test]
     fn ray_angles_cover_circle() {
         assert!(ray_angle(0.0, 0).abs() < f32::EPSILON);
-        assert!((ray_angle(1.0, 4) - (1.0 + TAU / 4.0)).abs() < 1e-6);
+        assert!((ray_angle(1.0, 8) - (1.0 + TAU / 4.0)).abs() < 1e-6);
     }
 }

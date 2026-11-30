@@ -71,6 +71,8 @@ export interface UiState {
   parentOpen: boolean;
   /** Slot panel open. */
   slotsOpen: boolean;
+  /** A one-time message for the kid (e.g. after an upgrade), or null. */
+  notice: string | null;
   /** Camera orbit and zoom chosen by the kid. */
   view: View;
 }
@@ -104,6 +106,7 @@ export function createAppStore(
     parentOpen: false,
     slotsOpen: false,
     view: DEFAULT_VIEW,
+    notice: null,
     ...init,
   }));
 }

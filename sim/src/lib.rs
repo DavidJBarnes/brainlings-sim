@@ -188,7 +188,7 @@ impl TickResult {
     pub fn ray_distances(&self) -> Vec<f32> {
         self.ray_distances.clone()
     }
-    /// The 119-float observation seen before acting.
+    /// The 231-float observation seen before acting.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn observation(&self) -> Vec<f32> {
@@ -431,7 +431,7 @@ pub fn fresh_brain(seed: u32) -> String {
     serialize::brain_to_b64(&Mlp::new(&ARCHITECTURE, &mut Pcg32::new(u64::from(seed))))
 }
 
-/// Appends recorded frames to a dataset. `observations` holds 119 floats per
+/// Appends recorded frames to a dataset. `observations` holds 231 floats per
 /// frame, `actions` one index per frame, and `kind` is 0 Teach, 1 correction,
 /// 2 Good job. Applies the weighting rules and the 20,000-sample cap.
 ///

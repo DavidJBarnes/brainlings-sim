@@ -5,6 +5,7 @@ import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
 import { ControlsFooter } from './ui/ControlsFooter';
 import { Confetti, Thinking } from './ui/Overlays';
+import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
 import { ResultModal } from './ui/ResultModal';
 import { SceneCanvas } from './ui/SceneCanvas';
@@ -31,6 +32,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
           </div>
         </div>
         <ResultModal />
+        <Notice />
         <Confetti />
         <SlotPanel />
         <ParentPanel />

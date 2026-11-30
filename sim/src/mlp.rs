@@ -3,10 +3,10 @@
 
 use crate::rng::Pcg32;
 
-/// The Brainling architecture: 119 → 48 → 48 → 6.
-pub const ARCHITECTURE: [usize; 4] = [119, 48, 48, 6];
+/// The Brainling architecture: 231 → 48 → 48 → 6.
+pub const ARCHITECTURE: [usize; 4] = [231, 48, 48, 6];
 /// Adam learning rate.
-pub const LEARNING_RATE: f32 = 3e-3;
+pub const LEARNING_RATE: f32 = 1e-3;
 /// Adam first-moment decay.
 pub const BETA1: f32 = 0.9;
 /// Adam second-moment decay.
@@ -240,9 +240,9 @@ mod tests {
     fn shapes_and_counts() {
         let mut rng = Pcg32::new(1);
         let net = Mlp::new(&ARCHITECTURE, &mut rng);
-        assert_eq!(net.params().len(), 119 * 48 + 48 + 48 * 48 + 48 + 48 * 6 + 6);
+        assert_eq!(net.params().len(), 231 * 48 + 48 + 48 * 48 + 48 + 48 * 6 + 6);
         assert_eq!(net.sizes(), &ARCHITECTURE);
-        assert_eq!(net.forward(&[0.5; 119]).len(), 6);
+        assert_eq!(net.forward(&[0.5; 231]).len(), 6);
         assert!(Mlp::from_params(&[2, 2], vec![0.0; 3]).is_none());
         assert!(Mlp::from_params(&[2], vec![]).is_none());
         let mut copy = Mlp::from_params(&ARCHITECTURE, net.params().to_vec()).unwrap();
@@ -276,7 +276,7 @@ mod tests {
     fn adam_descends_a_quadratic() {
         let mut p = vec![5.0_f32, -3.0];
         let mut adam = Adam::new(2);
-        for _ in 0..3000 {
+        for _ in 0..10_000 {
             let g: Vec<f32> = p.iter().map(|x| 2.0 * x).collect();
             adam.step(&mut p, &g);
         }

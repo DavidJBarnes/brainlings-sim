@@ -41,8 +41,8 @@ mod tests {
     #[test]
     fn saliency_is_normalized() {
         let net = Mlp::new(&ARCHITECTURE, &mut Pcg32::new(1));
-        let mut obs = vec![0.0; 119];
-        for r in 0..16 {
+        let mut obs = vec![0.0; crate::sensors::OBS_SIZE];
+        for r in 0..NUM_RAYS {
             obs[r * 7 + 1] = 1.0;
             obs[r * 7 + 6] = 0.1 * (r as f32 % 5.0);
         }
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn zero_input_gives_zero_saliency() {
         let net = Mlp::new(&ARCHITECTURE, &mut Pcg32::new(1));
-        let s = ray_saliency(&net, &[0.0; 119], 2);
+        let s = ray_saliency(&net, &[0.0; crate::sensors::OBS_SIZE], 2);
         assert!(s.iter().all(|v| *v == 0.0));
     }
 }

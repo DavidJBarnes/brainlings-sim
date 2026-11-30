@@ -4,6 +4,9 @@ import { useGame, useUi } from '../scene/GameContext';
 import { downloadText } from './download';
 import { Tip } from './Tip';
 
+/** Shown when a file parses but its brain or training data don't fit this version. */
+export const OLD_FILE = 'This Brainling is from an older version and can’t be used here.';
+
 /** Form for creating a new Brainling in an empty slot. */
 function CreateForm({ index }: { index: number }) {
   const { game } = useGame();
@@ -70,7 +73,7 @@ function SlotCard({ index, slot, active }: { index: number; slot: Slot | null; a
     }
     setError(null);
     if (slot) setPending(result.slot);
-    else if (!game.importSlot(index, result.slot)) setError('not a Brainling file');
+    else if (!game.importSlot(index, result.slot)) setError(OLD_FILE);
   };
 
   return (
@@ -143,7 +146,7 @@ function SlotCard({ index, slot, active }: { index: number; slot: Slot | null; a
             type="button"
             className="rounded-lg bg-red-500 px-2 py-1 text-white"
             onClick={() => {
-              if (!game.importSlot(index, pending)) setError('not a Brainling file');
+              if (!game.importSlot(index, pending)) setError(OLD_FILE);
               setPending(null);
             }}
           >

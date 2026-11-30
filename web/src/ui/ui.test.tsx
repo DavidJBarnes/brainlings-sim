@@ -7,7 +7,7 @@ import { ControlPad } from './ControlPad';
 import { downloadText } from './download';
 import { Confetti, Thinking } from './Overlays';
 import { ParentPanel } from './ParentPanel';
-import { SlotPanel } from './SlotPanel';
+import { OLD_FILE, SlotPanel } from './SlotPanel';
 import { LONG_PRESS_MS, TopBar } from './TopBar';
 
 vi.mock('./download', () => ({ downloadText: vi.fn() }));
@@ -212,7 +212,7 @@ describe('SlotPanel', () => {
       target: { files: [file(exportSlot({ ...blip, brain: 'bad' }))] },
     });
     await waitFor(() => {
-      expect(screen.getAllByText('not a Brainling file')).toHaveLength(1);
+      expect(screen.getAllByText(OLD_FILE)).toHaveLength(1);
     });
     fireEvent.change(screen.getByLabelText('Import into slot 3'), { target: { files: [file(good)] } });
     await waitFor(() => {
@@ -230,7 +230,7 @@ describe('SlotPanel', () => {
       target: { files: [file(exportSlot({ ...blip, brain: 'bad' }))] },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
-    await screen.findByText('not a Brainling file');
+    await screen.findByText(OLD_FILE);
     expect(h.log.all().filter((e) => e.type === 'import')).toHaveLength(2);
   });
 });

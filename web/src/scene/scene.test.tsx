@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { BufferAttribute, Group, InstancedMesh, LineSegments, Mesh } from 'three';
 import { makeHandle, withGame } from '../test/harness';
+import { NUM_RAYS } from '../sim/types';
 import { Arena } from './Arena';
 import { Avatar } from './Avatar';
 import { Brainling, groundPoint } from './Brainling';
@@ -155,7 +156,7 @@ describe('Rays', () => {
     const pos = lines.geometry.getAttribute('position') as BufferAttribute;
     expect(pos.getY(0)).toBeCloseTo(0.6);
     const col = lines.geometry.getAttribute('color') as BufferAttribute;
-    expect(Array.from({ length: 16 }, (_, i) => col.getW(2 * i)).some((w) => w > 0.9)).toBe(true);
+    expect(Array.from({ length: NUM_RAYS }, (_, i) => col.getW(2 * i)).some((w) => w > 0.9)).toBe(true);
     h.game.curr = { ...h.game.curr, rays: [], saliency: [] };
     await r.advanceFrames(1, 0.016);
     await r.unmount();
