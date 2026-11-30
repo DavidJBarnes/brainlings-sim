@@ -1,3 +1,5 @@
+import { outputFor } from './output';
+
 /** Synthesized sound cues. */
 export type Cue =
   | 'learn-done'
@@ -23,6 +25,8 @@ export interface AudioLike {
   createOscillator(): OscillatorNode;
   /** Creates a gain node. */
   createGain(): GainNode;
+  /** Creates a waveshaper (used as a soft clipper); absent in some fakes. */
+  createWaveShaper?(): WaveShaperNode;
 }
 
 /** One note: frequency glide, start offset and duration (seconds). */
@@ -38,8 +42,9 @@ interface Note {
 
 /** Default peak level of a note. */
 export const BASE_LEVEL = 0.18;
-/** Overall effects boost (playtests found everything a little quiet). */
-export const SFX_BOOST = 1.4;
+/** Overall effects boost: about 3× the original level (≈ +10 dB, roughly twice as loud).
+ *  Playtests found +40% (≈ +3 dB) barely noticeable. */
+export const SFX_BOOST = 3;
 
 /** Note recipes per cue. */
 export const RECIPES: Record<Cue, Note[]> = {
@@ -107,7 +112,7 @@ export function createSfx(makeContext: () => AudioLike | null): Sfx {
         gain.gain.exponentialRampToValueAtTime((n.vol ?? BASE_LEVEL) * SFX_BOOST, t0 + n.at + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.at + n.dur);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(outputFor(ctx));
         osc.start(t0 + n.at);
         osc.stop(t0 + n.at + n.dur + 0.02);
       }
