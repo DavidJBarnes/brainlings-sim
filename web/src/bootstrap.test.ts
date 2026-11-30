@@ -11,6 +11,7 @@ const slot = (name: string, brain = fresh_brain(5)): Slot => ({
   dataset: '',
   createdAt: '2026-01-01T00:00:00Z',
   teaches: 0,
+  stars: 0,
 });
 
 describe('bootstrap', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, until } from '../test/harness';
 import { Action } from '../sim/types';
 import { dataset_len } from '../sim/wasm';
-import { CHEER_TICKS, Game, TRY_TICKS, WHEEL_TICKS, toFrame, type TickLike } from './game';
+import { CHEER_TICKS, Game, TRY_TICKS, WHEEL_TICKS, scoreTry, toFrame, type TickLike } from './game';
 
 const types = (h: Awaited<ReturnType<typeof makeHandle>>) => h.log.all().map((e) => e.type);
 const count = (h: Awaited<ReturnType<typeof makeHandle>>, t: string) =>
@@ -166,6 +166,7 @@ describe('Game: try', () => {
       corrections: WHEEL_TICKS + 1,
       autonomousFrames: 6,
       delivered: false,
+      stars: 0,
     });
     expect(store.getState().world.objects[0]).toMatchObject({ x: 13.5, z: 10.5 });
     await until(() => !store.getState().training);
@@ -241,7 +242,17 @@ describe('Game: delivery and Good job rules', () => {
     expect(h.log.all().find((e) => e.type === 'try_end')?.data).toMatchObject({
       delivered: true,
       corrections: 1,
+      stars: 2,
     });
+    // 3 of 4 moves were the Brainling's own: 2 stars, added to the slot's total.
+    expect(store.getState().result).toEqual({
+      delivered: true,
+      helped: true,
+      autonomy: 0.75,
+      stars: 2,
+      total: 2,
+    });
+    expect(store.getState().slots[0]?.stars).toBe(2);
     // Good job! is not available after the kid helped.
     expect(store.getState().praiseFrames).toBe(3);
     game.goodJob();
@@ -250,6 +261,56 @@ describe('Game: delivery and Good job rules', () => {
     game.startTry();
     expect(store.getState()).toMatchObject({ madeIt: false, helped: false });
     await until(() => !store.getState().training);
+  });
+});
+
+describe('Game: Try results and stars', () => {
+  it('scores deliveries by how much the Brainling did alone', () => {
+    expect(scoreTry(false, 10, 0)).toBe(0);
+    expect(scoreTry(true, 10, 0)).toBe(3);
+    expect(scoreTry(true, 10, 5)).toBe(2);
+    expect(scoreTry(true, 2, 10)).toBe(1);
+  });
+
+  it('shows a result for solo deliveries and for help, but not for plain stops', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    game.setMode('try');
+    ticks(game, 3);
+    game.stopTry();
+    expect(store.getState().result).toBeNull(); // no delivery, no help
+
+    game.startTry();
+    ticks(game, 3);
+    store.setState({ madeIt: true });
+    game.stopTry();
+    expect(store.getState().result).toEqual({
+      delivered: true,
+      helped: false,
+      autonomy: 1,
+      stars: 3,
+      total: 3,
+    });
+    game.dismissResult();
+    expect(store.getState().result).toBeNull();
+
+    game.startTry();
+    controls.press('brainling', 'left');
+    game.tick();
+    controls.release('brainling', 'left');
+    game.stopTry();
+    expect(store.getState().result).toMatchObject({ delivered: false, helped: true, stars: 0, total: 3 });
+    game.setMode('build');
+    expect(store.getState().result).toBeNull();
+    await until(() => !store.getState().training);
+  });
+
+  it('reports a zero total when the slot is gone and autonomy 1 for an empty Try', async () => {
+    const h = await makeHandle();
+    h.game.setMode('try');
+    h.store.setState({ madeIt: true, slots: [null, null, null] });
+    h.game.stopTry();
+    expect(h.store.getState().result).toMatchObject({ autonomy: 1, stars: 3, total: 0 });
   });
 });
 

@@ -89,6 +89,9 @@ function SlotCard({ index, slot, active }: { index: number; slot: Slot | null; a
         >
           <span className="h-10 w-10 rounded-full" style={{ background: slot.color }} />
           <span className="font-display text-xl font-bold">{slot.name}</span>
+          <span className="ml-auto text-sm font-bold text-amber-700" aria-label={`${slot.stars} stars`}>
+            ⭐ {slot.stars}
+          </span>
         </button>
       ) : (
         <CreateForm index={index} />
