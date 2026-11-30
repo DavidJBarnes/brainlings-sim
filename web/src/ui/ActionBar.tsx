@@ -1,6 +1,7 @@
 import type { ObjectKind } from '../sim/types';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from './IconButton';
+import { TryTimer } from './TryTimer';
 
 const PALETTE: { kind: ObjectKind; icon: string; label: string; tip: string }[] = [
   { kind: 'wall', icon: '🧱', label: 'Wall', tip: 'Wall: blocks the way' },
@@ -65,7 +66,8 @@ export function ActionBar() {
   // Between Tries every next step lives in the result modal, so only Stop shows here.
   if (!tryActive) return null;
   return (
-    <div className="flex items-end gap-2">
+    <div className="flex items-start gap-2">
+      <TryTimer />
       <IconButton
         label="Stop"
         caption={helped ? 'Stop & learn my help' : 'Stop'}

@@ -17,8 +17,10 @@ import type { AppStore, TryResult } from './store';
 
 /** Simulation tick length (10 ticks per second). */
 export const TICK_MS = 100;
-/** A Try ends after this many ticks. */
+/** Default Try time limit in ticks (60 s); courses can change it. */
 export const TRY_TICKS = 600;
+/** The countdown ticks audibly during the last 5 seconds. */
+export const TICK_SOUND_FROM = 50;
 /** Ticks without kid input before control returns to the Brainling (1.5 s). */
 export const WHEEL_TICKS = 15;
 /** Ticks the arena stays still after a delivery before the Try ends (1 s). */
@@ -139,6 +141,8 @@ export class Game {
   private readonly autonomous = new Recording();
   private readonly corrections = new Recording();
   private tryTick = 0;
+  /** Ticks on the Try clock, which only runs while the Brainling acts on its own. */
+  private clock = 0;
   private lastKidTick = -WHEEL_TICKS;
   private readonly reactions = new Reactions();
   /** Ticks left in the post-delivery pause (0 when not cheering). */
@@ -210,7 +214,13 @@ export class Game {
       const wheel = this.s.wheel;
       r = this.d.session.step(wheel ? (kid ?? Action.Wait) : null, avatar, MODE_CODE.try);
       (wheel ? this.corrections : this.autonomous).push(r.observation, r.action);
-      if (!wheel) this.d.store.setState({ praiseFrames: this.autonomous.length });
+      if (!wheel) {
+        // The clock pauses while the kid is helping.
+        this.clock += 1;
+        const ticksLeft = Math.max(0, this.s.tryLimit - this.clock);
+        this.d.store.setState({ praiseFrames: this.autonomous.length, ticksLeft });
+        if (ticksLeft > 0 && ticksLeft <= TICK_SOUND_FROM && ticksLeft % 10 === 0) this.cue('tick');
+      }
     } else {
       r = this.d.session.step(kid, avatar, MODE_CODE.build);
     }
@@ -236,7 +246,7 @@ export class Game {
       return;
     }
     if (mode === 'try' && tryActive && this.cheering === 0 && this.s.madeIt) this.stopTry();
-    else if (mode === 'try' && tryActive && this.tryTick >= TRY_TICKS) this.stopTry();
+    else if (mode === 'try' && tryActive && this.clock >= this.s.tryLimit) this.stopTry(true);
   }
 
   /** Re-reads the world from the session and snaps the render frame to it. */
@@ -306,6 +316,7 @@ export class Game {
     this.autonomous.clear();
     this.corrections.clear();
     this.tryTick = 0;
+    this.clock = 0;
     this.lastKidTick = -WHEEL_TICKS;
     this.cheering = 0;
     this.d.store.setState({
@@ -315,12 +326,13 @@ export class Game {
       helped: false,
       madeIt: false,
       result: null,
+      ticksLeft: this.s.tryLimit,
     });
     this.log('try_start');
   }
 
   /** Stops the Try, restores the layout, and retrains if there were corrections. */
-  stopTry(): void {
+  stopTry(timeUp = false): void {
     if (!this.s.tryActive) return;
     this.d.session.end_try();
     this.refreshWorld(false);
@@ -335,11 +347,19 @@ export class Game {
       autonomy: autonomous + corrections > 0 ? autonomous / (autonomous + corrections) : 1,
       stars,
       total: this.activeSlot()?.stars ?? 0,
+      timeUp: timeUp && !delivered,
     };
     this.cheering = 0;
     // Every Try ends in the result modal, which holds all the next-step actions.
     this.d.store.setState({ tryActive: false, wheel: false, result });
-    this.log('try_end', { ticks: this.tryTick, corrections, autonomousFrames: autonomous, delivered, stars });
+    this.log('try_end', {
+      ticks: this.tryTick,
+      corrections,
+      autonomousFrames: autonomous,
+      delivered,
+      stars,
+      timeUp: result.timeUp,
+    });
     if (corrections > 0) {
       this.appendFrames(this.corrections, SampleKind.Correction);
       this.requestTraining();

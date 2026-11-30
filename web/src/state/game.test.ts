@@ -167,6 +167,7 @@ describe('Game: try', () => {
       autonomousFrames: 6,
       delivered: false,
       stars: 0,
+      timeUp: false,
     });
     expect(store.getState().world.objects[0]).toMatchObject({ x: 13.5, z: 10.5 });
     await until(() => !store.getState().training);
@@ -251,6 +252,7 @@ describe('Game: delivery and Good job rules', () => {
       autonomy: 0.75,
       stars: 2,
       total: 2,
+      timeUp: false,
     });
     expect(store.getState().slots[0]?.stars).toBe(2);
     // Good job! is not available after the kid helped.
@@ -291,6 +293,7 @@ describe('Game: Try results and stars', () => {
       autonomy: 1,
       stars: 3,
       total: 3,
+      timeUp: false,
     });
     game.startTry();
     expect(store.getState().result).toBeNull();
@@ -313,6 +316,44 @@ describe('Game: Try results and stars', () => {
     h.store.setState({ madeIt: true, slots: [null, null, null] });
     h.game.stopTry();
     expect(h.store.getState().result).toMatchObject({ autonomy: 1, stars: 3, total: 0 });
+  });
+});
+
+describe('Game: Try clock', () => {
+  it('counts down only while the Brainling acts alone and ends with Time is up', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    const play = vi.spyOn(h.sfx, 'play');
+    store.setState({ tryLimit: 60 });
+    game.setMode('try');
+    expect(store.getState().ticksLeft).toBe(60);
+    ticks(game, 5);
+    expect(store.getState().ticksLeft).toBe(55);
+    // Helping pauses the clock: wheel ticks and the 1.5 s hand-back don't count.
+    controls.press('brainling', 'left');
+    game.tick();
+    controls.release('brainling', 'left');
+    ticks(game, WHEEL_TICKS - 1);
+    expect(store.getState().ticksLeft).toBe(55);
+    game.tick(); // control returns to the Brainling this tick
+    expect(store.getState().ticksLeft).toBe(54);
+    // The last five seconds tick audibly, once per second.
+    ticks(game, 4);
+    expect(play).toHaveBeenCalledWith('tick');
+    expect(play.mock.calls.filter(([c]) => c === 'tick')).toHaveLength(1);
+    ticks(game, 50);
+    expect(store.getState().tryActive).toBe(false);
+    expect(store.getState().result).toMatchObject({ timeUp: true, helped: true, delivered: false });
+    expect(h.log.all().find((e) => e.type === 'try_end')?.data).toMatchObject({ timeUp: true });
+    await until(() => !store.getState().training);
+  });
+
+  it('saves the limit with the course', async () => {
+    const h = await makeHandle();
+    expect(h.store.getState().tryLimit).toBe(TRY_TICKS);
+    h.store.setState({ tryLimit: 300 });
+    await until(() => h.env.kv.data.has('brainlings-state-v1'));
+    expect(h.env.kv.data.get('brainlings-state-v1')).toMatchObject({ settings: { tryTicks: 300 } });
   });
 });
 

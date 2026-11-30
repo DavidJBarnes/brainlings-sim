@@ -24,6 +24,14 @@ function copy(result: TryResult, name: string): { title: string; message: string
       message: `${name} did it with your help. It's learning from what you did.`,
     };
   }
+  if (result.timeUp) {
+    return {
+      title: "Time's up!",
+      message: result.helped
+        ? `${name} is learning from what you showed it.`
+        : `Try again, or teach ${name} some more.`,
+    };
+  }
   if (result.helped)
     return { title: 'Thanks for helping!', message: `${name} is learning from what you showed it.` };
   return { title: 'Not quite yet', message: `Try again, or teach ${name} some more.` };
