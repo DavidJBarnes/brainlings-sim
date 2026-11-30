@@ -6,6 +6,7 @@ import { ActionBar } from './ui/ActionBar';
 import { ControlPad } from './ui/ControlPad';
 import { Confetti, Thinking } from './ui/Overlays';
 import { ParentPanel } from './ui/ParentPanel';
+import { ResultModal } from './ui/ResultModal';
 import { SceneCanvas } from './ui/SceneCanvas';
 import { SlotPanel } from './ui/SlotPanel';
 import { TopBar } from './ui/TopBar';
@@ -30,6 +31,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
             <ControlPad who="brainling" />
           </div>
         </div>
+        <ResultModal />
         <Confetti />
         <SlotPanel />
         <ParentPanel />

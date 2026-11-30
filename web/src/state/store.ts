@@ -1,5 +1,19 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Slot } from '../storage/brainlingFile';
+
+/** How a finished Try went (shown in the result modal). */
+export interface TryResult {
+  /** A ball landed on the home pad. */
+  delivered: boolean;
+  /** The kid took the wheel at least once. */
+  helped: boolean;
+  /** Share of the Try's moves the Brainling made on its own (0–1). */
+  autonomy: number;
+  /** Stars earned (0–3). */
+  stars: number;
+  /** The Brainling's star total after this Try. */
+  total: number;
+}
 import type { Mode, ObjectKind, World } from '../sim/types';
 import { DEFAULT_VIEW, type View } from '../scene/view';
 
@@ -37,6 +51,8 @@ export interface UiState {
   helped: boolean;
   /** The current (or last) Try delivered a ball onto the home pad. */
   madeIt: boolean;
+  /** Result of the last Try, while its modal is showing. */
+  result: TryResult | null;
   /** Increments on every celebration (confetti, happy wiggle). */
   celebrate: number;
   /** Loss of the most recent training run. */
@@ -67,6 +83,7 @@ export function createAppStore(
     wheel: false,
     helped: false,
     madeIt: false,
+    result: null,
     celebrate: 0,
     lastLoss: null,
     parentOpen: false,

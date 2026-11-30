@@ -56,6 +56,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
           dataset: '',
           createdAt: new Date().toISOString(),
           teaches: 0,
+          stars: 0,
         },
         null,
         null,

@@ -19,7 +19,6 @@ export function ActionBar() {
   const praise = useUi((s) => s.praiseFrames);
   const training = useUi((s) => s.training);
   const helped = useUi((s) => s.helped);
-  const madeIt = useUi((s) => s.madeIt);
 
   if (mode === 'build') {
     return (
@@ -66,14 +65,6 @@ export function ActionBar() {
   }
   return (
     <div className="flex items-end gap-2">
-      {madeIt && !tryActive && (
-        <span
-          role="status"
-          className="self-center rounded-full bg-amber-300 px-3 py-1 font-bold text-amber-950 shadow"
-        >
-          🎉 Made it home!
-        </span>
-      )}
       {tryActive ? (
         <IconButton
           label="Stop"

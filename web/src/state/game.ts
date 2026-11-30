@@ -12,7 +12,7 @@ import {
   type Mode,
 } from '../sim/types';
 import { exportSlot, type Slot } from '../storage/brainlingFile';
-import type { AppStore } from './store';
+import type { AppStore, TryResult } from './store';
 
 /** Simulation tick length (10 ticks per second). */
 export const TICK_MS = 100;
@@ -100,6 +100,14 @@ class Recording {
     this.obs = [];
     this.actions = [];
   }
+}
+
+/** Stars for a Try: 3 for a solo delivery, 2 when the Brainling made at least half the moves, 1 for
+ *  a delivery with lots of help, and 0 when no ball reached home. */
+export function scoreTry(delivered: boolean, autonomous: number, corrections: number): number {
+  if (!delivered) return 0;
+  if (corrections === 0) return 3;
+  return autonomous / (autonomous + corrections) >= 0.5 ? 2 : 1;
 }
 
 /** Converts a tick result into a render frame. */
@@ -235,7 +243,7 @@ export class Game {
     if (from === mode) return;
     if (from === 'teach') this.cancelTeach();
     if (from === 'try' && this.s.tryActive) this.stopTry();
-    this.d.store.setState({ mode });
+    this.d.store.setState({ mode, result: null });
     this.log('mode_change', { from, to: mode });
     if (mode === 'teach') this.newTeachRound();
     if (mode === 'try') this.startTry();
@@ -288,7 +296,14 @@ export class Game {
     this.tryTick = 0;
     this.lastKidTick = -WHEEL_TICKS;
     this.cheering = 0;
-    this.d.store.setState({ tryActive: true, wheel: false, praiseFrames: 0, helped: false, madeIt: false });
+    this.d.store.setState({
+      tryActive: true,
+      wheel: false,
+      praiseFrames: 0,
+      helped: false,
+      madeIt: false,
+      result: null,
+    });
     this.log('try_start');
   }
 
@@ -298,14 +313,21 @@ export class Game {
     this.d.session.end_try();
     this.refreshWorld(false);
     const corrections = this.corrections.length;
+    const autonomous = this.autonomous.length;
+    const { madeIt: delivered, helped } = this.s;
+    const stars = scoreTry(delivered, autonomous, corrections);
+    if (stars > 0) this.updateSlot((s) => ({ ...s, stars: s.stars + stars }));
+    const result: TryResult = {
+      delivered,
+      helped,
+      autonomy: autonomous + corrections > 0 ? autonomous / (autonomous + corrections) : 1,
+      stars,
+      total: this.activeSlot()?.stars ?? 0,
+    };
     this.cheering = 0;
-    this.d.store.setState({ tryActive: false, wheel: false });
-    this.log('try_end', {
-      ticks: this.tryTick,
-      corrections,
-      autonomousFrames: this.autonomous.length,
-      delivered: this.s.madeIt,
-    });
+    // The modal appears for a completed trick and whenever the kid stepped in.
+    this.d.store.setState({ tryActive: false, wheel: false, result: delivered || helped ? result : null });
+    this.log('try_end', { ticks: this.tryTick, corrections, autonomousFrames: autonomous, delivered, stars });
     if (corrections > 0) {
       this.appendFrames(this.corrections, SampleKind.Correction);
       this.requestTraining();
@@ -322,6 +344,11 @@ export class Game {
     this.cue('good-job');
     this.log('good_job', { frames });
     this.requestTraining();
+  }
+
+  /** Closes the result modal. */
+  dismissResult(): void {
+    this.d.store.setState({ result: null });
   }
 
   /** Appends a recording to the active slot's dataset and clears it. */
@@ -426,6 +453,7 @@ export class Game {
       dataset: '',
       createdAt: this.d.nowIso(),
       teaches: 0,
+      stars: 0,
     };
     this.d.store.setState({ slots });
     this.d.log.log('slot_created', index, { name, color });
