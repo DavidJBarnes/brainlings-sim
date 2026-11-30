@@ -38,7 +38,7 @@ describe('eyesight upgrade migration', () => {
     expect(h.store.getState().notice).toBe(UPGRADE_NOTICE);
 
     render(withGame(h, <Notice />));
-    expect(screen.getByRole('dialog', { name: 'News' }).textContent).toContain('sharper eyes');
+    expect(screen.getByRole('dialog', { name: 'News' }).textContent).toContain('sharper senses');
     fireEvent.click(screen.getByRole('button', { name: 'Got it!' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     act(() => {

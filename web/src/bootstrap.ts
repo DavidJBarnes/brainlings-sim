@@ -12,7 +12,7 @@ import { COLORS, type Slot } from './storage/brainlingFile';
 
 /** Shown once after saved Brainlings had to be reset for an eyesight upgrade. */
 export const UPGRADE_NOTICE =
-  'Your Brainlings got sharper eyes! They can now see in twice as many directions, so they need to be taught their tricks again.';
+  'Your Brainlings got an upgrade: sharper senses! They can now feel which way the ball and home are, so they need to be taught their tricks again.';
 import type { KV } from './storage/kv';
 import { clearState, loadState, saveState } from './storage/persist';
 

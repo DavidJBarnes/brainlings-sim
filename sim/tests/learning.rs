@@ -30,7 +30,7 @@ fn gradient_check_matches_backprop() {
     net.backward(&trace, &dlogits, &mut grad, false);
 
     // Relative error of the sampled gradient vector: ‖num − ana‖ / (‖num‖ + ‖ana‖).
-    // A 1e-3 step keeps ReLU-kink crossings rare with the 231-wide input (measured ≈ 4e-4).
+    // A 1e-3 step keeps ReLU-kink crossings rare with the 237-wide input (measured ≈ 4e-4).
     let eps = 1e-3_f32;
     let (mut diff, mut n_num, mut n_ana) = (0.0_f64, 0.0_f64, 0.0_f64);
     let mut checked = 0;

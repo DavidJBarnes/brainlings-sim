@@ -100,4 +100,4 @@ pub fn trajectory_hash(seed: u32) -> u64 {
 }
 
 /// The trajectory hash shared by the native and WASM determinism tests.
-pub const EXPECTED_HASH: u64 = 0xd5af_6e2b_510d_c2a0;
+pub const EXPECTED_HASH: u64 = 0x92b2_5b6f_702e_6d8c;

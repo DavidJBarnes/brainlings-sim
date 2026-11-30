@@ -42,6 +42,7 @@ fn step_reports_everything() {
     assert_eq!(r.action(), 0);
     assert!(!r.policy() && !r.grabbed() && !r.dropped() && !r.delivered());
     assert!(r.saliency().iter().all(|v| *v == 0.0));
+    assert!(r.sense_saliency().iter().all(|v| *v == 0.0));
     assert_eq!(r.ray_distances().len(), 32);
     assert_eq!(r.observation().len(), OBS_SIZE);
 
@@ -51,7 +52,13 @@ fn step_reports_everything() {
     // Try: the policy acts and saliency is reported.
     let r = s.step(None, None, MODE_TRY).unwrap();
     assert!(r.policy());
-    assert!(r.saliency().iter().any(|v| (*v - 1.0).abs() < 1e-6));
+    let strongest = r
+        .saliency()
+        .into_iter()
+        .chain(r.sense_saliency())
+        .fold(0.0_f32, f32::max);
+    assert!((strongest - 1.0).abs() < 1e-6);
+    assert_eq!(r.sense_saliency().len(), 2);
     // Take the wheel in Try.
     let r = s.step(Some(1), None, MODE_TRY).unwrap();
     assert!(!r.policy());
