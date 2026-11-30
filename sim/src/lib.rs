@@ -9,6 +9,7 @@
 pub mod avatar;
 pub mod brainling;
 pub mod mlp;
+pub mod policy;
 pub mod rng;
 pub mod saliency;
 pub mod sensors;
@@ -31,30 +32,13 @@ pub const MODE_BUILD: u8 = 0;
 pub const MODE_TEACH: u8 = 1;
 /// Mode code for Try.
 pub const MODE_TRY: u8 = 2;
-/// Policy sampling temperature.
-pub const TEMPERATURE: f32 = 0.7;
+pub use policy::TEMPERATURE;
 
 /// Parses an optional action index.
 fn parse_action(index: Option<u8>) -> Result<Option<Action>, String> {
     index
         .map(|i| Action::from_index(i).ok_or_else(|| format!("invalid action {i}")))
         .transpose()
-}
-
-/// Samples an action from logits at the policy temperature.
-fn sample_action(net: &Mlp, obs: &[f32], rng: &mut Pcg32) -> Action {
-    let probs = mlp::softmax(&net.forward(obs), TEMPERATURE);
-    let u = rng.next_f32();
-    let mut acc = 0.0;
-    let mut chosen = Action::ALL.len() - 1;
-    for (i, p) in probs.iter().enumerate() {
-        acc += p;
-        if u < acc {
-            chosen = i;
-            break;
-        }
-    }
-    Action::ALL[chosen]
 }
 
 /// The result of one simulation tick.
@@ -269,7 +253,7 @@ impl Session {
         let (obs, hits) = sensors::observe(&self.world);
         let (action, policy) = match kid {
             Some(a) => (a, false),
-            None if mode == MODE_TRY => (sample_action(&self.brain, &obs, &mut self.rng), true),
+            None if mode == MODE_TRY => (crate::policy::sample(&self.brain, &obs, &mut self.rng), true),
             None => (Action::Wait, false),
         };
         let saliency = if mode == MODE_TRY {
