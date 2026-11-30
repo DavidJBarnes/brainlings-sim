@@ -563,12 +563,23 @@ fn cell_of(o: &Object) -> (i32, i32) {
 /// only conflicts with balls (a ball must never start on the pad) and other pads.
 fn conflicts(a: &Object, b: &Object) -> bool {
     use ObjectKind::{Ball, HomePad};
-    let relevant = match (a.kind, b.kind) {
-        (HomePad, HomePad | Ball) | (Ball, HomePad) => true,
-        (HomePad, _) | (_, HomePad) => false,
-        _ => true,
-    };
-    relevant && object_shape(a).overlaps(&object_shape(b))
+    match (a.kind, b.kind) {
+        // A wall or spooky block may cover the pad's 0.25 rim (so walls can sit right beside
+        // home) but never its central cell, or the pad ends up hidden under the block.
+        (HomePad, Ball | HomePad) | (Ball, HomePad) => object_shape(a).overlaps(&object_shape(b)),
+        (HomePad, _) => pad_core(a).overlaps(&object_shape(b)),
+        (_, HomePad) => pad_core(b).overlaps(&object_shape(a)),
+        _ => object_shape(a).overlaps(&object_shape(b)),
+    }
+}
+
+/// The home pad's central 1 × 1 cell, which solid blocks must leave clear.
+fn pad_core(pad: &Object) -> Shape {
+    Shape::Rect {
+        x: pad.x,
+        z: pad.z,
+        h: BLOCK_HALF,
+    }
 }
 
 /// Distance along a ray to the arena boundary.
@@ -1171,6 +1182,39 @@ mod tests {
     }
 
     #[test]
+    fn shuffle_never_hides_the_pad_under_a_wall() {
+        // A row of walls just above the pad, as in the playtest screenshot.
+        for seed in 0..200 {
+            let mut w = World::default();
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x: 12,
+                z: 6,
+            })
+            .unwrap();
+            for x in 9..16 {
+                w.edit(&EditOp::Place {
+                    kind: ObjectKind::Wall,
+                    x,
+                    z: 7,
+                })
+                .unwrap();
+            }
+            w.shuffle(&mut Pcg32::new(seed));
+            let pad = w.home_pad().unwrap().clone();
+            assert!(
+                !w.objects
+                    .iter()
+                    .filter(|o| o.kind == ObjectKind::Wall)
+                    .any(|o| conflicts(&pad, o)),
+                "seed {seed}: pad at ({}, {}) under a wall",
+                pad.x,
+                pad.z
+            );
+        }
+    }
+
+    #[test]
     fn conflict_rules() {
         let pad = Object {
             id: 1,
@@ -1190,8 +1234,16 @@ mod tests {
             x: 5.0,
             z: 5.0,
         };
-        assert!(!conflicts(&pad, &wall));
-        assert!(!conflicts(&wall, &pad));
+        // A block over the pad's center conflicts in either order.
+        assert!(conflicts(&pad, &wall));
+        assert!(conflicts(&wall, &pad));
+        // A block in the neighbouring cell only covers the pad's rim: allowed.
+        let beside = Object { x: 6.0, ..wall.clone() };
+        assert!(!conflicts(&pad, &beside));
+        assert!(!conflicts(&beside, &pad));
+        // Slid 0.6 toward the center it covers the core.
+        let over = Object { x: 5.9, ..wall.clone() };
+        assert!(conflicts(&pad, &over));
         assert!(conflicts(&pad, &ball));
         assert!(conflicts(&ball, &pad));
         assert!(conflicts(&pad, &pad));
