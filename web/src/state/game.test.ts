@@ -163,7 +163,7 @@ describe('Game: try', () => {
     const end = h.log.all().find((e) => e.type === 'try_end');
     expect(end?.data).toEqual({
       ticks: 6 + WHEEL_TICKS + 1,
-      corrections: WHEEL_TICKS + 1,
+      corrections: 2, // the two real moves; the 1.5 s hand-back is not a correction
       autonomousFrames: 6,
       delivered: false,
       stars: 0,
@@ -316,6 +316,29 @@ describe('Game: Try results and stars', () => {
     h.store.setState({ madeIt: true, slots: [null, null, null] });
     h.game.stopTry();
     expect(h.store.getState().result).toMatchObject({ autonomy: 1, stars: 3, total: 0 });
+  });
+});
+
+describe('Game: corrections', () => {
+  it('keeps pauses between the kid’s moves but not the hand-back wait', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    const tap = (dir: 'left' | 'right') => {
+      controls.press('brainling', dir);
+      game.tick();
+      controls.release('brainling', dir);
+    };
+    game.setMode('try');
+    tap('left');
+    ticks(game, 3); // a deliberate pause...
+    tap('right'); // ...followed by another move: the pause counts
+    ticks(game, WHEEL_TICKS); // let go: the hand-back wait is dropped
+    expect(store.getState().wheel).toBe(false);
+    tap('left'); // take over again, then stop while still holding the wheel
+    ticks(game, 2);
+    game.stopTry();
+    expect(h.log.all().find((e) => e.type === 'try_end')?.data).toMatchObject({ corrections: 6 });
+    await until(() => !store.getState().training);
   });
 });
 
