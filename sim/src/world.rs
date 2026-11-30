@@ -240,7 +240,8 @@ impl World {
             }
         }
         for o in &self.objects {
-            if !object_shape(o).inside_arena() {
+            // A held ball is carried in front of the Brainling and may poke past the edge.
+            if Some(o.id) != self.brainling.holding && !object_shape(o).inside_arena() {
                 return Err(format!("object {} is outside the arena", o.id));
             }
             if o.id >= self.next_id {
@@ -1057,6 +1058,17 @@ mod tests {
         let mut ok = w.clone();
         ok.brainling.holding = Some(2);
         assert!(ok.validate().is_ok());
+
+        // Carrying a ball at the edge: the held ball pokes out but the world is still valid.
+        let mut edge = w.clone();
+        edge.brainling.x = 19.5;
+        edge.brainling.heading = 0.0;
+        edge.brainling.holding = Some(2);
+        edge.carry_held_ball();
+        assert!(edge.objects[1].x + BALL_RADIUS > ARENA_SIZE);
+        assert_eq!(World::from_json(&edge.to_json()).unwrap(), edge);
+        edge.brainling.holding = None; // the same ball loose outside the arena is rejected
+        assert!(edge.validate().unwrap_err().contains("outside"));
     }
 
     #[test]
