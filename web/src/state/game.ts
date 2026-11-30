@@ -83,6 +83,15 @@ class Recording {
     return this.actions.length;
   }
 
+  /** Drops trailing frames whose action is `action` (e.g. idle Waits before Done). */
+  trimTrailing(action: number): void {
+    const width = this.actions.length > 0 ? this.obs.length / this.actions.length : 0;
+    let keep = this.actions.length;
+    while (keep > 0 && this.actions[keep - 1] === action) keep -= 1;
+    this.actions.length = keep;
+    this.obs.length = keep * width;
+  }
+
   /** Empties the buffer. */
   clear(): void {
     this.obs = [];
@@ -114,7 +123,6 @@ export class Game {
   /** Interpolation factor between `prev` and `curr`. */
   alpha = 0;
   private acc = 0;
-  private teachLayout: string | null = null;
   private readonly teach = new Recording();
   private readonly autonomous = new Recording();
   private readonly corrections = new Recording();
@@ -212,7 +220,7 @@ export class Game {
     if (from === 'try' && this.s.tryActive) this.stopTry();
     this.d.store.setState({ mode });
     this.log('mode_change', { from, to: mode });
-    if (mode === 'teach') this.teachLayout = this.d.session.world_json();
+    if (mode === 'teach') this.newTeachRound();
     if (mode === 'try') this.startTry();
   }
 
@@ -223,31 +231,33 @@ export class Game {
     this.log('teach_start');
   }
 
-  /** Restores the layout saved when Teach began. */
-  private restoreTeachLayout(): void {
-    if (this.teachLayout !== null) {
-      this.d.session.load_world(this.teachLayout);
-      this.refreshWorld(false);
-    }
+  /** Starts a demonstration round from a slightly shuffled copy of the Build layout. */
+  private newTeachRound(): void {
+    this.d.session.begin_try();
+    this.refreshWorld(false);
   }
 
-  /** Abandons a recording (leaving Teach without Done). */
+  /** Abandons a recording and restores the exact Build layout (leaving Teach without Done). */
   private cancelTeach(): void {
     this.teach.clear();
     this.d.store.setState({ recording: false });
-    this.restoreTeachLayout();
-    this.teachLayout = null;
+    this.d.session.end_try();
+    this.refreshWorld(false);
   }
 
   /** Done: stores the demonstration, resets the arena and trains. */
   teachDone(): void {
     if (!this.s.recording) return;
+    const ticks = this.teach.length;
+    // Idle ticks between the last real input and pressing Done would teach "sit still here".
+    this.teach.trimTrailing(Action.Wait);
     const frames = this.teach.length;
     this.appendFrames(this.teach, SampleKind.Demo);
     this.d.store.setState({ recording: false });
     this.updateSlot((s) => ({ ...s, teaches: s.teaches + 1 }));
-    this.log('teach_end', { ticks: frames, frames });
-    this.restoreTeachLayout();
+    this.log('teach_end', { ticks, frames });
+    this.d.session.end_try();
+    this.newTeachRound();
     this.requestTraining();
   }
 
@@ -376,7 +386,7 @@ export class Game {
   private settle(): void {
     if (this.s.mode === 'teach') {
       this.cancelTeach();
-      this.teachLayout = this.d.session.world_json();
+      this.newTeachRound();
     }
     this.stopTry();
   }

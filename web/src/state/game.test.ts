@@ -37,9 +37,10 @@ describe('Game: build', () => {
     h.game.moveBody('avatar', -3, 8, true);
     expect(count(h, 'world_edit')).toBe(1);
     h.game.setMode('teach');
+    const x = h.game.curr.brainling.x;
     h.game.moveBody('brainling', 7, 7, true);
     h.game.tapCell(1, 1);
-    expect(h.game.curr.brainling.x).toBe(5);
+    expect(h.game.curr.brainling.x).toBe(x);
   });
 
   it('runs ticks from real time and interpolates', async () => {
@@ -75,10 +76,17 @@ describe('Game: build', () => {
 });
 
 describe('Game: teach', () => {
-  it('records from the first input, trains on Done and restores the layout', async () => {
+  it('records from the first input, trims idle ticks, trains on Done and reshuffles', async () => {
     const h = await makeHandle();
     const { game, store, controls } = h;
+    game.tapCell(13, 10);
+    const layout = store.getState().layout;
     game.setMode('teach');
+    // Each round starts from a shuffled copy of the layout; the saved layout is untouched.
+    const firstStart = { ...game.curr.brainling };
+    expect(firstStart.x).not.toBe(10);
+    expect(store.getState().world.objects[0]?.x).not.toBe(13.5);
+    expect(store.getState().layout).toBe(layout);
     game.teachDone(); // not recording: nothing
     ticks(game, 3);
     expect(store.getState().recording).toBe(false);
@@ -90,15 +98,25 @@ describe('Game: teach', () => {
     const before = store.getState().slots[0]?.brain;
     game.teachDone();
     expect(store.getState().recording).toBe(false);
-    expect(dataset_len(store.getState().slots[0]?.dataset ?? '')).toBe(7);
+    // 5 forward ticks kept; the 2 idle ticks before Done are trimmed.
+    expect(dataset_len(store.getState().slots[0]?.dataset ?? '')).toBe(5);
     expect(store.getState().slots[0]?.teaches).toBe(1);
-    expect(game.curr.brainling.x).toBe(10);
-    expect(h.log.all().find((e) => e.type === 'teach_end')?.data).toEqual({ ticks: 7, frames: 7 });
+    expect(h.log.all().find((e) => e.type === 'teach_end')?.data).toEqual({ ticks: 7, frames: 5 });
+    expect(game.curr.brainling).not.toEqual(firstStart);
+    expect(store.getState().layout).toBe(layout);
     expect(store.getState().training).toBe(true);
     await until(() => !store.getState().training);
     expect(count(h, 'train_complete')).toBe(1);
     expect(store.getState().slots[0]?.brain).not.toBe(before);
     expect(store.getState().lastLoss).toBeGreaterThan(0);
+    // Leaving Teach restores the exact layout, and a later Try snapshots that layout.
+    game.setMode('build');
+    expect(store.getState().world.objects[0]).toMatchObject({ x: 13.5, z: 10.5 });
+    expect(game.curr.brainling).toMatchObject({ x: 10, z: 10 });
+    game.tapCell(2, 2);
+    game.setMode('try');
+    game.stopTry();
+    expect(store.getState().world.objects).toHaveLength(2);
   });
 
   it('discards a recording when leaving Teach', async () => {

@@ -5,7 +5,7 @@ This POC tests one hypothesis: **a 7–12 year old can teach a Brainling a trick
 The loop:
 
 1. **Build**: place walls, balls, a home pad and spooky blocks in a 20 × 20 arena.
-2. **Teach**: drive the Brainling to show it a trick. Recording starts on your first Brainling input and stops on ✅ Done.
+2. **Teach**: drive the Brainling to show it a trick. Recording starts on your first Brainling input and stops on ✅ Done, which also trains. Each demo starts from a slightly shuffled copy of your Build layout (the same jitter as Try), so a few demos cover a few different starting positions. Idle ticks between your last input and Done are dropped so the Brainling doesn't learn to sit still at the end.
 3. **Think**: the Brainling's neural network (119 → 48 → 48 → 6) trains in a Web Worker for up to 1.5 s.
 4. **Try**: the Brainling performs on its own in a slightly shuffled arena (🚀 starts a Try, ⏹ stops it, 600 ticks max).
 5. **Take the wheel**: any Brainling input during a Try overrides it. Those frames become corrections with 3× weight. Control returns after 1.5 s with no input.
