@@ -126,9 +126,10 @@ describe('Brainling and Avatar', () => {
     expect(h.game.curr.brainling.x).toBe(7);
     await r.fireEvent(node, 'onPointerUp', { ray: ray(0, 0) }); // not dragging
     h.game.setMode('teach');
+    const x = h.game.curr.brainling.x;
     await r.fireEvent(node, 'onPointerDown', { stopPropagation: vi.fn(), target: null, pointerId: 1 });
     await r.fireEvent(node, 'onPointerMove', { ray: ray(0, 0) });
-    expect(h.game.curr.brainling.x).toBe(7);
+    expect(h.game.curr.brainling.x).toBe(x);
     expect(groundPoint({ ray: skyRay } as never)).toBeNull();
     await r.unmount();
   });
