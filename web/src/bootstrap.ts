@@ -1,3 +1,4 @@
+import { createMusic, type Music, type Timer } from './audio/music';
 import { createSfx, type AudioLike, type Sfx } from './audio/sfx';
 import { Controls } from './input/controls';
 import { EventLog } from './log/events';
@@ -20,6 +21,7 @@ export interface Env {
   uuid: () => string;
   random: () => number;
   reload: () => void;
+  timer?: Timer;
   wasm?: Parameters<typeof loadSim>[0];
 }
 
@@ -27,6 +29,8 @@ export interface Env {
 export interface AppHandle extends GameHandle {
   /** Sound player. */
   sfx: Sfx;
+  /** Try-mode music. */
+  music: Music;
 }
 
 /** Loads WASM and saved state, wires every subsystem, and starts autosave. */
@@ -87,8 +91,16 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     },
   });
   await log.load();
-  const sfx = createSfx(env.audio);
+  // One shared audio context for effects and music, created on first use.
+  let audio: AudioLike | null | undefined;
+  const getAudio = () => {
+    if (audio === undefined) audio = env.audio();
+    return audio;
+  };
+  const sfx = createSfx(getAudio);
   sfx.setMuted(store.getState().muted);
+  const music = createMusic(getAudio, env.timer);
+  music.setMuted(store.getState().muted);
   const controls = new Controls();
   const game = new Game({
     session,
@@ -108,7 +120,14 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
   let resetting = false;
   store.subscribe((s, p) => {
     if (resetting) return;
-    if (s.muted !== p.muted) sfx.setMuted(s.muted);
+    if (s.muted !== p.muted) {
+      sfx.setMuted(s.muted);
+      music.setMuted(s.muted);
+    }
+    if (s.tryActive !== p.tryActive) {
+      if (s.tryActive) music.start();
+      else music.stop();
+    }
     if (
       s.slots === p.slots &&
       s.activeSlot === p.activeSlot &&
@@ -136,5 +155,5 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     env.reload();
   };
 
-  return { game, store, log, controls, sfx, reset };
+  return { game, store, log, controls, sfx, music, reset };
 }
