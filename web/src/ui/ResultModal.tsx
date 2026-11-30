@@ -1,4 +1,5 @@
 import { useGame, useUi } from '../scene/GameContext';
+import type { TryResult } from '../state/store';
 
 /** Three stars, `filled` of them lit. */
 function Stars({ filled }: { filled: number }) {
@@ -13,39 +14,44 @@ function Stars({ filled }: { filled: number }) {
   );
 }
 
+/** Title and message for a result. */
+function copy(result: TryResult, name: string): { title: string; message: string } {
+  if (result.delivered && !result.helped)
+    return { title: 'Trick completed!', message: `${name} did it all by itself!` };
+  if (result.delivered) {
+    return {
+      title: 'Trick completed!',
+      message: `${name} did it with your help. It's learning from what you did.`,
+    };
+  }
+  if (result.helped)
+    return { title: 'Thanks for helping!', message: `${name} is learning from what you showed it.` };
+  return { title: 'Not quite yet', message: `Try again, or teach ${name} some more.` };
+}
+
+const LINK = 'text-sm font-bold text-sky-700 underline disabled:opacity-40';
+
 /**
- * Small modal after a Try: "Trick completed!" when a ball reached home, "Thanks for helping!" when the
- * kid stepped in without a delivery. Shows the stars earned and one clear next step.
+ * The modal every Try ends in. It holds all next-step actions: one big primary button plus small
+ * links, so kids never have to choose between two equally loud buttons.
  */
 export function ResultModal() {
   const { game } = useGame();
   const result = useUi((s) => s.result);
   const mode = useUi((s) => s.mode);
+  const learning = useUi((s) => s.retryAfterTraining);
   const name = useUi((s) => s.slots[s.activeSlot]?.name ?? 'Your Brainling');
   if (!result || mode !== 'try') return null;
   const solo = result.delivered && !result.helped;
-  const title = result.delivered ? 'Trick completed!' : 'Thanks for helping!';
-  let message = `${name} is learning from what you showed it.`;
-  if (solo) message = `${name} did it all by itself!`;
-  else if (result.delivered) message = `${name} did it with your help. It's learning from what you did.`;
+  const { title, message } = copy(result, name);
 
   return (
     <div className="pointer-events-none fixed inset-0 flex items-center justify-center p-4">
       <div
         role="dialog"
         aria-label={title}
-        className="pointer-events-auto relative w-full max-w-xs rounded-3xl bg-white/95 p-5 text-center shadow-2xl ring-4 ring-amber-300"
+        className="pointer-events-auto w-full max-w-xs rounded-3xl bg-white/95 p-5 text-center shadow-2xl ring-4 ring-amber-300"
       >
-        <button
-          type="button"
-          aria-label="Close"
-          className="absolute right-3 top-2 text-xl text-slate-400 hover:text-slate-700"
-          onClick={() => {
-            game.dismissResult();
-          }}
-        >
-          ✖
-        </button>
         <h2 className="font-display text-2xl font-extrabold text-sky-900">{title}</h2>
         {result.delivered && (
           <>
@@ -56,39 +62,52 @@ export function ResultModal() {
           </>
         )}
         <p className="my-3 text-slate-700">{message}</p>
-        {solo ? (
-          <div className="flex flex-col gap-2">
+        <div className="flex flex-col items-center gap-2">
+          {solo ? (
             <button
               type="button"
-              className="rounded-2xl bg-amber-400 px-4 py-3 text-lg font-extrabold text-amber-950 shadow active:scale-95"
+              disabled={learning}
+              className="w-full rounded-2xl bg-amber-400 px-4 py-3 text-lg font-extrabold text-amber-950 shadow active:scale-95 disabled:cursor-wait"
               onClick={() => {
-                game.goodJob();
-                game.dismissResult();
+                game.praiseAndRetry();
               }}
             >
-              ⭐ Good job! Learn from this
+              {learning ? <span className="animate-pulse">🧠 Learning…</span> : '⭐ Good job! Try again'}
             </button>
+          ) : (
             <button
               type="button"
-              className="text-sm font-bold text-sky-700 underline"
+              className="w-full rounded-2xl bg-sky-500 px-4 py-3 text-lg font-extrabold text-white shadow active:scale-95"
+              onClick={() => {
+                game.startTry();
+              }}
+            >
+              ▶️ Try again
+            </button>
+          )}
+          {solo && (
+            <button
+              type="button"
+              disabled={learning}
+              className={LINK}
               onClick={() => {
                 game.startTry();
               }}
             >
               Try again without praising
             </button>
-          </div>
-        ) : (
+          )}
           <button
             type="button"
-            className="w-full rounded-2xl bg-sky-500 px-4 py-3 text-lg font-extrabold text-white shadow active:scale-95"
+            disabled={learning}
+            className={LINK}
             onClick={() => {
-              game.startTry();
+              game.teachMore();
             }}
           >
-            ▶️ Try again
+            🎓 Teach more
           </button>
-        )}
+        </div>
       </div>
     </div>
   );

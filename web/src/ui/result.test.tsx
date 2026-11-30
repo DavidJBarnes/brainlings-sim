@@ -21,40 +21,57 @@ const show = async (result: TryResult, mode: 'try' | 'build' = 'try'): Promise<H
 };
 
 describe('ResultModal', () => {
-  it('celebrates a solo trick and offers Good job! as the call to action', async () => {
+  it('solo trick: Good job! Try again praises, shows Learning…, then retries', async () => {
     const h = await show({ delivered: true, helped: false, autonomy: 1, stars: 3, total: 7 });
     expect(screen.getByRole('dialog', { name: 'Trick completed!' })).toBeTruthy();
     expect(screen.getByLabelText('3 of 3 stars')).toBeTruthy();
     expect(screen.getByText('+3 ⭐ · Blip has 7 ⭐')).toBeTruthy();
     expect(screen.getByText('Blip did it all by itself!')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '⭐ Good job! Learn from this' }));
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '⭐ Good job! Try again' }));
     expect(h.store.getState().celebrate).toBe(1);
+    expect(screen.getByRole('button', { name: '🧠 Learning…' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Try again without praising' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.getByRole('button', { name: '🎓 Teach more' })).toHaveProperty('disabled', true);
+    await act(async () => {
+      await until(() => h.store.getState().tryActive);
+    });
     expect(screen.queryByRole('dialog')).toBeNull();
-    await until(() => !h.store.getState().training);
   });
 
-  it('can skip the praise and try again', async () => {
+  it('solo trick: can retry without praising', async () => {
     const h = await show({ delivered: true, helped: false, autonomy: 1, stars: 3, total: 3 });
     fireEvent.click(screen.getByRole('button', { name: 'Try again without praising' }));
-    expect(h.store.getState().tryActive).toBe(true);
+    expect(h.store.getState()).toMatchObject({ tryActive: true, celebrate: 0 });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('uses the same modal after the kid helped', async () => {
+  it('helped trick: Try again is the only big action', async () => {
     const h = await show({ delivered: true, helped: true, autonomy: 0.4, stars: 1, total: 1 });
     expect(screen.getByLabelText('1 of 3 stars')).toBeTruthy();
     expect(screen.getByText("Blip did it with your help. It's learning from what you did.")).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Good job/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again without praising' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '▶️ Try again' }));
     expect(h.store.getState().tryActive).toBe(true);
   });
 
-  it('thanks the kid when they helped but the trick was not finished', async () => {
+  it('helped without delivery: Thanks for helping! and Teach more', async () => {
     const h = await show({ delivered: false, helped: true, autonomy: 0.2, stars: 0, total: 0 });
     expect(screen.getByRole('dialog', { name: 'Thanks for helping!' })).toBeTruthy();
     expect(screen.queryByLabelText(/of 3 stars/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(h.store.getState().result).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '🎓 Teach more' }));
+    expect(h.store.getState().mode).toBe('teach');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('plain stop: Not quite yet', async () => {
+    await show({ delivered: false, helped: false, autonomy: 1, stars: 0, total: 0 });
+    expect(screen.getByRole('dialog', { name: 'Not quite yet' })).toBeTruthy();
+    expect(screen.getByText('Try again, or teach Blip some more.')).toBeTruthy();
   });
 
   it('only shows in Try and falls back to a generic name', async () => {

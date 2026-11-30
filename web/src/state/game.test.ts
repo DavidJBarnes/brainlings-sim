@@ -272,13 +272,14 @@ describe('Game: Try results and stars', () => {
     expect(scoreTry(true, 2, 10)).toBe(1);
   });
 
-  it('shows a result for solo deliveries and for help, but not for plain stops', async () => {
+  it('ends every Try with a result', async () => {
     const h = await makeHandle();
     const { game, store, controls } = h;
     game.setMode('try');
     ticks(game, 3);
     game.stopTry();
-    expect(store.getState().result).toBeNull(); // no delivery, no help
+    // Even a plain stop ends in the modal ("Not quite yet").
+    expect(store.getState().result).toMatchObject({ delivered: false, helped: false, stars: 0 });
 
     game.startTry();
     ticks(game, 3);
@@ -291,8 +292,9 @@ describe('Game: Try results and stars', () => {
       stars: 3,
       total: 3,
     });
-    game.dismissResult();
+    game.startTry();
     expect(store.getState().result).toBeNull();
+    game.stopTry();
 
     game.startTry();
     controls.press('brainling', 'left');
@@ -311,6 +313,52 @@ describe('Game: Try results and stars', () => {
     h.store.setState({ madeIt: true, slots: [null, null, null] });
     h.game.stopTry();
     expect(h.store.getState().result).toMatchObject({ autonomy: 1, stars: 3, total: 0 });
+  });
+});
+
+describe('Game: modal actions', () => {
+  it('praises, waits for learning, then starts the next Try', async () => {
+    const h = await makeHandle();
+    const { game, store } = h;
+    game.setMode('try');
+    ticks(game, 4);
+    store.setState({ madeIt: true });
+    game.stopTry();
+    game.praiseAndRetry();
+    expect(store.getState()).toMatchObject({
+      celebrate: 1,
+      training: true,
+      retryAfterTraining: true,
+      tryActive: false,
+    });
+    await until(() => store.getState().tryActive);
+    expect(store.getState()).toMatchObject({ training: false, retryAfterTraining: false, result: null });
+    expect(h.log.all().filter((e) => e.type === 'train_complete')).toHaveLength(1);
+  });
+
+  it('retries at once when nothing needs learning, and Teach more switches modes', async () => {
+    const h = await makeHandle();
+    const { game, store } = h;
+    game.setMode('try');
+    game.stopTry(); // no frames: nothing to praise or learn
+    game.praiseAndRetry();
+    expect(store.getState().tryActive).toBe(true);
+    game.stopTry();
+    game.teachMore();
+    expect(store.getState()).toMatchObject({ mode: 'teach', result: null });
+  });
+
+  it('cancels a pending retry when leaving Try', async () => {
+    const h = await makeHandle();
+    const { game, store } = h;
+    game.setMode('try');
+    ticks(game, 4);
+    game.stopTry();
+    game.praiseAndRetry();
+    game.setMode('build');
+    expect(store.getState().retryAfterTraining).toBe(false);
+    await until(() => !store.getState().training);
+    expect(store.getState().tryActive).toBe(false);
   });
 });
 
