@@ -62,6 +62,7 @@ export interface EventLogOptions {
 export class EventLog {
   private events: LogEvent[] = [];
   private queue: Promise<void> = Promise.resolve();
+  private stopped = false;
 
   /** Creates a log over a key-value store. */
   constructor(
@@ -115,8 +116,21 @@ export class EventLog {
     return JSON.stringify(this.events, null, 2);
   }
 
+  /** Stops persisting and deletes the stored log (used by a full reset). */
+  async destroy(): Promise<void> {
+    this.stopped = true;
+    this.events = [];
+    await this.queue;
+    try {
+      await this.kv.del(LOG_KEY);
+    } catch {
+      this.opts.onPersist?.(false);
+    }
+  }
+
   /** Queues a write of the current events. */
   private persist(): void {
+    if (this.stopped) return;
     const snapshot = [...this.events];
     this.queue = this.queue.then(async () => {
       try {

@@ -18,6 +18,9 @@ void bootstrap({
   dev: import.meta.env.DEV,
   uuid: () => crypto.randomUUID(),
   random: Math.random,
+  reload: () => {
+    window.location.reload();
+  },
 }).then((handle) => {
   (window as unknown as { __brainlings: unknown }).__brainlings = {
     events: () => handle.log.all(),

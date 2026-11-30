@@ -3,10 +3,15 @@ import type { Mode } from '../sim/types';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from './IconButton';
 
-const MODES: { mode: Mode; icon: string; label: string }[] = [
-  { mode: 'build', icon: '🧱', label: 'Build' },
-  { mode: 'teach', icon: '🎓', label: 'Teach' },
-  { mode: 'try', icon: '🚀', label: 'Try' },
+const MODES: { mode: Mode; icon: string; label: string; tip: string }[] = [
+  {
+    mode: 'build',
+    icon: '🧱',
+    label: 'Build',
+    tip: 'Build: tap the ground to add things, tap a thing to remove it',
+  },
+  { mode: 'teach', icon: '🎓', label: 'Teach', tip: 'Teach: drive your Brainling to show it a trick' },
+  { mode: 'try', icon: '🚀', label: 'Try', tip: 'Try: watch your Brainling do the trick on its own' },
 ];
 
 /** Long-press duration that opens the parent panel. */
@@ -54,6 +59,7 @@ export function TopBar() {
           <IconButton
             key={m.mode}
             label={m.label}
+            tip={m.tip}
             active={mode === m.mode}
             onClick={() => {
               game.setMode(m.mode);
@@ -71,6 +77,8 @@ export function TopBar() {
         )}
         <IconButton
           label="Brainlings"
+          tip="Your Brainlings: switch, hatch a new one, save or load"
+          align="end"
           onClick={() => {
             store.setState({ slotsOpen: true });
           }}
@@ -79,6 +87,8 @@ export function TopBar() {
         </IconButton>
         <IconButton
           label={glow ? 'Hide brain glow' : 'Show brain glow'}
+          tip="Brain glow: see what your Brainling pays attention to in Try"
+          align="end"
           active={glow}
           onClick={() => {
             store.setState({ glow: !glow });
@@ -88,6 +98,8 @@ export function TopBar() {
         </IconButton>
         <IconButton
           label={muted ? 'Sound on' : 'Mute'}
+          tip={muted ? 'Turn sound on' : 'Turn sound off'}
+          align="end"
           onClick={() => {
             store.setState({ muted: !muted });
           }}

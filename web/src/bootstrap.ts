@@ -9,7 +9,7 @@ import { Game } from './state/game';
 import { createAppStore } from './state/store';
 import { COLORS, type Slot } from './storage/brainlingFile';
 import type { KV } from './storage/kv';
-import { loadState, saveState } from './storage/persist';
+import { clearState, loadState, saveState } from './storage/persist';
 
 /** Host services the app needs (real ones in `main.tsx`, fakes in tests). */
 export interface Env {
@@ -19,6 +19,7 @@ export interface Env {
   dev: boolean;
   uuid: () => string;
   random: () => number;
+  reload: () => void;
   wasm?: Parameters<typeof loadSim>[0];
 }
 
@@ -102,7 +103,9 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
   });
   log.log('session_start', activeSlot, { userAgent: globalThis.navigator.userAgent });
 
+  let resetting = false;
   store.subscribe((s, p) => {
+    if (resetting) return;
     if (s.muted !== p.muted) sfx.setMuted(s.muted);
     if (
       s.slots === p.slots &&
@@ -123,5 +126,12 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     });
   });
 
-  return { game, store, log, controls, sfx };
+  const reset = async () => {
+    resetting = true;
+    await log.destroy();
+    await clearState(env.kv);
+    env.reload();
+  };
+
+  return { game, store, log, controls, sfx, reset };
 }

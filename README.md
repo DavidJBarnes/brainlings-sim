@@ -54,11 +54,17 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
 | Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
 
+Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
+
 In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 16 sensor rays glows with how much it influenced the chosen action. 🔊 mutes.
 
 ## Parent panel
 
-Long-press the **🧠 Brainlings** logo for 2 seconds. The panel shows a session summary: event counts per type and tricks taught (Teach sessions) per Brainling. It can also export the playtest log as JSON or clear it.
+Long-press the **🧠 Brainlings** logo for 2 seconds. The panel shows a session summary: event counts per type and tricks taught (Teach sessions) per Brainling. It has three buttons:
+
+- **Export log** downloads the playtest log as JSON.
+- **Clear log** deletes only the log.
+- **Reset everything** asks for confirmation, then deletes every Brainling (brains and training data), the world, settings and the log, and reloads into a fresh game.
 
 Every log event has `ts`, `sessionId` (a UUID per page load), `slotId`, `type` and `data`. The event types are `session_start`, `mode_change`, `world_edit`, `slot_created`, `slot_switched`, `teach_start`, `teach_end`, `train_complete`, `try_start`, `try_end`, `take_wheel`, `good_job`, `export` and `import`. In dev builds, events are also mirrored to the console.
 
