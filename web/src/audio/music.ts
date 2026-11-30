@@ -1,3 +1,4 @@
+import { outputFor } from './output';
 import type { AudioLike } from './sfx';
 
 /** Background music for Try mode. */
@@ -29,7 +30,7 @@ export const browserTimer: Timer = {
 };
 
 /** Overall music volume: well under the sound effects. */
-export const MUSIC_VOLUME = 0.07;
+export const MUSIC_VOLUME = 0.15;
 /** Seconds per step (eighth notes at 104 bpm). */
 export const STEP_SECONDS = 60 / 104 / 2;
 /** How far ahead notes are scheduled. */
@@ -113,7 +114,7 @@ export function createMusic(getContext: () => AudioLike | null, timer: Timer = b
     master = ctx.createGain();
     master.gain.setValueAtTime(0.0001, ctx.currentTime);
     master.gain.exponentialRampToValueAtTime(MUSIC_VOLUME, ctx.currentTime + 1.2);
-    master.connect(ctx.destination);
+    master.connect(outputFor(ctx));
     nextTime = ctx.currentTime + 0.05;
     step = 0;
     schedule();
