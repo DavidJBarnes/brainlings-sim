@@ -42,7 +42,7 @@ fn step_reports_everything() {
     assert_eq!(r.action(), 0);
     assert!(!r.policy() && !r.grabbed() && !r.dropped() && !r.delivered());
     assert!(r.saliency().iter().all(|v| *v == 0.0));
-    assert_eq!(r.ray_distances().len(), 16);
+    assert_eq!(r.ray_distances().len(), 32);
     assert_eq!(r.observation().len(), OBS_SIZE);
 
     // No input outside Try is Wait.

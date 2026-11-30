@@ -6,7 +6,7 @@ The loop:
 
 1. **Build**: place walls, balls, a home pad and spooky blocks in a 20 × 20 arena.
 2. **Teach**: drive the Brainling to show it a trick. Recording starts on your first Brainling input and stops on ✅ Done, which also trains. Each demo starts from a slightly shuffled copy of your Build layout (the same jitter as Try), so a few demos cover a few different starting positions. Idle ticks between your last input and Done are dropped so the Brainling doesn't learn to sit still at the end.
-3. **Think**: the Brainling's neural network (119 → 48 → 48 → 6) trains in a Web Worker for up to 1.5 s.
+3. **Think**: the Brainling's neural network (231 → 48 → 48 → 6, Adam at learning rate 1e-3) trains in a Web Worker for up to 1.5 s.
 4. **Try**: the Brainling performs on its own in a slightly shuffled arena. Entering 🚀 Try starts a Try, and during it the bottom bar shows only ⏹ **Stop**. A countdown ring beside Stop shows the time left: 60 s by default, saved with the course. It turns amber, then red and pulsing, near the end, and ticks softly in the last 5 s. The clock pauses (⏸) while you have the wheel. A Try ends when the time runs out (_Time's up!_) or one second after a ball lands on the home pad.
    Every Try ends in a small modal that holds all the next steps, each with one big button and small links:
    - **Trick completed!** (solo, ⭐⭐⭐): the big button is **⭐ Good job! Try again**. It praises the Try, waits while the Brainling learns (🧠 Learning…), then starts the next Try with the updated brain. The small links are _Try again without praising_ and _Teach more_.
@@ -66,7 +66,7 @@ The touch pads live in a footer that is hidden by default. Tap **🎮 Show contr
 
 Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
 
-In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 16 sensor rays glows with how much it influenced the chosen action. 🔊 mutes everything: the sound effects, the soft background tune that plays during a Try, and the Brainling's own little noises. Those are a thud and "oof" when it bumps into something, quiet footsteps, a "hmph" when it grabs at nothing or has no room to drop, and a puzzled "hm?" when it has been going nowhere on its own for a few seconds. All audio is synthesized with Web Audio; there are no audio files.
+In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 32 sensor rays glows with how much it influenced the chosen action. 🔊 mutes everything: the sound effects, the soft background tune that plays during a Try, and the Brainling's own little noises. Those are a thud and "oof" when it bumps into something, quiet footsteps, a "hmph" when it grabs at nothing or has no room to drop, and a puzzled "hm?" when it has been going nowhere on its own for a few seconds. All audio is synthesized with Web Audio; there are no audio files.
 
 ## Parent panel
 
@@ -92,8 +92,10 @@ Every log event has `ts`, `sessionId` (a UUID per page load), `slotId`, `type` a
 }
 ```
 
-- `brain`: little-endian binary, base64. Layout: `u32 version (1)`, `u32 layer count`, `u32` layer sizes (`119, 48, 48, 6`), then every weight and bias as `f32`, layer by layer (row-major `[out][in]` weights, then biases).
-- `dataset`: little-endian binary, base64. Layout: `u32 version (1)`, `u32 observation size (119)`, `u32 count`, then per sample `119 × f32` observation, `u8` action (Forward, TurnLeft, TurnRight, Grab, Drop, Wait) and `f32` weight. An empty string is an empty dataset.
+- `brain`: little-endian binary, base64. Layout: `u32 version (1)`, `u32 layer count`, `u32` layer sizes (`231, 48, 48, 6`), then every weight and bias as `f32`, layer by layer (row-major `[out][in]` weights, then biases).
+- `dataset`: little-endian binary, base64. Layout: `u32 version (1)`, `u32 observation size (231)`, `u32 count`, then per sample `231 × f32` observation, `u8` action (Forward, TurnLeft, TurnRight, Grab, Drop, Wait) and `f32` weight. An empty string is an empty dataset.
+
+The Brainling sees with 32 rays (one every 11.25°). Each ray has a one-hot hit class (none, wall, ball, home pad, spooky, avatar) and a proximity value, which together with _holding_ and a one-hot last action gives 231 inputs. The spec started with 16 rays, but playtests and the scripted fetch benchmark showed perception was the main bottleneck (#30, #32). Brains and `.brainling` files made with 16 rays can't be loaded: saved Brainlings are given fresh brains on first load, keeping their name, color and stars.
 
 Imports are validated with zod and by decoding the brain and dataset. Exported brains round-trip byte for byte.
 

@@ -14,7 +14,7 @@ describe('types', () => {
     expect(world.objects).toHaveLength(1);
     const f = frameFromWorld(world);
     expect(f.balls).toEqual([{ id: 1, x: 3.5, z: 4.5 }]);
-    expect(f.rays).toHaveLength(16);
+    expect(f.rays).toHaveLength(32);
     expect(f.saliency.every((v) => v === 0)).toBe(true);
     expect(ARENA).toBe(20);
     expect(() => parseWorld('{"objects":5}')).toThrow();
@@ -108,7 +108,7 @@ describe('trainer client', () => {
   });
 
   it('really trains through the wasm trainer', () => {
-    const obs = new Float32Array(119 * 2).fill(0.5);
+    const obs = new Float32Array(231 * 2).fill(0.5);
     const data = dataset_append('', obs, new Uint8Array([0, 1]), 0);
     const brain = fresh_brain(3);
     const post = vi.fn();

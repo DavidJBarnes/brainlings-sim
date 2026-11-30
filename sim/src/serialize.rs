@@ -220,11 +220,11 @@ mod tests {
         );
         assert_eq!(brain_from_b64(&raw(&[1, 3]), &ARCHITECTURE), Err(FormatError::BadShape));
         assert_eq!(
-            brain_from_b64(&raw(&[1, 4, 119, 47]), &ARCHITECTURE),
+            brain_from_b64(&raw(&[1, 4, 231, 47]), &ARCHITECTURE),
             Err(FormatError::BadShape)
         );
         assert_eq!(
-            brain_from_b64(&raw(&[1, 4, 119, 48, 48, 6, 0]), &ARCHITECTURE),
+            brain_from_b64(&raw(&[1, 4, 231, 48, 48, 6, 0]), &ARCHITECTURE),
             Err(FormatError::Truncated)
         );
         assert_eq!(brain_from_b64(&raw(&[]), &ARCHITECTURE), Err(FormatError::Truncated));

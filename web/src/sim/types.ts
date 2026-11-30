@@ -74,7 +74,7 @@ export interface Frame {
 }
 
 /** Number of sensor rays. */
-export const NUM_RAYS = 16;
+export const NUM_RAYS = 32;
 /** Ray range in sim units. */
 export const RAY_RANGE = 10;
 /** Arena size in sim units. */

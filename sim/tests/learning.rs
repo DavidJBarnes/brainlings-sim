@@ -16,7 +16,8 @@ fn loss(net: &Mlp, x: &[f32], target: usize) -> f64 {
 fn gradient_check_matches_backprop() {
     let mut rng = Pcg32::new(99);
     let net = Mlp::new(&ARCHITECTURE, &mut rng);
-    let x: Vec<f32> = (0..OBS_SIZE).map(|_| rng.range(-1.0, 1.0)).collect();
+    // Inputs in [0, 1) like real observations (one-hot classes and proximities).
+    let x: Vec<f32> = (0..OBS_SIZE).map(|_| rng.range(0.0, 1.0)).collect();
     let target = 3;
     let trace = net.trace(&x);
     let p = softmax(trace.logits(), 1.0);
@@ -29,7 +30,8 @@ fn gradient_check_matches_backprop() {
     net.backward(&trace, &dlogits, &mut grad, false);
 
     // Relative error of the sampled gradient vector: ‖num − ana‖ / (‖num‖ + ‖ana‖).
-    let eps = 1e-2_f32;
+    // A 1e-3 step keeps ReLU-kink crossings rare with the 231-wide input (measured ≈ 4e-4).
+    let eps = 1e-3_f32;
     let (mut diff, mut n_num, mut n_ana) = (0.0_f64, 0.0_f64, 0.0_f64);
     let mut checked = 0;
     for k in (0..net.params().len()).step_by(7) {
@@ -79,7 +81,7 @@ fn converges_on_separable_data() {
         obs[class * 2 * 7 + 2] = 1.0;
         obs[class * 2 * 7 + 6] = rng.range(0.2, 1.0);
         for _ in 0..5 {
-            let r = rng.below(16) as usize;
+            let r = rng.below(32) as usize;
             obs[r * 7 + 1] = 1.0;
         }
         data.push(&obs, Action::ALL[class], SampleKind::Demo);

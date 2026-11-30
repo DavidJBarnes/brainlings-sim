@@ -9,6 +9,10 @@ import { Session, dataset_append, dataset_len, fresh_brain, loadSim } from './si
 import { Game, TRY_TICKS } from './state/game';
 import { createAppStore } from './state/store';
 import { COLORS, type Slot } from './storage/brainlingFile';
+
+/** Shown once after saved Brainlings had to be reset for an eyesight upgrade. */
+export const UPGRADE_NOTICE =
+  'Your Brainlings got sharper eyes! They can now see in twice as many directions, so they need to be taught their tricks again.';
 import type { KV } from './storage/kv';
 import { clearState, loadState, saveState } from './storage/persist';
 
@@ -68,6 +72,20 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       activeSlot = 0;
     }
   }
+  // Brainlings saved before an eyesight upgrade can't use their old brain or training data:
+  // give them a fresh brain (keeping name, color and stars) and tell the kid once.
+  const fitted = slots.map((s) => {
+    if (!s) return s;
+    try {
+      session.brain_load(s.brain);
+      dataset_len(s.dataset);
+      return s;
+    } catch {
+      return { ...s, brain: fresh_brain(Math.floor(env.random() * 0xffffffff)), dataset: '', teaches: 0 };
+    }
+  });
+  const upgraded = fitted.some((s, i) => s !== slots[i]);
+  slots = fitted;
   const store = createAppStore({
     slots,
     activeSlot,
@@ -78,11 +96,8 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     padsOpen: saved?.settings.pads ?? false,
     tryLimit: saved?.settings.tryTicks ?? TRY_TICKS,
   });
-  try {
-    session.brain_load(slots[activeSlot]?.brain ?? '');
-  } catch {
-    // A corrupt saved brain keeps the session's fresh one.
-  }
+  session.brain_load(slots[activeSlot]?.brain ?? '');
+  if (upgraded) store.setState({ notice: UPGRADE_NOTICE });
 
   const log = new EventLog(env.kv, {
     sessionId: env.uuid(),
