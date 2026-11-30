@@ -7,9 +7,9 @@ The loop:
 1. **Build**: place walls, balls, a home pad and spooky blocks in a 20 × 20 arena.
 2. **Teach**: drive the Brainling to show it a trick. Recording starts on your first Brainling input and stops on ✅ Done, which also trains. Each demo starts from a slightly shuffled copy of your Build layout (the same jitter as Try), so a few demos cover a few different starting positions. Idle ticks between your last input and Done are dropped so the Brainling doesn't learn to sit still at the end.
 3. **Think**: the Brainling's neural network (119 → 48 → 48 → 6) trains in a Web Worker for up to 1.5 s.
-4. **Try**: the Brainling performs on its own in a slightly shuffled arena (🚀 starts a Try, ⏹ stops it, 600 ticks max).
-5. **Take the wheel**: any Brainling input during a Try overrides it. Those frames become corrections with 3× weight. Control returns after 1.5 s with no input.
-6. **⭐ Good job!**: turns the Try's autonomous frames into training data.
+4. **Try**: the Brainling performs on its own in a slightly shuffled arena. ▶️ **Go** starts a Try, and ⏹ **Stop** ends it. A Try also ends on its own after 600 ticks, or one second after a ball lands on the home pad (🎉 _Made it home!_).
+5. **Take the wheel**: any Brainling input during a Try overrides it. Those frames become corrections with 3× weight, and the Brainling learns from them when the Try ends. The Stop caption changes to _Stop & learn my help_. Control returns after 1.5 s with no input.
+6. **⭐ Good job! (did it alone)**: turns the Brainling's own moves in this Try into training data. It is greyed out once you have taken the wheel in that Try, because the moves just before you stepped in are usually the mistake. Your help is learned through Stop instead.
 
 There are no levels or predefined tasks. The kid's demonstrations define the trick.
 

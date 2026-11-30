@@ -20,6 +20,8 @@ export const TICK_MS = 100;
 export const TRY_TICKS = 600;
 /** Ticks without kid input before control returns to the Brainling (1.5 s). */
 export const WHEEL_TICKS = 15;
+/** Ticks the arena stays still after a delivery before the Try ends (1 s). */
+export const CHEER_TICKS = 10;
 
 /** The subset of a WASM tick result the game reads. */
 export interface TickLike {
@@ -35,6 +37,7 @@ export interface TickLike {
   readonly action: number;
   readonly grabbed: boolean;
   readonly dropped: boolean;
+  readonly delivered: boolean;
   readonly saliency: Float32Array;
   readonly ray_distances: Float32Array;
   readonly observation: Float32Array;
@@ -128,6 +131,8 @@ export class Game {
   private readonly corrections = new Recording();
   private tryTick = 0;
   private lastKidTick = -WHEEL_TICKS;
+  /** Ticks left in the post-delivery pause (0 when not cheering). */
+  private cheering = 0;
   private trainPending = false;
 
   /** Creates the game around a session whose world is already loaded. */
@@ -176,11 +181,15 @@ export class Game {
       if (!recording && kid !== null) this.startRecording();
       r = this.d.session.step(kid, avatar, MODE_CODE.teach);
       if (this.s.recording) this.teach.push(r.observation, r.action);
+    } else if (mode === 'try' && tryActive && this.cheering > 0) {
+      // Made it home: hold still for a moment so the kid sees it, then end the Try.
+      this.cheering -= 1;
+      r = this.d.session.step(null, avatar, MODE_CODE.build);
     } else if (mode === 'try' && tryActive) {
       this.tryTick += 1;
       if (kid !== null) {
         if (!this.s.wheel) {
-          this.d.store.setState({ wheel: true });
+          this.d.store.setState({ wheel: true, helped: true });
           this.log('take_wheel', { tick: this.tryTick });
           this.cue('take-wheel');
         }
@@ -197,10 +206,18 @@ export class Game {
     }
     if (r.grabbed) this.cue('grab');
     if (r.dropped) this.cue('drop');
+    const madeIt = mode === 'try' && tryActive && this.cheering === 0 && r.dropped && r.delivered;
     this.prev = this.curr;
     this.curr = toFrame(r);
     r.free();
-    if (mode === 'try' && tryActive && this.tryTick >= TRY_TICKS) this.stopTry();
+    if (madeIt) {
+      this.cheering = CHEER_TICKS;
+      this.d.store.setState({ madeIt: true, wheel: false });
+      this.cue('good-job');
+      return;
+    }
+    if (mode === 'try' && tryActive && this.cheering === 0 && this.s.madeIt) this.stopTry();
+    else if (mode === 'try' && tryActive && this.tryTick >= TRY_TICKS) this.stopTry();
   }
 
   /** Re-reads the world from the session and snaps the render frame to it. */
@@ -270,7 +287,8 @@ export class Game {
     this.corrections.clear();
     this.tryTick = 0;
     this.lastKidTick = -WHEEL_TICKS;
-    this.d.store.setState({ tryActive: true, wheel: false, praiseFrames: 0 });
+    this.cheering = 0;
+    this.d.store.setState({ tryActive: true, wheel: false, praiseFrames: 0, helped: false, madeIt: false });
     this.log('try_start');
   }
 
@@ -280,18 +298,25 @@ export class Game {
     this.d.session.end_try();
     this.refreshWorld(false);
     const corrections = this.corrections.length;
+    this.cheering = 0;
     this.d.store.setState({ tryActive: false, wheel: false });
-    this.log('try_end', { ticks: this.tryTick, corrections, autonomousFrames: this.autonomous.length });
+    this.log('try_end', {
+      ticks: this.tryTick,
+      corrections,
+      autonomousFrames: this.autonomous.length,
+      delivered: this.s.madeIt,
+    });
     if (corrections > 0) {
       this.appendFrames(this.corrections, SampleKind.Correction);
       this.requestTraining();
     }
   }
 
-  /** "Good job!": the Try's autonomous frames become training data. */
+  /** "Good job!": the Try's autonomous frames become training data. Not offered once the
+   *  kid has taken the wheel, because the frames before the takeover are usually the mistake. */
   goodJob(): void {
     const frames = this.autonomous.length;
-    if (frames === 0) return;
+    if (frames === 0 || this.s.helped) return;
     this.appendFrames(this.autonomous, SampleKind.GoodJob);
     this.d.store.setState({ praiseFrames: 0, celebrate: this.s.celebrate + 1 });
     this.cue('good-job');

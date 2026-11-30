@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, until } from '../test/harness';
 import { Action } from '../sim/types';
 import { dataset_len } from '../sim/wasm';
-import { Game, TRY_TICKS, WHEEL_TICKS, toFrame, type TickLike } from './game';
+import { CHEER_TICKS, Game, TRY_TICKS, WHEEL_TICKS, toFrame, type TickLike } from './game';
 
 const types = (h: Awaited<ReturnType<typeof makeHandle>>) => h.log.all().map((e) => e.type);
 const count = (h: Awaited<ReturnType<typeof makeHandle>>, t: string) =>
@@ -165,6 +165,7 @@ describe('Game: try', () => {
       ticks: 6 + WHEEL_TICKS + 1,
       corrections: WHEEL_TICKS + 1,
       autonomousFrames: 6,
+      delivered: false,
     });
     expect(store.getState().world.objects[0]).toMatchObject({ x: 13.5, z: 10.5 });
     await until(() => !store.getState().training);
@@ -202,6 +203,53 @@ describe('Game: try', () => {
     h.game.setMode('build');
     expect(count(h, 'try_end')).toBe(2);
     expect(count(h, 'train_complete')).toBe(0);
+  });
+});
+
+/** A world where the Brainling holds the ball just short of the home pad. */
+const READY_TO_DROP = JSON.stringify({
+  objects: [
+    { id: 1, kind: 'home_pad', x: 15.5, z: 10.5 },
+    { id: 2, kind: 'ball', x: 14.7, z: 10.5 },
+  ],
+  brainling: { x: 14.2, z: 10.5, heading: 0, holding: 2, last_action: 'wait' },
+  avatar: { x: 3, z: 17, heading: 0 },
+  next_id: 3,
+});
+
+describe('Game: delivery and Good job rules', () => {
+  it('ends the Try shortly after a delivery and blocks Good job after helping', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    const play = vi.spyOn(h.sfx, 'play');
+    game.setMode('try');
+    ticks(game, 3);
+    game['d'].session.load_world(READY_TO_DROP);
+    game.curr = { ...game.curr, holding: 2 }; // the frame the grab button reads
+    controls.grab(); // holding, so this drops onto the pad (and takes the wheel)
+    game.tick();
+    expect(store.getState()).toMatchObject({ madeIt: true, helped: true, wheel: false, tryActive: true });
+    expect(play).toHaveBeenCalledWith('good-job');
+    const pose = { ...game.curr.brainling };
+    controls.press('brainling', 'forward');
+    ticks(game, CHEER_TICKS - 1);
+    expect(game.curr.brainling).toEqual(pose); // holds still while cheering
+    expect(store.getState().tryActive).toBe(true);
+    game.tick();
+    controls.release('brainling', 'forward');
+    expect(store.getState().tryActive).toBe(false);
+    expect(h.log.all().find((e) => e.type === 'try_end')?.data).toMatchObject({
+      delivered: true,
+      corrections: 1,
+    });
+    // Good job! is not available after the kid helped.
+    expect(store.getState().praiseFrames).toBe(3);
+    game.goodJob();
+    expect(store.getState().celebrate).toBe(0);
+    // A new Try clears the flags.
+    game.startTry();
+    expect(store.getState()).toMatchObject({ madeIt: false, helped: false });
+    await until(() => !store.getState().training);
   });
 });
 
@@ -291,6 +339,7 @@ describe('toFrame', () => {
       action: Action.Wait,
       grabbed: false,
       dropped: false,
+      delivered: false,
       saliency: new Float32Array(16),
       ray_distances: new Float32Array(16),
       observation: new Float32Array(119),
