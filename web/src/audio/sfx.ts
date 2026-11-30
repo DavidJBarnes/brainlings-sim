@@ -1,5 +1,14 @@
 /** Synthesized sound cues. */
-export type Cue = 'learn-done' | 'grab' | 'drop' | 'good-job' | 'take-wheel';
+export type Cue =
+  | 'learn-done'
+  | 'grab'
+  | 'drop'
+  | 'good-job'
+  | 'take-wheel'
+  | 'bump'
+  | 'step'
+  | 'grunt'
+  | 'confused';
 
 /** The subset of Web Audio the synth needs. */
 export interface AudioLike {
@@ -22,6 +31,8 @@ interface Note {
   at: number;
   dur: number;
   type: OscillatorType;
+  /** Peak level (default 0.18); character noises are much quieter. */
+  vol?: number;
 }
 
 /** Note recipes per cue. */
@@ -39,6 +50,20 @@ export const RECIPES: Record<Cue, Note[]> = {
   'take-wheel': [
     { from: 500, to: 380, at: 0, dur: 0.12, type: 'sine' },
     { from: 380, to: 620, at: 0.13, dur: 0.16, type: 'sine' },
+  ],
+  // Soft thud plus a little "oof".
+  bump: [
+    { from: 150, to: 60, at: 0, dur: 0.12, type: 'sine', vol: 0.14 },
+    { from: 330, to: 220, at: 0.05, dur: 0.12, type: 'triangle', vol: 0.06 },
+  ],
+  // Barely-there footstep tick.
+  step: [{ from: 1300, to: 900, at: 0, dur: 0.03, type: 'triangle', vol: 0.025 }],
+  // Low "hmph".
+  grunt: [{ from: 170, to: 120, at: 0, dur: 0.16, type: 'square', vol: 0.04 }],
+  // Questioning "hm… hm?" warble.
+  confused: [
+    { from: 340, to: 310, at: 0, dur: 0.14, type: 'sine', vol: 0.08 },
+    { from: 300, to: 440, at: 0.18, dur: 0.22, type: 'sine', vol: 0.08 },
   ],
 };
 
@@ -71,7 +96,7 @@ export function createSfx(makeContext: () => AudioLike | null): Sfx {
         osc.frequency.setValueAtTime(n.from, t0 + n.at);
         osc.frequency.exponentialRampToValueAtTime(n.to, t0 + n.at + n.dur);
         gain.gain.setValueAtTime(0.0001, t0 + n.at);
-        gain.gain.exponentialRampToValueAtTime(0.18, t0 + n.at + 0.01);
+        gain.gain.exponentialRampToValueAtTime(n.vol ?? 0.18, t0 + n.at + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.at + n.dur);
         osc.connect(gain);
         gain.connect(ctx.destination);

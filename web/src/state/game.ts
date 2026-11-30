@@ -12,6 +12,7 @@ import {
   type Mode,
 } from '../sim/types';
 import { exportSlot, type Slot } from '../storage/brainlingFile';
+import { Reactions } from './reactions';
 import type { AppStore, TryResult } from './store';
 
 /** Simulation tick length (10 ticks per second). */
@@ -139,6 +140,7 @@ export class Game {
   private readonly corrections = new Recording();
   private tryTick = 0;
   private lastKidTick = -WHEEL_TICKS;
+  private readonly reactions = new Reactions();
   /** Ticks left in the post-delivery pause (0 when not cheering). */
   private cheering = 0;
   private trainPending = false;
@@ -217,6 +219,15 @@ export class Game {
     const madeIt = mode === 'try' && tryActive && this.cheering === 0 && r.dropped && r.delivered;
     this.prev = this.curr;
     this.curr = toFrame(r);
+    const autonomous = mode === 'try' && tryActive && this.cheering === 0 && !this.s.wheel;
+    for (const c of this.reactions.observe(this.prev, this.curr, {
+      action: r.action,
+      grabbed: r.grabbed,
+      dropped: r.dropped,
+      autonomous,
+    })) {
+      this.cue(c);
+    }
     r.free();
     if (madeIt) {
       this.cheering = CHEER_TICKS;
@@ -291,6 +302,7 @@ export class Game {
     if (this.s.tryActive) return;
     this.d.session.begin_try();
     this.refreshWorld(false);
+    this.reactions.reset();
     this.autonomous.clear();
     this.corrections.clear();
     this.tryTick = 0;
