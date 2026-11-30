@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { COLORS, MAX_NAME, exportFileName, importSlot, type Slot } from '../storage/brainlingFile';
 import { useGame, useUi } from '../scene/GameContext';
 import { downloadText } from './download';
+import { Tip } from './Tip';
 
 /** Form for creating a new Brainling in an empty slot. */
 function CreateForm({ index }: { index: number }) {
@@ -42,13 +43,15 @@ function CreateForm({ index }: { index: number }) {
           />
         ))}
       </div>
-      <button
-        type="submit"
-        className="rounded-xl bg-sky-500 py-2 text-xl font-bold text-white"
-        aria-label="Hatch"
-      >
-        🥚 ✨
-      </button>
+      <Tip text="Hatch a new Brainling with this name and color" side="top">
+        <button
+          type="submit"
+          className="w-full rounded-xl bg-sky-500 py-2 text-xl font-bold text-white"
+          aria-label="Hatch"
+        >
+          🥚 ✨
+        </button>
+      </Tip>
     </form>
   );
 }
@@ -92,33 +95,42 @@ function SlotCard({ index, slot, active }: { index: number; slot: Slot | null; a
       )}
       <div className="flex gap-2">
         {slot && (
-          <button
-            type="button"
-            title="Export"
-            aria-label={`Export slot ${index + 1}`}
-            className="rounded-xl bg-sky-100 px-3 py-1 text-2xl"
-            onClick={() => {
-              const text = game.exportSlot(index);
-              if (text) downloadText(exportFileName(slot), text);
-            }}
-          >
-            💾
-          </button>
+          <Tip text="Save this Brainling to a file">
+            <button
+              type="button"
+              aria-label={`Export slot ${index + 1}`}
+              className="rounded-xl bg-sky-100 px-3 py-1 text-2xl"
+              onClick={() => {
+                const text = game.exportSlot(index);
+                if (text) downloadText(exportFileName(slot), text);
+              }}
+            >
+              💾
+            </button>
+          </Tip>
         )}
-        <label title="Import" className="cursor-pointer rounded-xl bg-sky-100 px-3 py-1 text-2xl">
-          📂
-          <input
-            aria-label={`Import into slot ${index + 1}`}
-            type="file"
-            accept=".brainling,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) void onFile(file);
-            }}
-          />
-        </label>
+        <Tip
+          text={
+            slot
+              ? 'Load a Brainling file into this slot (replaces it)'
+              : 'Load a Brainling file into this slot'
+          }
+        >
+          <label className="cursor-pointer rounded-xl bg-sky-100 px-3 py-1 text-2xl">
+            📂
+            <input
+              aria-label={`Import into slot ${index + 1}`}
+              type="file"
+              accept=".brainling,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void onFile(file);
+              }}
+            />
+          </label>
+        </Tip>
       </div>
       {error && <p className="text-sm font-bold text-red-600">{error}</p>}
       {pending && (

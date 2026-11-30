@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { vi } from 'vitest';
 import type { AudioLike } from '../audio/sfx';
 import { bootstrap, type AppHandle, type Env } from '../bootstrap';
 import { GameContext } from '../scene/GameContext';
@@ -83,6 +84,7 @@ export function testEnv(overrides: Partial<Env> = {}): Env & { kv: MemoryKV; wor
     dev: false,
     uuid: () => `session-${++n}`,
     random: () => 0.25,
+    reload: vi.fn(),
     worker,
     ...overrides,
   } as Env & { kv: MemoryKV; worker: FakeWorker };

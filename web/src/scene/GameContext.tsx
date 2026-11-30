@@ -15,6 +15,8 @@ export interface GameHandle {
   log: EventLog;
   /** Keyboard and touch input. */
   controls: Controls;
+  /** Wipes every Brainling, the world, settings and the log, then reloads. */
+  reset: () => Promise<void>;
 }
 
 /** React context carrying the game handle. */

@@ -25,6 +25,16 @@ export async function loadState(kv: KV): Promise<SavedState | null> {
   }
 }
 
+/** Deletes the saved state; resolves to false when storage fails. */
+export async function clearState(kv: KV): Promise<boolean> {
+  try {
+    await kv.del(STATE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Saves the state; resolves to false when storage fails. */
 export async function saveState(kv: KV, state: SavedState): Promise<boolean> {
   try {

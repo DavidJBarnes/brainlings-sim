@@ -2,11 +2,11 @@ import type { ObjectKind } from '../sim/types';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from './IconButton';
 
-const PALETTE: { kind: ObjectKind; icon: string; label: string }[] = [
-  { kind: 'wall', icon: '🧱', label: 'Wall' },
-  { kind: 'ball', icon: '🔴', label: 'Ball' },
-  { kind: 'home_pad', icon: '🏠', label: 'Home' },
-  { kind: 'spooky', icon: '👻', label: 'Spooky' },
+const PALETTE: { kind: ObjectKind; icon: string; label: string; tip: string }[] = [
+  { kind: 'wall', icon: '🧱', label: 'Wall', tip: 'Wall: blocks the way' },
+  { kind: 'ball', icon: '🔴', label: 'Ball', tip: 'Ball: something to grab and carry (up to 3)' },
+  { kind: 'home_pad', icon: '🏠', label: 'Home', tip: 'Home pad: a place to bring things (just 1)' },
+  { kind: 'spooky', icon: '👻', label: 'Spooky', tip: 'Spooky block: something to stay away from' },
 ];
 
 /** Mode-specific actions: the Build palette, Teach's Done, Try's Go/Stop and Good job. */
@@ -26,6 +26,8 @@ export function ActionBar() {
           <IconButton
             key={p.kind}
             label={p.label}
+            tip={p.tip}
+            side="top"
             active={palette === p.kind}
             onClick={() => {
               store.setState({ palette: p.kind });
@@ -47,6 +49,8 @@ export function ActionBar() {
         )}
         <IconButton
           label="Done"
+          tip="Done: finish showing, then your Brainling learns from it"
+          side="top"
           disabled={!recording || training}
           onClick={() => {
             game.teachDone();
@@ -62,6 +66,8 @@ export function ActionBar() {
       {tryActive ? (
         <IconButton
           label="Stop"
+          tip="Stop this try (if you helped, it learns from your help)"
+          side="top"
           onClick={() => {
             game.stopTry();
           }}
@@ -71,6 +77,8 @@ export function ActionBar() {
       ) : (
         <IconButton
           label="Go"
+          tip="Go: start a new try in a slightly shuffled arena"
+          side="top"
           onClick={() => {
             game.startTry();
           }}
@@ -80,6 +88,8 @@ export function ActionBar() {
       )}
       <IconButton
         label="Good job!"
+        tip="Good job! It did well: learn from this try"
+        side="top"
         disabled={praise === 0}
         onClick={() => {
           game.goodJob();

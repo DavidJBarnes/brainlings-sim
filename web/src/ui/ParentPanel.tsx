@@ -5,7 +5,9 @@ import { downloadText } from './download';
 
 /** Hidden parent panel: session summary, log export and clear. */
 export function ParentPanel() {
-  const { store, log } = useGame();
+  const { store, log, reset } = useGame();
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const open = useUi((s) => s.parentOpen);
   const slots = useUi((s) => s.slots);
   const [, setVersion] = useState(0);
@@ -61,6 +63,15 @@ export function ParentPanel() {
           </button>
           <button
             type="button"
+            className="rounded bg-red-900 px-3 py-1 text-white"
+            onClick={() => {
+              setConfirmReset(true);
+            }}
+          >
+            Reset everything
+          </button>
+          <button
+            type="button"
             className="ml-auto rounded bg-gray-200 px-3 py-1"
             onClick={() => {
               store.setState({ parentOpen: false });
@@ -69,6 +80,36 @@ export function ParentPanel() {
             Close
           </button>
         </div>
+        {confirmReset && (
+          <div role="alertdialog" aria-label="Reset everything?" className="mt-3 rounded-xl bg-red-50 p-3">
+            <p className="mb-2 font-bold text-red-800">
+              Delete all Brainlings, their brains and training, the world, settings and this log? This cannot
+              be undone.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={resetting}
+                className="rounded bg-red-600 px-3 py-1 text-white disabled:opacity-50"
+                onClick={() => {
+                  setResetting(true);
+                  void reset();
+                }}
+              >
+                Yes, reset
+              </button>
+              <button
+                type="button"
+                className="rounded bg-gray-200 px-3 py-1"
+                onClick={() => {
+                  setConfirmReset(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
