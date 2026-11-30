@@ -1,0 +1,283 @@
+import { describe, expect, it, vi } from 'vitest';
+import { makeHandle, until } from '../test/harness';
+import { Action } from '../sim/types';
+import { dataset_len } from '../sim/wasm';
+import { Game, TRY_TICKS, WHEEL_TICKS, toFrame, type TickLike } from './game';
+
+const types = (h: Awaited<ReturnType<typeof makeHandle>>) => h.log.all().map((e) => e.type);
+const count = (h: Awaited<ReturnType<typeof makeHandle>>, t: string) =>
+  types(h).filter((x) => x === t).length;
+const ticks = (g: Game, n: number) => {
+  for (let i = 0; i < n; i++) g.tick();
+};
+
+describe('Game: build', () => {
+  it('places and removes objects by tapping cells', async () => {
+    const h = await makeHandle();
+    const { game, store } = h;
+    game.tapCell(3, 4);
+    expect(store.getState().world.objects).toMatchObject([{ kind: 'ball', x: 3.5, z: 4.5 }]);
+    expect(store.getState().layout).toContain('"ball"');
+    expect(game.curr.balls).toHaveLength(1);
+    game.tapCell(3, 4);
+    expect(store.getState().world.objects).toHaveLength(0);
+    store.setState({ palette: 'wall' });
+    game.tapCell(10, 10); // the Brainling stands there: rejected
+    expect(count(h, 'world_edit')).toBe(2);
+    store.setState({ palette: 'home_pad' });
+    game.tapCell(15, 15);
+    expect(store.getState().world.objects[0]?.kind).toBe('home_pad');
+  });
+
+  it('drags characters, logging only the final position', async () => {
+    const h = await makeHandle();
+    h.game.moveBody('brainling', 5, 5, false);
+    expect(h.game.curr.brainling).toMatchObject({ x: 5, z: 5 });
+    h.game.moveBody('avatar', 6, 8, true);
+    h.game.moveBody('avatar', -3, 8, true);
+    expect(count(h, 'world_edit')).toBe(1);
+    h.game.setMode('teach');
+    h.game.moveBody('brainling', 7, 7, true);
+    h.game.tapCell(1, 1);
+    expect(h.game.curr.brainling.x).toBe(5);
+  });
+
+  it('runs ticks from real time and interpolates', async () => {
+    const { game, controls } = await makeHandle();
+    controls.press('brainling', 'forward');
+    game.advance(150);
+    expect(game.alpha).toBeCloseTo(0.5);
+    expect(game.curr.brainling.x).toBeCloseTo(10.15);
+    game.advance(10_000); // clamped to 250 ms
+    expect(game.curr.brainling.x).toBeCloseTo(10.6);
+  });
+
+  it('plays grab and drop cues', async () => {
+    const h = await makeHandle();
+    const play = vi.spyOn(h.sfx, 'play');
+    h.game.tapCell(10, 9); // ball at (10.5, 9.5)
+    h.game.moveBody('brainling', 10, 10.1, true);
+    h.store.setState({ mode: 'build' });
+    // Face the ball (about −50°) by turning right 3 × 15°.
+    for (let i = 0; i < 3; i++) {
+      h.controls.press('brainling', 'right');
+      h.controls.release('brainling', 'right');
+      h.game.tick();
+    }
+    h.controls.grab();
+    h.game.tick();
+    expect(play).toHaveBeenCalledWith('grab');
+    expect(h.game.curr.holding).not.toBeNull();
+    h.controls.grab();
+    h.game.tick();
+    expect(play).toHaveBeenCalledWith('drop');
+  });
+});
+
+describe('Game: teach', () => {
+  it('records from the first input, trains on Done and restores the layout', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    game.setMode('teach');
+    game.teachDone(); // not recording: nothing
+    ticks(game, 3);
+    expect(store.getState().recording).toBe(false);
+    controls.press('brainling', 'forward');
+    ticks(game, 5);
+    controls.release('brainling', 'forward');
+    ticks(game, 2);
+    expect(store.getState().recording).toBe(true);
+    const before = store.getState().slots[0]?.brain;
+    game.teachDone();
+    expect(store.getState().recording).toBe(false);
+    expect(dataset_len(store.getState().slots[0]?.dataset ?? '')).toBe(7);
+    expect(store.getState().slots[0]?.teaches).toBe(1);
+    expect(game.curr.brainling.x).toBe(10);
+    expect(h.log.all().find((e) => e.type === 'teach_end')?.data).toEqual({ ticks: 7, frames: 7 });
+    expect(store.getState().training).toBe(true);
+    await until(() => !store.getState().training);
+    expect(count(h, 'train_complete')).toBe(1);
+    expect(store.getState().slots[0]?.brain).not.toBe(before);
+    expect(store.getState().lastLoss).toBeGreaterThan(0);
+  });
+
+  it('discards a recording when leaving Teach', async () => {
+    const h = await makeHandle();
+    h.game.setMode('teach');
+    h.controls.press('brainling', 'forward');
+    ticks(h.game, 4);
+    h.game.setMode('build');
+    expect(h.store.getState().recording).toBe(false);
+    expect(h.game.curr.brainling.x).toBe(10);
+    expect(count(h, 'teach_end')).toBe(0);
+    h.game.setMode('build');
+    expect(count(h, 'mode_change')).toBe(2);
+  });
+});
+
+describe('Game: try', () => {
+  it('shuffles, acts, takes the wheel and retrains on corrections', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    const play = vi.spyOn(h.sfx, 'play');
+    game.tapCell(13, 10);
+    game.setMode('try');
+    game.startTry(); // already active
+    expect(store.getState().tryActive).toBe(true);
+    expect(count(h, 'try_start')).toBe(1);
+    ticks(game, 5);
+    expect(store.getState().praiseFrames).toBe(5);
+    controls.press('brainling', 'left');
+    game.tick();
+    controls.release('brainling', 'left');
+    expect(store.getState().wheel).toBe(true);
+    expect(play).toHaveBeenCalledWith('take-wheel');
+    controls.press('brainling', 'left');
+    game.tick();
+    controls.release('brainling', 'left');
+    ticks(game, WHEEL_TICKS - 1);
+    expect(store.getState().wheel).toBe(true);
+    game.tick();
+    expect(store.getState().wheel).toBe(false);
+    expect(count(h, 'take_wheel')).toBe(1);
+    game.stopTry();
+    game.stopTry();
+    const end = h.log.all().find((e) => e.type === 'try_end');
+    expect(end?.data).toEqual({
+      ticks: 6 + WHEEL_TICKS + 1,
+      corrections: WHEEL_TICKS + 1,
+      autonomousFrames: 6,
+    });
+    expect(store.getState().world.objects[0]).toMatchObject({ x: 13.5, z: 10.5 });
+    await until(() => !store.getState().training);
+    expect(count(h, 'train_complete')).toBe(1);
+    expect(store.getState().praiseFrames).toBe(6);
+  });
+
+  it('Good job! adds autonomous frames and queues training', async () => {
+    const h = await makeHandle();
+    const { game, store } = h;
+    game.goodJob(); // nothing yet
+    game.setMode('try');
+    ticks(game, 4);
+    game.goodJob();
+    expect(store.getState().celebrate).toBe(1);
+    expect(store.getState().praiseFrames).toBe(0);
+    ticks(game, 3);
+    game.goodJob(); // queued behind the running training
+    await until(() => count(h, 'train_complete') === 2 && !store.getState().training);
+    expect(count(h, 'good_job')).toBe(2);
+    expect(dataset_len(store.getState().slots[0]?.dataset ?? '')).toBe(7);
+  });
+
+  it('ends after 600 ticks and when leaving Try', async () => {
+    const h = await makeHandle();
+    h.game.setMode('try');
+    ticks(h.game, TRY_TICKS);
+    expect(h.store.getState().tryActive).toBe(false);
+    expect(h.log.all().find((e) => e.type === 'try_end')?.data).toMatchObject({
+      ticks: TRY_TICKS,
+      corrections: 0,
+    });
+    h.game.tick(); // inactive Try behaves like Build
+    h.game.startTry();
+    h.game.setMode('build');
+    expect(count(h, 'try_end')).toBe(2);
+    expect(count(h, 'train_complete')).toBe(0);
+  });
+});
+
+describe('Game: slots', () => {
+  it('creates, switches, exports and imports slots', async () => {
+    const h = await makeHandle();
+    const { game, store } = h;
+    game.createSlot(1, 'Zap', '#4cd28b');
+    expect(store.getState().activeSlot).toBe(1);
+    expect(types(h)).toEqual(expect.arrayContaining(['slot_created', 'slot_switched']));
+    game.switchSlot(2); // empty
+    expect(store.getState().activeSlot).toBe(1);
+    expect(game.exportSlot(2)).toBeNull();
+    const text = game.exportSlot(0);
+    expect(JSON.parse(text ?? '')).toMatchObject({ name: 'Blip' });
+
+    const zap = store.getState().slots[1];
+    if (!zap) throw new Error('missing');
+    expect(game.importSlot(2, { ...zap, brain: 'bad' })).toBe(false);
+    expect(game.importSlot(2, { ...zap, dataset: '!!' })).toBe(false);
+    expect(game.importSlot(2, { ...zap, name: 'Copy' })).toBe(true);
+    expect(store.getState().slots[2]?.name).toBe('Copy');
+    expect(game.importSlot(1, { ...zap, name: 'Zap2' })).toBe(true);
+    expect(game.activeSlot()?.name).toBe('Zap2');
+    expect(count(h, 'import')).toBe(2);
+  });
+
+  it('settles Teach and Try before switching', async () => {
+    const h = await makeHandle();
+    h.game.createSlot(1, 'Two', '#3fa7ff');
+    h.game.setMode('teach');
+    h.controls.press('brainling', 'forward');
+    ticks(h.game, 3);
+    h.game.switchSlot(0);
+    expect(h.store.getState().recording).toBe(false);
+    h.game.setMode('try');
+    h.game.switchSlot(1);
+    expect(h.store.getState().tryActive).toBe(false);
+  });
+
+  it('applies training to the slot that asked even after a switch', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    game.createSlot(1, 'Two', '#3fa7ff');
+    game.switchSlot(0);
+    game.setMode('teach');
+    controls.press('brainling', 'forward');
+    ticks(game, 3);
+    const b0 = store.getState().slots[0]?.brain;
+    game.teachDone();
+    game.switchSlot(1);
+    await until(() => !store.getState().training);
+    expect(store.getState().slots[0]?.brain).not.toBe(b0);
+  });
+
+  it('skips training without a slot and logs training failures', async () => {
+    const h = await makeHandle();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const slot = h.store.getState().slots[0];
+    h.store.setState({ slots: [null, null, null] });
+    h.game.requestTraining();
+    h.game.setMode('teach');
+    h.controls.press('brainling', 'forward');
+    ticks(h.game, 2);
+    h.game.teachDone(); // no slot to update
+    expect(h.store.getState().training).toBe(false);
+    h.store.setState({ slots: [slot ? { ...slot, brain: 'garbage' } : null, null, null] });
+    h.game.requestTraining();
+    await until(() => !h.store.getState().training);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+});
+
+describe('toFrame', () => {
+  it('converts tick results and tolerates short ball arrays', () => {
+    const r: TickLike = {
+      brainling_x: 1,
+      brainling_z: 2,
+      brainling_heading: 0.5,
+      avatar_x: 3,
+      avatar_z: 4,
+      avatar_heading: 0,
+      ball_ids: new Uint32Array([7]),
+      balls: new Float32Array([]),
+      holding: undefined,
+      action: Action.Wait,
+      grabbed: false,
+      dropped: false,
+      saliency: new Float32Array(16),
+      ray_distances: new Float32Array(16),
+      observation: new Float32Array(119),
+      free: () => undefined,
+    };
+    expect(toFrame(r)).toMatchObject({ balls: [{ id: 7, x: 0, z: 0 }], holding: null, brainling: { x: 1 } });
+  });
+});

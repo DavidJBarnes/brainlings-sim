@@ -1,0 +1,127 @@
+import { createSfx, type AudioLike, type Sfx } from './audio/sfx';
+import { Controls } from './input/controls';
+import { EventLog } from './log/events';
+import type { GameHandle } from './scene/GameContext';
+import { TrainerClient, type WorkerLike } from './sim/trainerClient';
+import { parseWorld } from './sim/types';
+import { Session, dataset_append, dataset_len, fresh_brain, loadSim } from './sim/wasm';
+import { Game } from './state/game';
+import { createAppStore } from './state/store';
+import { COLORS, type Slot } from './storage/brainlingFile';
+import type { KV } from './storage/kv';
+import { loadState, saveState } from './storage/persist';
+
+/** Host services the app needs (real ones in `main.tsx`, fakes in tests). */
+export interface Env {
+  kv: KV;
+  makeWorker: () => WorkerLike;
+  audio: () => AudioLike | null;
+  dev: boolean;
+  uuid: () => string;
+  random: () => number;
+  wasm?: Parameters<typeof loadSim>[0];
+}
+
+/** Everything `App` needs plus the sound player. */
+export interface AppHandle extends GameHandle {
+  /** Sound player. */
+  sfx: Sfx;
+}
+
+/** Loads WASM and saved state, wires every subsystem, and starts autosave. */
+export async function bootstrap(env: Env): Promise<AppHandle> {
+  await loadSim(env.wasm);
+  const saved = await loadState(env.kv);
+  const session = new Session(Math.floor(env.random() * 0xffffffff));
+  if (saved) {
+    try {
+      session.load_world(saved.world);
+    } catch {
+      // Keep the default world when the saved one is unusable.
+    }
+  }
+  const layout = session.world_json();
+  let slots: (Slot | null)[] = saved?.slots ?? [null, null, null];
+  let activeSlot = saved?.activeSlot ?? 0;
+  if (!slots[activeSlot]) {
+    const first = slots.findIndex((s) => s !== null);
+    if (first >= 0) activeSlot = first;
+    else {
+      slots = [
+        {
+          name: 'Blip',
+          color: COLORS[3],
+          brain: fresh_brain(Math.floor(env.random() * 0xffffffff)),
+          dataset: '',
+          createdAt: new Date().toISOString(),
+          teaches: 0,
+        },
+        null,
+        null,
+      ];
+      activeSlot = 0;
+    }
+  }
+  const store = createAppStore({
+    slots,
+    activeSlot,
+    world: parseWorld(layout),
+    layout,
+    muted: saved?.settings.muted ?? false,
+    glow: saved?.settings.glow ?? true,
+  });
+  try {
+    session.brain_load(slots[activeSlot]?.brain ?? '');
+  } catch {
+    // A corrupt saved brain keeps the session's fresh one.
+  }
+
+  const log = new EventLog(env.kv, {
+    sessionId: env.uuid(),
+    mirror: env.dev,
+    onPersist: (ok) => {
+      if (!ok) store.setState({ saveOk: false });
+    },
+  });
+  await log.load();
+  const sfx = createSfx(env.audio);
+  sfx.setMuted(store.getState().muted);
+  const controls = new Controls();
+  const game = new Game({
+    session,
+    trainer: new TrainerClient(env.makeWorker()),
+    datasetAppend: (d, o, a, k) => dataset_append(d, o, a, k),
+    freshBrain: (seed) => fresh_brain(seed),
+    datasetLen: (d) => dataset_len(d),
+    log,
+    sfx,
+    controls,
+    store,
+    random: env.random,
+    nowIso: () => new Date().toISOString(),
+  });
+  log.log('session_start', activeSlot, { userAgent: globalThis.navigator.userAgent });
+
+  store.subscribe((s, p) => {
+    if (s.muted !== p.muted) sfx.setMuted(s.muted);
+    if (
+      s.slots === p.slots &&
+      s.activeSlot === p.activeSlot &&
+      s.layout === p.layout &&
+      s.muted === p.muted &&
+      s.glow === p.glow
+    ) {
+      return;
+    }
+    void saveState(env.kv, {
+      slots: s.slots,
+      activeSlot: s.activeSlot,
+      world: s.layout,
+      settings: { muted: s.muted, glow: s.glow },
+    }).then((ok) => {
+      store.setState({ saveOk: ok });
+    });
+  });
+
+  return { game, store, log, controls, sfx };
+}

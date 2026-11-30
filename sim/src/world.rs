@@ -1,0 +1,1201 @@
+//! The arena: objects, bodies, collision, ray casting, editing and shuffling.
+//!
+//! The arena is a continuous 20 × 20 plane on the (x, z) axes with walls on
+//! all sides. Placement uses a grid of 1-unit cells, but simulation uses exact
+//! shapes (circles and axis-aligned boxes).
+
+use serde::{Deserialize, Serialize};
+
+use crate::avatar::Avatar;
+use crate::brainling::Brainling;
+use crate::rng::Pcg32;
+
+/// Side length of the square arena in world units.
+pub const ARENA_SIZE: f32 = 20.0;
+/// Radius of a Ball.
+pub const BALL_RADIUS: f32 = 0.3;
+/// Radius of the Brainling and the Avatar bodies.
+pub const BODY_RADIUS: f32 = 0.4;
+/// Half extent of a Wall or Spooky block.
+pub const BLOCK_HALF: f32 = 0.5;
+/// Half extent of the home pad tile.
+pub const PAD_HALF: f32 = 0.75;
+/// Maximum number of home pads.
+pub const MAX_HOME_PADS: usize = 1;
+/// Maximum number of Balls.
+pub const MAX_BALLS: usize = 3;
+/// Maximum number of Walls (excluding the arena boundary).
+pub const MAX_WALLS: usize = 40;
+/// Maximum number of Spooky blocks.
+pub const MAX_SPOOKY: usize = 5;
+/// Maximum shuffle offset on each axis.
+pub const SHUFFLE_OFFSET: f32 = 1.5;
+/// Maximum shuffle heading offset (20°) in radians.
+pub const SHUFFLE_HEADING: f32 = 20.0 * std::f32::consts::PI / 180.0;
+/// Attempts per object before the shuffle keeps the original position.
+pub const SHUFFLE_ATTEMPTS: u32 = 50;
+
+/// Kinds of placeable objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObjectKind {
+    /// Solid 1×1 block.
+    Wall,
+    /// Grabbable ball.
+    Ball,
+    /// Flat 1.5×1.5 goal tile.
+    HomePad,
+    /// Solid 1×1 purple block with its own ray class.
+    Spooky,
+}
+
+/// What a sensor ray can hit, in one-hot feature order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitClass {
+    /// Nothing within range.
+    None = 0,
+    /// A wall block or the arena boundary.
+    Wall = 1,
+    /// A loose ball.
+    Ball = 2,
+    /// The home pad.
+    HomePad = 3,
+    /// A spooky block.
+    Spooky = 4,
+    /// The player avatar.
+    Avatar = 5,
+}
+
+/// A placed object.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Object {
+    /// Stable identifier.
+    pub id: u32,
+    /// Object kind.
+    pub kind: ObjectKind,
+    /// Center x.
+    pub x: f32,
+    /// Center z.
+    pub z: f32,
+}
+
+/// A collision / overlap shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// Circle at (x, z) with radius r.
+    Circle {
+        /// Center x.
+        x: f32,
+        /// Center z.
+        z: f32,
+        /// Radius.
+        r: f32,
+    },
+    /// Axis-aligned square at (x, z) with half extent h.
+    Rect {
+        /// Center x.
+        x: f32,
+        /// Center z.
+        z: f32,
+        /// Half extent.
+        h: f32,
+    },
+}
+
+impl Shape {
+    /// Returns true when the two shapes overlap with positive area (touching is allowed).
+    #[must_use]
+    pub fn overlaps(&self, other: &Shape) -> bool {
+        match (*self, *other) {
+            (Shape::Circle { x, z, r }, Shape::Circle { x: x2, z: z2, r: r2 }) => {
+                let (dx, dz) = (x - x2, z - z2);
+                dx * dx + dz * dz < (r + r2) * (r + r2)
+            }
+            (Shape::Circle { x, z, r }, Shape::Rect { x: rx, z: rz, h })
+            | (Shape::Rect { x: rx, z: rz, h }, Shape::Circle { x, z, r }) => circle_rect(x, z, r, rx, rz, h),
+            (Shape::Rect { x, z, h }, Shape::Rect { x: x2, z: z2, h: h2 }) => {
+                (x - x2).abs() < h + h2 && (z - z2).abs() < h + h2
+            }
+        }
+    }
+
+    /// Returns true when the shape lies fully inside the arena.
+    #[must_use]
+    pub fn inside_arena(&self) -> bool {
+        let (x, z, e) = match *self {
+            Shape::Circle { x, z, r } => (x, z, r),
+            Shape::Rect { x, z, h } => (x, z, h),
+        };
+        x.is_finite() && z.is_finite() && x - e >= 0.0 && x + e <= ARENA_SIZE && z - e >= 0.0 && z + e <= ARENA_SIZE
+    }
+}
+
+/// Circle vs axis-aligned square overlap test.
+fn circle_rect(cx: f32, cz: f32, r: f32, rx: f32, rz: f32, h: f32) -> bool {
+    let px = cx.clamp(rx - h, rx + h);
+    let pz = cz.clamp(rz - h, rz + h);
+    let (dx, dz) = (cx - px, cz - pz);
+    dx * dx + dz * dz < r * r
+}
+
+/// Which body is moving or casting, so it can be excluded from its own checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body {
+    /// The Brainling.
+    Brainling,
+    /// The player avatar.
+    Avatar,
+}
+
+/// A world edit requested by the Build UI.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum EditOp {
+    /// Place an object centered in grid cell (x, z).
+    Place {
+        /// Object kind to place.
+        kind: ObjectKind,
+        /// Cell column.
+        x: i32,
+        /// Cell row.
+        z: i32,
+    },
+    /// Remove the object whose center lies in grid cell (x, z).
+    Remove {
+        /// Cell column.
+        x: i32,
+        /// Cell row.
+        z: i32,
+    },
+    /// Move the Brainling to (x, z).
+    MoveBrainling {
+        /// Target x.
+        x: f32,
+        /// Target z.
+        z: f32,
+    },
+    /// Move the Avatar to (x, z).
+    MoveAvatar {
+        /// Target x.
+        x: f32,
+        /// Target z.
+        z: f32,
+    },
+}
+
+/// The full arena state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct World {
+    /// Placed objects (walls, balls, home pad, spooky blocks).
+    pub objects: Vec<Object>,
+    /// The active Brainling.
+    pub brainling: Brainling,
+    /// The player avatar.
+    pub avatar: Avatar,
+    /// Next object identifier to hand out.
+    pub next_id: u32,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            objects: Vec::new(),
+            brainling: Brainling::new(10.0, 10.0, 0.0),
+            avatar: Avatar::new(3.0, 17.0, 0.0),
+            next_id: 1,
+        }
+    }
+}
+
+impl World {
+    /// Parses and validates a world from JSON.
+    ///
+    /// # Errors
+    /// Returns a message when the JSON is malformed or the world violates limits.
+    pub fn from_json(json: &str) -> Result<Self, String> {
+        let world: World = serde_json::from_str(json).map_err(|e| format!("invalid world json: {e}"))?;
+        world.validate()?;
+        Ok(world)
+    }
+
+    /// Serializes the world to JSON.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Checks object limits, bounds, identifiers and the held-ball reference.
+    ///
+    /// # Errors
+    /// Returns a message describing the first violated rule.
+    pub fn validate(&self) -> Result<(), String> {
+        for kind in [
+            ObjectKind::Wall,
+            ObjectKind::Ball,
+            ObjectKind::HomePad,
+            ObjectKind::Spooky,
+        ] {
+            if self.count(kind) > limit(kind) {
+                return Err(format!("too many {kind:?} objects"));
+            }
+        }
+        for o in &self.objects {
+            if !object_shape(o).inside_arena() {
+                return Err(format!("object {} is outside the arena", o.id));
+            }
+            if o.id >= self.next_id {
+                return Err(format!("object {} has an id beyond next_id", o.id));
+            }
+        }
+        if !self.brainling.shape().inside_arena() || !self.brainling.heading.is_finite() {
+            return Err("brainling is outside the arena".into());
+        }
+        if !self.avatar.shape().inside_arena() || !self.avatar.heading.is_finite() {
+            return Err("avatar is outside the arena".into());
+        }
+        if let Some(id) = self.brainling.holding {
+            if !self.objects.iter().any(|o| o.id == id && o.kind == ObjectKind::Ball) {
+                return Err("brainling holds an unknown ball".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Counts objects of one kind.
+    #[must_use]
+    pub fn count(&self, kind: ObjectKind) -> usize {
+        self.objects.iter().filter(|o| o.kind == kind).count()
+    }
+
+    /// Returns the home pad, if one is placed.
+    #[must_use]
+    pub fn home_pad(&self) -> Option<&Object> {
+        self.objects.iter().find(|o| o.kind == ObjectKind::HomePad)
+    }
+
+    /// Returns true when the circle at (x, z) with radius `r` is blocked for `body`:
+    /// outside the arena, inside a Wall or Spooky block, or overlapping the other body.
+    #[must_use]
+    pub fn blocked(&self, x: f32, z: f32, r: f32, body: Body) -> bool {
+        let me = Shape::Circle { x, z, r };
+        if !me.inside_arena() {
+            return true;
+        }
+        let solid = self
+            .objects
+            .iter()
+            .filter(|o| matches!(o.kind, ObjectKind::Wall | ObjectKind::Spooky))
+            .any(|o| me.overlaps(&object_shape(o)));
+        let other = match body {
+            Body::Brainling => self.avatar.shape(),
+            Body::Avatar => self.brainling.shape(),
+        };
+        solid || me.overlaps(&other)
+    }
+
+    /// Returns true when a loose ball could rest at (x, z) without overlapping
+    /// solids, other balls or the avatar.
+    #[must_use]
+    pub fn ball_spot_free(&self, x: f32, z: f32, ignore: u32) -> bool {
+        let me = Shape::Circle { x, z, r: BALL_RADIUS };
+        if !me.inside_arena() || me.overlaps(&self.avatar.shape()) {
+            return false;
+        }
+        !self
+            .objects
+            .iter()
+            .filter(|o| o.id != ignore && matches!(o.kind, ObjectKind::Wall | ObjectKind::Spooky | ObjectKind::Ball))
+            .any(|o| me.overlaps(&object_shape(o)))
+    }
+
+    /// Returns true when a loose ball's center lies on the home pad.
+    #[must_use]
+    pub fn ball_on_home(&self) -> bool {
+        let Some(pad) = self.home_pad() else {
+            return false;
+        };
+        self.objects.iter().any(|o| {
+            o.kind == ObjectKind::Ball
+                && Some(o.id) != self.brainling.holding
+                && (o.x - pad.x).abs() <= PAD_HALF
+                && (o.z - pad.z).abs() <= PAD_HALF
+        })
+    }
+
+    /// Casts a ray from (ox, oz) at `angle` up to `max` units, ignoring the
+    /// casting body and any held ball. Returns the hit class and distance
+    /// (`max` when nothing is hit).
+    #[must_use]
+    pub fn cast(&self, ox: f32, oz: f32, angle: f32, max: f32, body: Body) -> (HitClass, f32) {
+        let dx = libm::cosf(angle);
+        let dz = libm::sinf(angle);
+        let mut best = (HitClass::Wall, boundary_distance(ox, oz, dx, dz));
+        let mut consider = |class: HitClass, t: Option<f32>| {
+            if let Some(t) = t {
+                if t < best.1 {
+                    best = (class, t);
+                }
+            }
+        };
+        for o in &self.objects {
+            match o.kind {
+                ObjectKind::Wall => consider(HitClass::Wall, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF)),
+                ObjectKind::Spooky => consider(HitClass::Spooky, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF)),
+                ObjectKind::HomePad => consider(HitClass::HomePad, ray_rect(ox, oz, dx, dz, o.x, o.z, PAD_HALF)),
+                ObjectKind::Ball => {
+                    if Some(o.id) != self.brainling.holding {
+                        consider(HitClass::Ball, ray_circle(ox, oz, dx, dz, o.x, o.z, BALL_RADIUS));
+                    }
+                }
+            }
+        }
+        if body == Body::Brainling {
+            consider(
+                HitClass::Avatar,
+                ray_circle(ox, oz, dx, dz, self.avatar.x, self.avatar.z, BODY_RADIUS),
+            );
+        }
+        if best.1 > max {
+            (HitClass::None, max)
+        } else {
+            best
+        }
+    }
+
+    /// Applies a Build edit.
+    ///
+    /// # Errors
+    /// Returns a message when the edit violates a limit, leaves the arena or overlaps something.
+    pub fn edit(&mut self, op: &EditOp) -> Result<(), String> {
+        match *op {
+            EditOp::Place { kind, x, z } => self.place(kind, x, z),
+            EditOp::Remove { x, z } => self.remove(x, z),
+            EditOp::MoveBrainling { x, z } => {
+                let shape = Shape::Circle { x, z, r: BODY_RADIUS };
+                if !self.body_spot_ok(&shape, Body::Brainling) {
+                    return Err("brainling cannot go there".into());
+                }
+                self.brainling.x = x;
+                self.brainling.z = z;
+                self.carry_held_ball();
+                Ok(())
+            }
+            EditOp::MoveAvatar { x, z } => {
+                let shape = Shape::Circle { x, z, r: BODY_RADIUS };
+                if !self.body_spot_ok(&shape, Body::Avatar) {
+                    return Err("avatar cannot go there".into());
+                }
+                self.avatar.x = x;
+                self.avatar.z = z;
+                Ok(())
+            }
+        }
+    }
+
+    /// Checks whether a body may be placed at `shape` (inside, not on solids/balls/other body).
+    fn body_spot_ok(&self, shape: &Shape, body: Body) -> bool {
+        let other = match body {
+            Body::Brainling => self.avatar.shape(),
+            Body::Avatar => self.brainling.shape(),
+        };
+        shape.inside_arena()
+            && !shape.overlaps(&other)
+            && !self
+                .objects
+                .iter()
+                .filter(|o| o.kind != ObjectKind::HomePad && Some(o.id) != self.brainling.holding)
+                .any(|o| shape.overlaps(&object_shape(o)))
+    }
+
+    /// Places an object of `kind` centered in cell (cx, cz).
+    fn place(&mut self, kind: ObjectKind, cx: i32, cz: i32) -> Result<(), String> {
+        if self.count(kind) >= limit(kind) {
+            return Err(format!("limit reached for {kind:?}"));
+        }
+        if !(0..20).contains(&cx) || !(0..20).contains(&cz) {
+            return Err("cell outside the arena".into());
+        }
+        #[allow(clippy::cast_precision_loss)] // Cells are in 0..20.
+        let (x, z) = (cx as f32 + 0.5, cz as f32 + 0.5);
+        let candidate = Object {
+            id: self.next_id,
+            kind,
+            x,
+            z,
+        };
+        let shape = object_shape(&candidate);
+        if !shape.inside_arena() {
+            return Err("object would leave the arena".into());
+        }
+        if self.objects.iter().any(|o| cell_of(o) == (cx, cz)) {
+            return Err("cell is occupied".into());
+        }
+        if self.objects.iter().any(|o| conflicts(&candidate, o)) {
+            return Err("object would overlap another object".into());
+        }
+        if kind != ObjectKind::HomePad
+            && (shape.overlaps(&self.brainling.shape()) || shape.overlaps(&self.avatar.shape()))
+        {
+            return Err("object would overlap a character".into());
+        }
+        self.objects.push(candidate);
+        self.next_id += 1;
+        Ok(())
+    }
+
+    /// Removes the object whose center lies in cell (cx, cz).
+    fn remove(&mut self, cx: i32, cz: i32) -> Result<(), String> {
+        let Some(index) = self.objects.iter().position(|o| cell_of(o) == (cx, cz)) else {
+            return Err("nothing to remove".into());
+        };
+        let removed = self.objects.remove(index);
+        if self.brainling.holding == Some(removed.id) {
+            self.brainling.holding = None;
+        }
+        Ok(())
+    }
+
+    /// Moves the held ball (if any) to the Brainling's hands.
+    pub fn carry_held_ball(&mut self) {
+        if let Some(id) = self.brainling.holding {
+            let (hx, hz) = self.brainling.hands();
+            if let Some(ball) = self.objects.iter_mut().find(|o| o.id == id) {
+                ball.x = hx;
+                ball.z = hz;
+            }
+        }
+    }
+
+    /// Jitters every movable object and the Brainling's start pose (walls never move).
+    pub fn shuffle(&mut self, rng: &mut Pcg32) {
+        for i in 0..self.objects.len() {
+            let o = self.objects[i].clone();
+            if o.kind == ObjectKind::Wall || Some(o.id) == self.brainling.holding {
+                continue;
+            }
+            for _ in 0..SHUFFLE_ATTEMPTS {
+                let candidate = Object {
+                    x: o.x + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET),
+                    z: o.z + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET),
+                    ..o.clone()
+                };
+                if self.object_spot_ok(&candidate) {
+                    self.objects[i] = candidate;
+                    break;
+                }
+            }
+        }
+        for _ in 0..SHUFFLE_ATTEMPTS {
+            let x = self.avatar.x + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
+            let z = self.avatar.z + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
+            if self.body_spot_ok(&Shape::Circle { x, z, r: BODY_RADIUS }, Body::Avatar) {
+                self.avatar.x = x;
+                self.avatar.z = z;
+                break;
+            }
+        }
+        for _ in 0..SHUFFLE_ATTEMPTS {
+            let x = self.brainling.x + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
+            let z = self.brainling.z + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
+            if self.body_spot_ok(&Shape::Circle { x, z, r: BODY_RADIUS }, Body::Brainling) {
+                self.brainling.x = x;
+                self.brainling.z = z;
+                break;
+            }
+        }
+        self.brainling.heading += rng.range(-SHUFFLE_HEADING, SHUFFLE_HEADING);
+        self.carry_held_ball();
+    }
+
+    /// Checks whether a moved object fits: inside the arena, no conflicting overlap, clear of bodies.
+    fn object_spot_ok(&self, candidate: &Object) -> bool {
+        let shape = object_shape(candidate);
+        shape.inside_arena()
+            && !self
+                .objects
+                .iter()
+                .any(|o| o.id != candidate.id && conflicts(candidate, o))
+            && (candidate.kind == ObjectKind::HomePad
+                || (!shape.overlaps(&self.brainling.shape()) && !shape.overlaps(&self.avatar.shape())))
+    }
+}
+
+/// Per-kind object limit.
+#[must_use]
+pub fn limit(kind: ObjectKind) -> usize {
+    match kind {
+        ObjectKind::Wall => MAX_WALLS,
+        ObjectKind::Ball => MAX_BALLS,
+        ObjectKind::HomePad => MAX_HOME_PADS,
+        ObjectKind::Spooky => MAX_SPOOKY,
+    }
+}
+
+/// Returns the overlap shape of an object.
+#[must_use]
+pub fn object_shape(o: &Object) -> Shape {
+    match o.kind {
+        ObjectKind::Wall | ObjectKind::Spooky => Shape::Rect {
+            x: o.x,
+            z: o.z,
+            h: BLOCK_HALF,
+        },
+        ObjectKind::HomePad => Shape::Rect {
+            x: o.x,
+            z: o.z,
+            h: PAD_HALF,
+        },
+        ObjectKind::Ball => Shape::Circle {
+            x: o.x,
+            z: o.z,
+            r: BALL_RADIUS,
+        },
+    }
+}
+
+/// Returns the grid cell containing an object's center.
+#[allow(clippy::cast_possible_truncation)] // Arena coordinates are within 0..20.
+fn cell_of(o: &Object) -> (i32, i32) {
+    (libm::floorf(o.x) as i32, libm::floorf(o.z) as i32)
+}
+
+/// Returns true when two objects may not overlap. The home pad is flat, so it
+/// only conflicts with balls (a ball must never start on the pad) and other pads.
+fn conflicts(a: &Object, b: &Object) -> bool {
+    use ObjectKind::{Ball, HomePad};
+    let relevant = match (a.kind, b.kind) {
+        (HomePad, HomePad | Ball) | (Ball, HomePad) => true,
+        (HomePad, _) | (_, HomePad) => false,
+        _ => true,
+    };
+    relevant && object_shape(a).overlaps(&object_shape(b))
+}
+
+/// Distance along a ray to the arena boundary.
+fn boundary_distance(ox: f32, oz: f32, dx: f32, dz: f32) -> f32 {
+    let axis = |o: f32, d: f32| {
+        if d > 1e-6 {
+            (ARENA_SIZE - o) / d
+        } else if d < -1e-6 {
+            -o / d
+        } else {
+            f32::INFINITY
+        }
+    };
+    axis(ox, dx).min(axis(oz, dz))
+}
+
+/// Ray vs axis-aligned square; returns the entry distance when the origin is outside.
+fn ray_rect(ox: f32, oz: f32, dx: f32, dz: f32, cx: f32, cz: f32, h: f32) -> Option<f32> {
+    let mut tmin = f32::NEG_INFINITY;
+    let mut tmax = f32::INFINITY;
+    for (o, d, c) in [(ox, dx, cx), (oz, dz, cz)] {
+        if d.abs() < 1e-6 {
+            if o < c - h || o > c + h {
+                return None;
+            }
+        } else {
+            let t1 = (c - h - o) / d;
+            let t2 = (c + h - o) / d;
+            tmin = tmin.max(t1.min(t2));
+            tmax = tmax.min(t1.max(t2));
+        }
+    }
+    (tmin <= tmax && tmin > 0.0).then_some(tmin)
+}
+
+/// Ray vs circle; returns the entry distance when the origin is outside.
+fn ray_circle(ox: f32, oz: f32, dx: f32, dz: f32, cx: f32, cz: f32, r: f32) -> Option<f32> {
+    let (fx, fz) = (ox - cx, oz - cz);
+    let b = fx * dx + fz * dz;
+    let c = fx * fx + fz * fz - r * r;
+    if c <= 0.0 {
+        return None;
+    }
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return None;
+    }
+    let t = -b - libm::sqrtf(disc);
+    (t > 0.0).then_some(t)
+}
+
+#[cfg(test)]
+#[allow(clippy::cast_precision_loss, clippy::too_many_lines)] // Small test literals and table-style tests.
+mod tests {
+    use super::*;
+
+    fn world_with(objects: &[(ObjectKind, i32, i32)]) -> World {
+        let mut w = World::default();
+        for &(kind, x, z) in objects {
+            w.edit(&EditOp::Place { kind, x, z }).unwrap();
+        }
+        w
+    }
+
+    #[test]
+    fn shapes_overlap() {
+        let c = Shape::Circle { x: 0.0, z: 0.0, r: 1.0 };
+        assert!(c.overlaps(&Shape::Circle { x: 1.5, z: 0.0, r: 1.0 }));
+        assert!(!c.overlaps(&Shape::Circle { x: 2.0, z: 0.0, r: 1.0 }));
+        let r = Shape::Rect { x: 1.4, z: 0.0, h: 0.5 };
+        assert!(c.overlaps(&r));
+        assert!(r.overlaps(&c));
+        assert!(!c.overlaps(&Shape::Rect { x: 1.5, z: 0.0, h: 0.5 }));
+        assert!(r.overlaps(&Shape::Rect { x: 2.0, z: 0.5, h: 0.5 }));
+        assert!(!r.overlaps(&Shape::Rect { x: 2.4, z: 0.0, h: 0.5 }));
+        assert!(!r.overlaps(&Shape::Rect { x: 1.4, z: 1.0, h: 0.5 }));
+    }
+
+    #[test]
+    fn inside_arena_checks() {
+        assert!(Shape::Circle {
+            x: 0.4,
+            z: 19.6,
+            r: 0.4
+        }
+        .inside_arena());
+        assert!(!Shape::Circle {
+            x: 0.3,
+            z: 10.0,
+            r: 0.4
+        }
+        .inside_arena());
+        assert!(!Shape::Rect {
+            x: 19.8,
+            z: 10.0,
+            h: 0.5
+        }
+        .inside_arena());
+        assert!(!Shape::Rect {
+            x: 10.0,
+            z: -1.0,
+            h: 0.5
+        }
+        .inside_arena());
+        assert!(!Shape::Rect {
+            x: 10.0,
+            z: 19.9,
+            h: 0.5
+        }
+        .inside_arena());
+        assert!(!Shape::Circle {
+            x: f32::NAN,
+            z: 1.0,
+            r: 0.1
+        }
+        .inside_arena());
+        assert!(!Shape::Circle {
+            x: 1.0,
+            z: f32::INFINITY,
+            r: 0.1
+        }
+        .inside_arena());
+    }
+
+    #[test]
+    fn place_and_limits() {
+        let mut w = World::default();
+        for i in 0..3 {
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::Ball,
+                x: i * 2,
+                z: 2,
+            })
+            .unwrap();
+        }
+        assert!(w
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Ball,
+                x: 8,
+                z: 2
+            })
+            .is_err());
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::HomePad,
+            x: 15,
+            z: 15,
+        })
+        .unwrap();
+        assert!(w
+            .edit(&EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x: 5,
+                z: 15
+            })
+            .is_err());
+        assert!(w
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 20,
+                z: 5
+            })
+            .is_err());
+        assert!(w
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 5,
+                z: -1
+            })
+            .is_err());
+        assert!(
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 0,
+                z: 2
+            })
+            .is_err(),
+            "occupied"
+        );
+        assert!(
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 10,
+                z: 10
+            })
+            .is_err(),
+            "brainling"
+        );
+        assert!(
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 3,
+                z: 17
+            })
+            .is_err(),
+            "avatar"
+        );
+        // Home pad may sit under a character.
+        let mut w2 = World::default();
+        w2.edit(&EditOp::Place {
+            kind: ObjectKind::HomePad,
+            x: 10,
+            z: 10,
+        })
+        .unwrap();
+        // Ball next to the pad would overlap its 1.5 footprint.
+        assert!(w2
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Ball,
+                x: 11,
+                z: 10
+            })
+            .is_err());
+        // Wall next to the pad is fine.
+        w2.edit(&EditOp::Place {
+            kind: ObjectKind::Wall,
+            x: 11,
+            z: 11,
+        })
+        .unwrap();
+        // Home pad at the arena edge would leave the arena.
+        let mut w3 = World::default();
+        assert!(w3
+            .edit(&EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x: 0,
+                z: 5
+            })
+            .is_err());
+        for i in 0..5 {
+            w3.edit(&EditOp::Place {
+                kind: ObjectKind::Spooky,
+                x: i,
+                z: 0,
+            })
+            .unwrap();
+        }
+        assert!(w3
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Spooky,
+                x: 6,
+                z: 0
+            })
+            .is_err());
+        let mut w4 = World::default();
+        for i in 0..40 {
+            w4.edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: i % 20,
+                z: 1 + i / 20,
+            })
+            .unwrap();
+        }
+        assert!(w4
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 0,
+                z: 5
+            })
+            .is_err());
+        assert_eq!(w4.count(ObjectKind::Wall), 40);
+    }
+
+    #[test]
+    fn remove_objects() {
+        let mut w = world_with(&[(ObjectKind::Ball, 10, 11)]);
+        assert!(w.edit(&EditOp::Remove { x: 1, z: 1 }).is_err());
+        w.brainling.holding = Some(1);
+        w.edit(&EditOp::Remove { x: 10, z: 11 }).unwrap();
+        assert!(w.brainling.holding.is_none());
+        let mut w = world_with(&[(ObjectKind::Wall, 1, 1), (ObjectKind::Ball, 5, 5)]);
+        w.brainling.holding = Some(2);
+        w.edit(&EditOp::Remove { x: 1, z: 1 }).unwrap();
+        assert_eq!(w.brainling.holding, Some(2));
+    }
+
+    #[test]
+    fn move_bodies() {
+        let mut w = world_with(&[
+            (ObjectKind::Wall, 5, 5),
+            (ObjectKind::HomePad, 8, 8),
+            (ObjectKind::Ball, 12, 12),
+        ]);
+        assert!(w.edit(&EditOp::MoveBrainling { x: 5.5, z: 5.5 }).is_err());
+        assert!(w.edit(&EditOp::MoveBrainling { x: 3.0, z: 17.0 }).is_err());
+        assert!(w.edit(&EditOp::MoveBrainling { x: 12.5, z: 12.5 }).is_err());
+        w.edit(&EditOp::MoveBrainling { x: 8.5, z: 8.5 }).unwrap();
+        assert!((w.brainling.x - 8.5).abs() < 1e-6);
+        assert!(w.edit(&EditOp::MoveAvatar { x: 8.5, z: 8.8 }).is_err());
+        assert!(w.edit(&EditOp::MoveAvatar { x: -1.0, z: 8.8 }).is_err());
+        w.edit(&EditOp::MoveAvatar { x: 1.0, z: 1.0 }).unwrap();
+        assert!((w.avatar.z - 1.0).abs() < 1e-6);
+        // Held ball is carried and ignored for the brainling's own placement.
+        w.brainling.holding = Some(3);
+        w.carry_held_ball();
+        w.edit(&EditOp::MoveBrainling { x: 4.0, z: 4.0 }).unwrap();
+        let ball = w.objects.iter().find(|o| o.id == 3).unwrap();
+        assert!((ball.x - 4.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn carry_with_missing_ball_is_noop() {
+        let mut w = World::default();
+        w.brainling.holding = Some(99);
+        w.carry_held_ball();
+        assert_eq!(w.objects.len(), 0);
+    }
+
+    #[test]
+    fn blocked_checks() {
+        let w = world_with(&[
+            (ObjectKind::Wall, 5, 5),
+            (ObjectKind::Spooky, 7, 7),
+            (ObjectKind::Ball, 12, 12),
+        ]);
+        assert!(w.blocked(5.5, 5.5, BODY_RADIUS, Body::Brainling));
+        assert!(w.blocked(7.5, 7.5, BODY_RADIUS, Body::Avatar));
+        assert!(
+            !w.blocked(12.5, 12.5, BODY_RADIUS, Body::Brainling),
+            "balls are not solid"
+        );
+        assert!(w.blocked(0.1, 5.0, BODY_RADIUS, Body::Brainling));
+        assert!(w.blocked(3.0, 17.0, BODY_RADIUS, Body::Brainling));
+        assert!(w.blocked(10.0, 10.0, BODY_RADIUS, Body::Avatar));
+        assert!(!w.blocked(15.0, 15.0, BODY_RADIUS, Body::Avatar));
+    }
+
+    #[test]
+    fn ball_spots() {
+        let w = world_with(&[(ObjectKind::Wall, 5, 5), (ObjectKind::Ball, 12, 12)]);
+        assert!(!w.ball_spot_free(5.5, 5.5, 0));
+        assert!(!w.ball_spot_free(12.6, 12.5, 0));
+        assert!(w.ball_spot_free(12.6, 12.5, 2));
+        assert!(!w.ball_spot_free(0.1, 12.5, 0));
+        assert!(!w.ball_spot_free(3.0, 17.0, 0));
+        assert!(w.ball_spot_free(15.0, 15.0, 0));
+    }
+
+    #[test]
+    fn ball_on_home_detection() {
+        let mut w = world_with(&[(ObjectKind::Ball, 2, 2)]);
+        assert!(!w.ball_on_home());
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::HomePad,
+            x: 15,
+            z: 15,
+        })
+        .unwrap();
+        assert!(!w.ball_on_home());
+        w.objects[0].x = 15.9;
+        w.objects[0].z = 15.2;
+        assert!(w.ball_on_home());
+        w.brainling.holding = Some(1);
+        assert!(!w.ball_on_home());
+        w.brainling.holding = None;
+        w.objects[0].z = 17.0;
+        assert!(!w.ball_on_home());
+    }
+
+    #[test]
+    fn rays_hit_things() {
+        let w = world_with(&[
+            (ObjectKind::Wall, 13, 10),
+            (ObjectKind::Spooky, 10, 13),
+            (ObjectKind::HomePad, 6, 10),
+            (ObjectKind::Ball, 10, 6),
+        ]);
+        let (bx, bz) = (w.brainling.x, w.brainling.z);
+        let half_pi = std::f32::consts::FRAC_PI_2;
+        let (c, d) = w.cast(bx, bz, 0.0, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::Wall);
+        assert!((d - 3.0).abs() < 1e-4);
+        let (c, d) = w.cast(bx, bz, half_pi, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::Spooky);
+        assert!((d - 3.0).abs() < 1e-4);
+        let (c, d) = w.cast(bx, bz, std::f32::consts::PI, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::HomePad);
+        assert!((d - 2.75).abs() < 1e-4);
+        let (c, d) = w.cast(bx + 0.5, bz, -half_pi, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::Ball);
+        assert!((d - 3.2).abs() < 1e-4);
+        let (c, d) = w.cast(bx + 0.5, bz, -half_pi, 2.0, Body::Brainling);
+        assert_eq!(c, HitClass::None);
+        assert!((d - 2.0).abs() < 1e-6);
+        // Held ball is invisible.
+        let mut held = w.clone();
+        held.brainling.holding = Some(4);
+        let (c, _) = held.cast(bx + 0.5, bz, -half_pi, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::Wall);
+    }
+
+    #[test]
+    fn rays_see_avatar_and_boundary() {
+        let mut w = World::default();
+        w.avatar.x = 10.0;
+        w.avatar.z = 15.0;
+        let half_pi = std::f32::consts::FRAC_PI_2;
+        let (c, d) = w.cast(10.0, 10.0, half_pi, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::Avatar);
+        assert!((d - 4.6).abs() < 1e-4);
+        let (c, _) = w.cast(10.0, 15.0, half_pi, 10.0, Body::Avatar);
+        assert_eq!(c, HitClass::Wall);
+        let (c, d) = w.cast(1.0, 1.0, std::f32::consts::PI * 1.25, 10.0, Body::Avatar);
+        assert_eq!(c, HitClass::Wall);
+        assert!((d - std::f32::consts::SQRT_2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn ray_primitives_edge_cases() {
+        // Origin inside the pad is ignored.
+        assert!(ray_rect(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0).is_none());
+        // Parallel ray outside the slab misses.
+        assert!(ray_rect(0.0, 5.0, 1.0, 0.0, 3.0, 0.0, 1.0).is_none());
+        // Parallel ray inside the slab hits.
+        assert!(ray_rect(0.0, 0.5, 1.0, 0.0, 3.0, 0.0, 1.0).is_some());
+        // Box behind the ray.
+        assert!(ray_rect(5.0, 0.0, 1.0, 0.0, 3.0, 0.0, 1.0).is_none());
+        // Diagonal miss.
+        assert!(ray_rect(0.0, 0.0, 0.0, 1.0, 3.0, 3.0, 0.5).is_none());
+        assert!(ray_rect(0.0, 0.0, 0.6, 0.8, 3.0, 0.0, 0.5).is_none());
+        // Circle: inside, miss, behind.
+        assert!(ray_circle(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0).is_none());
+        assert!(ray_circle(0.0, 0.0, 1.0, 0.0, 3.0, 3.0, 1.0).is_none());
+        assert!(ray_circle(5.0, 0.0, 1.0, 0.0, 3.0, 0.0, 1.0).is_none());
+        assert!(boundary_distance(5.0, 5.0, 0.0, 0.0).is_infinite());
+    }
+
+    #[test]
+    fn json_roundtrip_and_validation() {
+        let w = world_with(&[(ObjectKind::Wall, 1, 1), (ObjectKind::Ball, 4, 4)]);
+        let json = w.to_json();
+        assert_eq!(World::from_json(&json).unwrap(), w);
+        assert!(World::from_json("{").is_err());
+
+        let mut bad = w.clone();
+        bad.objects.push(Object {
+            id: 9,
+            kind: ObjectKind::HomePad,
+            x: 2.5,
+            z: 2.5,
+        });
+        bad.objects.push(Object {
+            id: 10,
+            kind: ObjectKind::HomePad,
+            x: 6.5,
+            z: 6.5,
+        });
+        bad.next_id = 11;
+        assert!(World::from_json(&bad.to_json()).unwrap_err().contains("too many"));
+
+        let mut bad = w.clone();
+        bad.objects[0].x = 25.0;
+        assert!(bad.validate().unwrap_err().contains("outside"));
+
+        let mut bad = w.clone();
+        bad.next_id = 1;
+        assert!(bad.validate().unwrap_err().contains("next_id"));
+
+        let mut bad = w.clone();
+        bad.brainling.x = -5.0;
+        assert!(bad.validate().unwrap_err().contains("brainling"));
+        let mut bad = w.clone();
+        bad.brainling.heading = f32::NAN;
+        assert!(bad.validate().is_err());
+
+        let mut bad = w.clone();
+        bad.avatar.z = 50.0;
+        assert!(bad.validate().unwrap_err().contains("avatar"));
+        let mut bad = w.clone();
+        bad.avatar.heading = f32::INFINITY;
+        assert!(bad.validate().is_err());
+
+        let mut bad = w.clone();
+        bad.brainling.holding = Some(1);
+        assert!(bad.validate().unwrap_err().contains("unknown ball"));
+        let mut ok = w.clone();
+        ok.brainling.holding = Some(2);
+        assert!(ok.validate().is_ok());
+    }
+
+    #[test]
+    fn edit_ops_parse_from_json() {
+        let op: EditOp = serde_json::from_str(r#"{"op":"place","kind":"home_pad","x":3,"z":4}"#).unwrap();
+        assert_eq!(
+            op,
+            EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x: 3,
+                z: 4
+            }
+        );
+        let op: EditOp = serde_json::from_str(r#"{"op":"move_avatar","x":3.5,"z":4}"#).unwrap();
+        assert_eq!(op, EditOp::MoveAvatar { x: 3.5, z: 4.0 });
+    }
+
+    #[test]
+    fn shuffle_moves_movables_but_not_walls() {
+        let base = world_with(&[
+            (ObjectKind::Wall, 2, 2),
+            (ObjectKind::Ball, 5, 5),
+            (ObjectKind::Spooky, 14, 4),
+            (ObjectKind::HomePad, 15, 15),
+        ]);
+        let mut w = base.clone();
+        let mut rng = Pcg32::new(5);
+        w.shuffle(&mut rng);
+        assert_eq!(w.objects[0], base.objects[0]);
+        for (a, b) in w.objects.iter().zip(&base.objects).skip(1) {
+            assert!((a.x - b.x).abs() <= SHUFFLE_OFFSET && (a.z - b.z).abs() <= SHUFFLE_OFFSET);
+            assert_ne!((a.x, a.z), (b.x, b.z));
+        }
+        assert!((w.brainling.heading - base.brainling.heading).abs() <= SHUFFLE_HEADING);
+        assert_ne!(w.avatar, base.avatar);
+        w.validate().unwrap();
+    }
+
+    #[test]
+    fn shuffle_keeps_boxed_in_objects_and_held_ball() {
+        // Ball and both bodies boxed in by walls: no valid spot within 50 attempts.
+        let mut w = World::default();
+        w.brainling.x = 10.5;
+        w.brainling.z = 10.5;
+        w.avatar.x = 4.5;
+        w.avatar.z = 4.5;
+        for (cx, cz) in [(4, 4), (10, 10)] {
+            for dx in -2..=2 {
+                for dz in -2..=2 {
+                    if (dx, dz) != (0, 0) {
+                        w.objects.push(Object {
+                            id: w.next_id,
+                            kind: ObjectKind::Wall,
+                            x: (cx + dx) as f32 + 0.5,
+                            z: (cz + dz) as f32 + 0.5,
+                        });
+                        w.next_id += 1;
+                    }
+                }
+            }
+        }
+        w.objects.push(Object {
+            id: w.next_id,
+            kind: ObjectKind::Ball,
+            x: 10.5,
+            z: 10.5,
+        });
+        w.brainling.holding = Some(w.next_id);
+        w.next_id += 1;
+        let before = w.clone();
+        w.shuffle(&mut Pcg32::new(1));
+        assert_eq!((w.avatar.x, w.avatar.z), (before.avatar.x, before.avatar.z));
+        assert_eq!((w.brainling.x, w.brainling.z), (before.brainling.x, before.brainling.z));
+        let (hx, hz) = w.brainling.hands();
+        let ball = w.objects.last().unwrap();
+        assert!((ball.x - hx).abs() < 1e-6 && (ball.z - hz).abs() < 1e-6);
+    }
+
+    #[test]
+    fn shuffle_rejects_bad_object_spots() {
+        // A spooky block surrounded by walls cannot move.
+        let mut w = World::default();
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                let kind = if (dx, dz) == (0, 0) {
+                    ObjectKind::Spooky
+                } else {
+                    ObjectKind::Wall
+                };
+                w.objects.push(Object {
+                    id: w.next_id,
+                    kind,
+                    x: (15 + dx) as f32 + 0.5,
+                    z: (5 + dz) as f32 + 0.5,
+                });
+                w.next_id += 1;
+            }
+        }
+        // A ball at the edge next to the brainling: candidates often leave the arena or hit a body.
+        w.brainling.x = 0.5;
+        w.brainling.z = 1.0;
+        w.objects.push(Object {
+            id: w.next_id,
+            kind: ObjectKind::Ball,
+            x: 0.4,
+            z: 0.4,
+        });
+        w.next_id += 1;
+        let spooky = w.objects.iter().find(|o| o.kind == ObjectKind::Spooky).unwrap().clone();
+        w.shuffle(&mut Pcg32::new(2));
+        let after = w.objects.iter().find(|o| o.kind == ObjectKind::Spooky).unwrap();
+        assert_eq!(after, &spooky);
+        // Home pad may land under a character.
+        let mut pad = World::default();
+        pad.objects.push(Object {
+            id: 1,
+            kind: ObjectKind::HomePad,
+            x: 10.0,
+            z: 10.0,
+        });
+        pad.next_id = 2;
+        assert!(pad.object_spot_ok(&pad.objects[0].clone()));
+    }
+
+    #[test]
+    fn conflict_rules() {
+        let pad = Object {
+            id: 1,
+            kind: ObjectKind::HomePad,
+            x: 5.0,
+            z: 5.0,
+        };
+        let wall = Object {
+            id: 2,
+            kind: ObjectKind::Wall,
+            x: 5.0,
+            z: 5.0,
+        };
+        let ball = Object {
+            id: 3,
+            kind: ObjectKind::Ball,
+            x: 5.0,
+            z: 5.0,
+        };
+        assert!(!conflicts(&pad, &wall));
+        assert!(!conflicts(&wall, &pad));
+        assert!(conflicts(&pad, &ball));
+        assert!(conflicts(&ball, &pad));
+        assert!(conflicts(&pad, &pad));
+        assert!(conflicts(&wall, &ball));
+        assert_eq!(limit(ObjectKind::Spooky), MAX_SPOOKY);
+    }
+}

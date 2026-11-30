@@ -1,0 +1,13 @@
+target/
+sim/pkg/
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+
+# Local agent instructions (kept out of the repo)
+AGENTS.md
+CLAUDE.md

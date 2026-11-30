@@ -1,0 +1,112 @@
+import type { ReactNode } from 'react';
+import type { AudioLike } from '../audio/sfx';
+import { bootstrap, type AppHandle, type Env } from '../bootstrap';
+import { GameContext } from '../scene/GameContext';
+import { createTrainerHandler } from '../sim/trainerHandler';
+import type { WorkerLike } from '../sim/trainerClient';
+import { Trainer } from '../sim/wasm';
+import type { KV } from '../storage/kv';
+
+/** In-memory KV with an optional failure switch. */
+export class MemoryKV implements KV {
+  data = new Map<string, unknown>();
+  fail = false;
+  get(key: string): Promise<unknown> {
+    return this.fail
+      ? Promise.reject(new Error('get'))
+      : Promise.resolve(structuredClone(this.data.get(key)));
+  }
+  set(key: string, value: unknown): Promise<void> {
+    if (this.fail) return Promise.reject(new Error('set'));
+    this.data.set(key, structuredClone(value));
+    return Promise.resolve();
+  }
+  del(key: string): Promise<void> {
+    this.data.delete(key);
+    return Promise.resolve();
+  }
+}
+
+/** A worker stand-in that trains with the real WASM trainer asynchronously. */
+export class FakeWorker implements WorkerLike {
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  posted: unknown[] = [];
+  private readonly handle = createTrainerHandler({
+    train: (b, d, ms) => {
+      const r = new Trainer(1).train(b, d, ms);
+      return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
+    },
+    now: () => performance.now(),
+    post: (msg) => {
+      setTimeout(() => this.onmessage?.({ data: msg } as MessageEvent), 0);
+    },
+  });
+  postMessage(msg: unknown): void {
+    this.posted.push(msg);
+    this.handle(msg);
+  }
+}
+
+/** Fake Web Audio context recording created oscillators. */
+export function fakeAudio(): AudioLike & { oscillators: number } {
+  const param = () => ({ setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined });
+  const ctx = {
+    oscillators: 0,
+    currentTime: 0,
+    destination: {} as AudioNode,
+    resume: () => Promise.resolve(),
+    createOscillator() {
+      ctx.oscillators += 1;
+      return {
+        type: 'sine',
+        frequency: param(),
+        connect: () => undefined,
+        start: () => undefined,
+        stop: () => undefined,
+      } as unknown as OscillatorNode;
+    },
+    createGain() {
+      return { gain: param(), connect: () => undefined } as unknown as GainNode;
+    },
+  };
+  return ctx;
+}
+
+/** Builds a test environment. */
+export function testEnv(overrides: Partial<Env> = {}): Env & { kv: MemoryKV; worker: FakeWorker } {
+  const worker = new FakeWorker();
+  let n = 0;
+  return {
+    kv: new MemoryKV(),
+    makeWorker: () => worker,
+    audio: fakeAudio,
+    dev: false,
+    uuid: () => `session-${++n}`,
+    random: () => 0.25,
+    worker,
+    ...overrides,
+  } as Env & { kv: MemoryKV; worker: FakeWorker };
+}
+
+/** Boots a full app handle against fakes. */
+export async function makeHandle(
+  overrides: Partial<Env> = {},
+): Promise<AppHandle & { env: ReturnType<typeof testEnv> }> {
+  const env = testEnv(overrides);
+  const handle = await bootstrap(env);
+  return { ...handle, env };
+}
+
+/** Wraps children in the game context. */
+export function withGame(handle: AppHandle, children: ReactNode) {
+  return <GameContext.Provider value={handle}>{children}</GameContext.Provider>;
+}
+
+/** Waits until `fn` is true (polling macrotasks). */
+export async function until(fn: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error('timeout');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
