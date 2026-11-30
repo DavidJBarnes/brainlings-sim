@@ -98,6 +98,13 @@ class Recording {
     this.obs.length = keep * width;
   }
 
+  /** Moves all of `other`'s frames onto the end of this buffer. */
+  take(other: Recording): void {
+    this.obs.push(...other.obs);
+    this.actions.push(...other.actions);
+    other.clear();
+  }
+
   /** Empties the buffer. */
   clear(): void {
     this.obs = [];
@@ -140,6 +147,8 @@ export class Game {
   private readonly teach = new Recording();
   private readonly autonomous = new Recording();
   private readonly corrections = new Recording();
+  /** Idle ticks while the kid has the wheel: kept only if the kid acts again before hand-back. */
+  private readonly pendingWaits = new Recording();
   private tryTick = 0;
   /** Ticks on the Try clock, which only runs while the Brainling acts on its own. */
   private clock = 0;
@@ -209,11 +218,21 @@ export class Game {
         }
         this.lastKidTick = this.tryTick;
       } else if (this.s.wheel && this.tryTick - this.lastKidTick >= WHEEL_TICKS) {
+        // Hand-back: the idle wait before the Brainling takes over isn't a correction.
+        this.pendingWaits.clear();
         this.d.store.setState({ wheel: false });
       }
       const wheel = this.s.wheel;
       r = this.d.session.step(wheel ? (kid ?? Action.Wait) : null, avatar, MODE_CODE.try);
-      (wheel ? this.corrections : this.autonomous).push(r.observation, r.action);
+      if (!wheel) {
+        this.autonomous.push(r.observation, r.action);
+      } else if (kid === null) {
+        this.pendingWaits.push(r.observation, r.action);
+      } else {
+        // A deliberate pause between two of the kid's moves is part of the correction.
+        this.corrections.take(this.pendingWaits);
+        this.corrections.push(r.observation, r.action);
+      }
       if (!wheel) {
         // The clock pauses while the kid is helping.
         this.clock += 1;
@@ -315,6 +334,7 @@ export class Game {
     this.reactions.reset();
     this.autonomous.clear();
     this.corrections.clear();
+    this.pendingWaits.clear();
     this.tryTick = 0;
     this.clock = 0;
     this.lastKidTick = -WHEEL_TICKS;
@@ -336,6 +356,7 @@ export class Game {
     if (!this.s.tryActive) return;
     this.d.session.end_try();
     this.refreshWorld(false);
+    this.pendingWaits.clear();
     const corrections = this.corrections.length;
     const autonomous = this.autonomous.length;
     const { madeIt: delivered, helped } = this.s;
