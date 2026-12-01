@@ -465,6 +465,17 @@ impl Session {
         self.world.shuffle(&mut self.rng);
     }
 
+    /// Starts a training attempt: like [`Session::begin_try`], but the course is shaken up the
+    /// way training shakes it (`shake`: 0 none, 1 jitter, 2 mirrored or rotated and jittered), so
+    /// the kid watches the same variety the Brainling practises on. [`Session::end_try`] restores it.
+    pub fn begin_attempt(&mut self, shake: u8) {
+        let course = self.before_try.get_or_insert_with(|| self.world.clone()).clone();
+        self.world = shake::shake_up(&course, shake::Shake::from_level(shake), &mut self.rng);
+        self.world.brainling.last_action = Action::Wait;
+        self.wait_streak = 0;
+        self.flips = 0;
+    }
+
     /// Ends a Try and restores the pre-shuffle world.
     pub fn end_try(&mut self) {
         if let Some(w) = self.before_try.take() {

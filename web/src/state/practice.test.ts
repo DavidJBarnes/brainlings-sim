@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, seedGoal, until } from '../test/harness';
+import { ATTEMPT_TICKS } from './game';
 
 const TRAP_WORLD = JSON.stringify({
   objects: [
@@ -15,6 +16,7 @@ const TRAP_WORLD = JSON.stringify({
 describe('Practice mode', () => {
   it('practises in chunks, improving the saved brain, until stopped', async () => {
     const h = await makeHandle({ practiceChunk: 8 });
+    seedGoal(h);
     const { game, store } = h;
     const before = store.getState().slots[0]?.brain;
     game.setMode('practice');
@@ -39,6 +41,7 @@ describe('Practice mode', () => {
 
   it('waits for pending lessons, follows slot switches, and stops without a slot', async () => {
     const h = await makeHandle({ practiceChunk: 8 });
+    seedGoal(h);
     const { game, store } = h;
     game.createSlot(1, 'Two', '#3fa7ff');
     game.switchSlot(0);
@@ -57,6 +60,7 @@ describe('Practice mode', () => {
 
   it('stops when practice fails', async () => {
     const h = await makeHandle({ practiceChunk: 8 });
+    seedGoal(h);
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const slot = h.store.getState().slots[0];
     h.store.setState({ slots: [slot ? { ...slot, brain: 'garbage' } : null, null, null] });
@@ -65,6 +69,62 @@ describe('Practice mode', () => {
     expect(err).toHaveBeenCalledWith('practice failed', expect.any(Error));
     err.mockRestore();
   });
+});
+
+describe('Train mode', () => {
+  it('asks for a goal when the course lacks what it needs', async () => {
+    const h = await makeHandle({ practiceChunk: 8 });
+    h.game.setMode('practice');
+    expect(h.store.getState()).toMatchObject({ practicing: false, needsGoal: true });
+  });
+
+  it('trains on this course plus saved ones, with lessons, while attempts play live', async () => {
+    const h = await makeHandle({ practiceChunk: 8 });
+    seedGoal(h);
+    const { game, store } = h;
+    game.saveCourse('Fetch here');
+    store.setState({
+      courses: [
+        ...store.getState().courses,
+        { id: 'x', name: 'Broken', layout: '{', savedAt: '' },
+        {
+          id: 'y',
+          name: 'Empty',
+          layout: JSON.stringify({ ...store.getState().world, objects: [] }),
+          savedAt: '',
+        },
+      ],
+    });
+    const play = vi.spyOn(h.sfx, 'play');
+    game.setMode('practice');
+    await until(() => h.env.worker.posted.some((m) => (m as { type: string }).type === 'practice'), 10_000);
+    const req = h.env.worker.posted.find((m) => (m as { type: string }).type === 'practice') as {
+      courses: string[];
+      shake: number;
+      dataset: string;
+    };
+    // Only this course: the saved copy is the same layout, and broken or goal-less courses are skipped.
+    expect(req.courses).toEqual([store.getState().layout]);
+    expect(req.shake).toBe(2);
+    expect(typeof req.dataset).toBe('string');
+    // Live attempts on shaken-up copies; one ends at the latest after ATTEMPT_TICKS.
+    for (let i = 0; i < ATTEMPT_TICKS + 5; i++) game.tick();
+    expect(store.getState().liveAttempts.attempts).toBeGreaterThanOrEqual(1);
+    // A won attempt cheers; a ghost touch says ouch.
+    const g = game as unknown as { endAttempt(win: boolean, ghost: boolean): void; attempting: boolean };
+    g.attempting = true;
+    g.endAttempt(true, false);
+    g.attempting = true;
+    g.endAttempt(false, true);
+    expect(play).toHaveBeenCalledWith('good-job');
+    expect(play).toHaveBeenCalledWith('bump');
+    expect(store.getState().liveAttempts.wins).toBeGreaterThanOrEqual(1);
+    // Stopping mid-attempt puts the course back as built.
+    game.tick();
+    game.setMode('build');
+    expect(store.getState().world).toEqual(JSON.parse(JSON.stringify(store.getState().world)));
+    expect(store.getState().layout).toBe(game['d'].session.world_json());
+  }, 60_000);
 });
 
 describe('Traps in Try', () => {

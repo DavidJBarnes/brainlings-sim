@@ -14,33 +14,53 @@ describe('PracticePanel', () => {
       h.store.setState({ mode: 'practice' });
     });
     render(withGame(h, <ActionBar />));
-    expect(screen.getByText('Ready to practice.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '▶️ Practice more' }));
+    expect(screen.getByText('Ready to train.')).toBeTruthy();
+    expect(screen.getByText(/show it the goal once/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '▶️ Train more' }));
     expect(start).toHaveBeenCalled();
     act(() => {
       h.store.setState({ practicing: true });
     });
-    expect(screen.getByText('Warming up on new courses…')).toBeTruthy();
-    expect(screen.getByText(/Blip is practicing/)).toBeTruthy();
+    expect(screen.getByText('Warming up…')).toBeTruthy();
+    expect(screen.getByText(/Blip is training/)).toBeTruthy();
     act(() => {
       h.store.setState({
         practiceChunks: [
           { runs: 200, success: 0.25, traps: 0.1 },
           { runs: 200, success: 0.5, traps: 0.05 },
         ],
-        slots: h.store.getState().slots.map((s, i) => (i === 0 && s ? { ...s, practiced: 1200 } : s)),
+        slots: h.store
+          .getState()
+          .slots.map((s, i) => (i === 0 && s ? { ...s, practiced: 1200, teaches: 2 } : s)),
       });
     });
-    expect(screen.getByLabelText('Practice runs').textContent).toBe('1,200 practice runs (+400 now)');
+    expect(screen.getByLabelText('Practice runs').textContent).toBe('1,200 training runs (+400 now)');
+    expect(screen.queryByText(/show it the goal once/)).toBeNull();
     expect(screen.getByText('50%')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Success over practice' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '⏸ Stop practicing' }));
+    act(() => {
+      h.store.setState({
+        liveAttempts: { attempts: 3, wins: 2 },
+        courses: [
+          {
+            id: 'a',
+            name: 'A',
+            layout: JSON.stringify({ ...h.store.getState().world, goal: undefined }),
+            savedAt: '',
+          },
+        ],
+      });
+    });
+    expect(screen.getByLabelText('Watched attempts').textContent).toBe(
+      'Watching: reached the goal in 2 of 3 tries',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '⏸ Stop training' }));
     expect(stop).toHaveBeenCalled();
     act(() => {
       h.store.setState({ practicing: false, slots: [null, null, null] });
     });
-    expect(screen.getByText(/Your Brainling's practice/)).toBeTruthy();
-    expect(screen.getByLabelText('Practice runs').textContent).toBe('0 practice runs');
+    expect(screen.getByText(/Train Your Brainling/)).toBeTruthy();
+    expect(screen.getByLabelText('Practice runs').textContent).toBe('0 training runs');
   });
 });
 
@@ -49,7 +69,7 @@ describe('Practice entry points', () => {
     const h = await makeHandle();
     vi.spyOn(h.game, 'startPractice').mockImplementation(() => undefined);
     render(withGame(h, <TopBar />));
-    fireEvent.click(screen.getByRole('button', { name: 'Practice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
     expect(h.store.getState().mode).toBe('practice');
     act(() => {
       h.game.setMode('try');
@@ -72,7 +92,7 @@ describe('Practice entry points', () => {
       });
     });
     expect(screen.getByRole('dialog', { name: 'Ouch! A trap!' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '🏋️ Practice' }));
+    fireEvent.click(screen.getByRole('button', { name: '🏋️ Train' }));
     expect(h.store.getState().mode).toBe('practice');
   });
 });
