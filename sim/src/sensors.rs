@@ -103,6 +103,8 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 12,
             z: 9,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap();
         w.brainling.z = 9.5;
@@ -145,18 +147,21 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 14.0,
             z: 10.0,
+            ..Default::default()
         });
         w.objects.push(crate::world::Object {
             id: 2,
             kind: ObjectKind::Ball,
             x: 10.0,
             z: 18.0,
+            ..Default::default()
         });
         w.objects.push(crate::world::Object {
             id: 3,
             kind: ObjectKind::HomePad,
             x: 10.0,
             z: 15.0,
+            ..Default::default()
         });
         w.next_id = 4;
         let (s, c, p) = at(&w, 0); // nearest ball straight ahead, 4 away

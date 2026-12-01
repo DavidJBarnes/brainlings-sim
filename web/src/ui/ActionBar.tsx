@@ -7,7 +7,7 @@ import { TryTimer } from './TryTimer';
 const PALETTE: { kind: ObjectKind; icon: string; label: string; tip: string }[] = [
   { kind: 'wall', icon: '🧱', label: 'Wall', tip: 'Wall: blocks the way' },
   { kind: 'ball', icon: '🔴', label: 'Ball', tip: 'Ball: something to grab and carry (up to 3)' },
-  { kind: 'home_pad', icon: '🏠', label: 'Home', tip: 'Home pad: a place to bring things (just 1)' },
+  { kind: 'home_pad', icon: '🏠', label: 'Home', tip: 'Home pad: a place to bring things (up to 3)' },
   { kind: 'spooky', icon: '👻', label: 'Spooky', tip: 'Spooky block: something to stay away from' },
 ];
 

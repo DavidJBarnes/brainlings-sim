@@ -104,6 +104,8 @@ fn try_generate(rng: &mut Pcg32) -> Option<World> {
                 kind: ObjectKind::Wall,
                 x,
                 z,
+                colour: crate::world::Colour::Red,
+                symbol: crate::world::Symbol::Star,
             });
             x += dx;
             z += dz;
@@ -115,6 +117,8 @@ fn try_generate(rng: &mut Pcg32) -> Option<World> {
             kind: ObjectKind::Spooky,
             x,
             z,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         });
     }
     let home = random_cell(rng);
@@ -122,6 +126,8 @@ fn try_generate(rng: &mut Pcg32) -> Option<World> {
         kind: ObjectKind::HomePad,
         x: home.0,
         z: home.1,
+        colour: crate::world::Colour::Red,
+        symbol: crate::world::Symbol::Star,
     })
     .ok()?;
     let ball = random_cell(rng);
@@ -132,6 +138,8 @@ fn try_generate(rng: &mut Pcg32) -> Option<World> {
         kind: ObjectKind::Ball,
         x: ball.0,
         z: ball.1,
+        colour: crate::world::Colour::Red,
+        symbol: crate::world::Symbol::Star,
     })
     .ok()?;
     let start = random_cell(rng);
@@ -197,6 +205,8 @@ mod tests {
                 kind: ObjectKind::Wall,
                 x: 5,
                 z,
+                colour: crate::world::Colour::Red,
+                symbol: crate::world::Symbol::Star,
             })
             .unwrap();
         }

@@ -32,30 +32,39 @@ pub fn trapped(world: &World) -> bool {
     })
 }
 
-/// Walking distance in cells to the current fetch target: home while holding a ball, otherwise
-/// the nearest loose ball that is not already home. `None` when there is no target.
+/// Walking distance in cells to the current fetch target: the nearest drop point while holding a
+/// ball, otherwise the nearest loose ball that is not already on a drop point. `None` when there is no target.
 #[must_use]
 pub fn fetch_distance(world: &World) -> Option<f32> {
     let b = &world.brainling;
-    let pad = world.home_pad()?;
-    let target = if b.holding.is_some() {
-        (pad.x, pad.z)
-    } else {
-        let on_pad =
-            |x: f32, z: f32| (x - pad.x).abs() <= crate::world::PAD_HALF && (z - pad.z).abs() <= crate::world::PAD_HALF;
+    let blocked = blocked_cells(world);
+    let here = cell_of(b.x, b.z);
+    let targets: Vec<(f32, f32)> = if b.holding.is_some() {
         world
             .objects
             .iter()
-            .filter(|o| o.kind == ObjectKind::Ball && !on_pad(o.x, o.z))
+            .filter(|o| o.kind == ObjectKind::HomePad)
             .map(|o| (o.x, o.z))
+            .collect()
+    } else if world.home_pad().is_none() {
+        Vec::new()
+    } else {
+        world
+            .objects
+            .iter()
+            .filter(|o| o.kind == ObjectKind::Ball && world.pad_at(o.x, o.z).is_none())
             .min_by(|p, q| {
-                let d = |(x, z): (f32, f32)| (x - b.x) * (x - b.x) + (z - b.z) * (z - b.z);
-                d(*p).total_cmp(&d(*q))
-            })?
+                let d = |o: &&crate::world::Object| (o.x - b.x) * (o.x - b.x) + (o.z - b.z) * (o.z - b.z);
+                d(p).total_cmp(&d(q))
+            })
+            .map(|o| (o.x, o.z))
+            .into_iter()
+            .collect()
     };
-    let field = distance_field(&blocked_cells(world), cell_of(target.0, target.1));
-    let here = cell_of(b.x, b.z);
-    let d = field[here.0][here.1];
+    let d = targets
+        .iter()
+        .map(|&(x, z)| distance_field(&blocked, cell_of(x, z))[here.0][here.1])
+        .fold(UNREACHABLE, f32::min);
     (d < UNREACHABLE).then_some(d)
 }
 
@@ -112,6 +121,8 @@ mod tests {
             kind: ObjectKind::Spooky,
             x: 11,
             z: 9,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap(); // spans 11..12
         w.brainling.x = 10.58;
@@ -129,6 +140,8 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 15,
             z: 10,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap();
         assert_eq!(fetch_distance(&w), None, "no ball");
@@ -137,6 +150,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 13.5,
             z: 10.5,
+            ..Default::default()
         });
         w.next_id = 10;
         assert_eq!(fetch_distance(&w), Some(3.0));
@@ -149,6 +163,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 8.5,
             z: 10.5,
+            ..Default::default()
         });
         w.next_id = 11;
         assert_eq!(fetch_distance(&w), Some(2.0));
@@ -164,6 +179,8 @@ mod tests {
                 kind: ObjectKind::HomePad,
                 x: 2,
                 z: 2,
+                colour: crate::world::Colour::Red,
+                symbol: crate::world::Symbol::Star,
             })
             .unwrap();
         boxed.objects.push(Object {
@@ -171,6 +188,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 17.5,
             z: 17.5,
+            ..Default::default()
         });
         boxed.next_id = 9;
         for (x, z) in [
@@ -188,10 +206,41 @@ mod tests {
                     kind: ObjectKind::Wall,
                     x,
                     z,
+                    colour: crate::world::Colour::Red,
+                    symbol: crate::world::Symbol::Star,
                 })
                 .unwrap();
         }
         assert_eq!(fetch_distance(&boxed), None);
+    }
+
+    #[test]
+    fn fetch_distance_targets_the_nearest_drop_point() {
+        let mut w = World::default(); // Brainling at (10, 10)
+        for x in [17, 6] {
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x,
+                z: 10,
+                colour: crate::world::Colour::Red,
+                symbol: crate::world::Symbol::Star,
+            })
+            .unwrap();
+        }
+        w.objects.push(Object {
+            id: 9,
+            kind: ObjectKind::Ball,
+            x: 10.5,
+            z: 10.5,
+            ..Default::default()
+        });
+        w.next_id = 10;
+        w.brainling.holding = Some(9);
+        assert_eq!(fetch_distance(&w), Some(4.0));
+        // A ball resting on either pad is not a target.
+        w.brainling.holding = None;
+        w.objects[2].x = 17.5;
+        assert_eq!(fetch_distance(&w), None);
     }
 
     #[test]

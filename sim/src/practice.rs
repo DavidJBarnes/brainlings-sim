@@ -233,6 +233,8 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 10,
             z: 10,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap();
         w.objects.push(crate::world::Object {
@@ -240,6 +242,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 10.5,
             z: 10.0,
+            ..Default::default()
         });
         w.next_id = 10;
         w.brainling.holding = Some(9);
@@ -254,6 +257,8 @@ mod tests {
             kind: ObjectKind::Spooky,
             x: 11,
             z: 9,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap();
         t.brainling.x = 10.58;
