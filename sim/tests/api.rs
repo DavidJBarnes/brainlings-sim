@@ -157,3 +157,37 @@ fn a_bored_brainling_stops_waiting() {
     s.begin_try();
     assert_eq!(s.step(None, None, MODE_TRY).unwrap().action(), 5);
 }
+
+#[test]
+fn a_brainling_never_dithers_left_right_for_long() {
+    // A brain that loves both turns equally: without the rule it alternates at random forever.
+    let mut net = brainlings_sim::mlp::Mlp::new(
+        &brainlings_sim::mlp::ARCHITECTURE,
+        &mut brainlings_sim::rng::Pcg32::new(1),
+    );
+    let n = net.params().len();
+    net.params_mut()[n - 6 + 1] = 50.0;
+    net.params_mut()[n - 6 + 2] = 50.0;
+    let mut s = Session::new(3);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    s.brain_load(&brainlings_sim::serialize::brain_to_b64(&net)).unwrap();
+    let mut alternations = 0;
+    let mut longest = 0;
+    let mut prev = 0;
+    for _ in 0..200 {
+        let a = s.step(None, None, MODE_TRY).unwrap().action();
+        alternations = if (a == 1 && prev == 2) || (a == 2 && prev == 1) {
+            alternations + 1
+        } else {
+            0
+        };
+        longest = longest.max(alternations);
+        prev = a;
+    }
+    assert!(longest <= 3, "alternated {longest} times in a row");
+    // The kid's own turns never count, and a new Try starts fresh.
+    s.step(Some(1), None, MODE_TRY).unwrap();
+    s.step(Some(2), None, MODE_TRY).unwrap();
+    s.begin_try();
+    s.step(None, None, MODE_TRY).unwrap();
+}

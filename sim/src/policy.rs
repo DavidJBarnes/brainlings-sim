@@ -11,6 +11,20 @@ pub const TEMPERATURE: f32 = 0.7;
 /// else. Pauses in kids' demos are recorded as Wait, and the last-action input lets one Wait
 /// snowball into sitting still for good.
 pub const BOREDOM_TICKS: u32 = 10;
+/// "No dithering": after this many left/right alternations of its own turns in a row, the
+/// opposite turn is ruled out, so the Brainling keeps turning the same way or moves. Kids aim
+/// by tapping ← → and overshooting; copied, that becomes an endless left-right-left loop.
+pub const DITHER_FLIPS: u32 = 3;
+
+/// The turn that would undo `last`, if `last` was a turn.
+#[must_use]
+pub fn opposite_turn(last: Action) -> Option<Action> {
+    match last {
+        Action::TurnLeft => Some(Action::TurnRight),
+        Action::TurnRight => Some(Action::TurnLeft),
+        _ => None,
+    }
+}
 
 /// True when `action` cannot do anything: dropping with empty hands, or grabbing while holding.
 #[must_use]
@@ -26,12 +40,12 @@ pub fn holding(obs: &[f32]) -> bool {
 
 /// Samples the Brainling's next action at the policy temperature, never choosing a no-op
 /// Grab or Drop (without this, the last-action input lets a single empty Drop snowball into
-/// hundreds of them), and never Wait when `allow_wait` is false.
-pub fn sample(net: &Mlp, obs: &[f32], rng: &mut Pcg32, allow_wait: bool) -> Action {
+/// hundreds of them) or any action in `banned` (boredom, no dithering).
+pub fn sample(net: &Mlp, obs: &[f32], rng: &mut Pcg32, banned: &[Action]) -> Action {
     let held = holding(obs);
     let mut probs = softmax(&net.forward(obs), TEMPERATURE);
     for (p, a) in probs.iter_mut().zip(Action::ALL) {
-        if is_noop(a, held) || (a == Action::Wait && !allow_wait) {
+        if is_noop(a, held) || banned.contains(&a) {
             *p = 0.0;
         }
     }
@@ -85,20 +99,31 @@ mod tests {
         let mut rng = Pcg32::new(3);
         let drop_lover = biased(Action::Drop);
         for _ in 0..500 {
-            assert_ne!(sample(&drop_lover, &obs(false), &mut rng, true), Action::Drop);
+            assert_ne!(sample(&drop_lover, &obs(false), &mut rng, &[]), Action::Drop);
         }
         let grab_lover = biased(Action::Grab);
         for _ in 0..500 {
-            assert_ne!(sample(&grab_lover, &obs(true), &mut rng, true), Action::Grab);
+            assert_ne!(sample(&grab_lover, &obs(true), &mut rng, &[]), Action::Grab);
         }
         // A bored Brainling never waits.
         let wait_lover = biased(Action::Wait);
         for _ in 0..500 {
-            assert_ne!(sample(&wait_lover, &obs(false), &mut rng, false), Action::Wait);
+            assert_ne!(
+                sample(&wait_lover, &obs(false), &mut rng, &[Action::Wait]),
+                Action::Wait
+            );
         }
-        assert_eq!(sample(&wait_lover, &obs(false), &mut rng, true), Action::Wait);
+        assert_eq!(sample(&wait_lover, &obs(false), &mut rng, &[]), Action::Wait);
+        let right_lover = biased(Action::TurnRight);
+        assert_ne!(
+            sample(&right_lover, &obs(false), &mut rng, &[Action::TurnRight]),
+            Action::TurnRight
+        );
+        assert_eq!(opposite_turn(Action::TurnLeft), Some(Action::TurnRight));
+        assert_eq!(opposite_turn(Action::TurnRight), Some(Action::TurnLeft));
+        assert_eq!(opposite_turn(Action::Forward), None);
         // When the move is useful it is still chosen.
-        assert_eq!(sample(&drop_lover, &obs(true), &mut rng, true), Action::Drop);
-        assert_eq!(sample(&grab_lover, &obs(false), &mut rng, true), Action::Grab);
+        assert_eq!(sample(&drop_lover, &obs(true), &mut rng, &[]), Action::Drop);
+        assert_eq!(sample(&grab_lover, &obs(false), &mut rng, &[]), Action::Grab);
     }
 }
