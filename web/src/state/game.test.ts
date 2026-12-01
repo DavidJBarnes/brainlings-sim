@@ -532,7 +532,8 @@ describe('toFrame', () => {
       delivered: false,
       trapped: false,
       saliency: new Float32Array(16),
-      sense_saliency: new Float32Array(2),
+      sense_saliency: new Float32Array(1),
+      nose: new Float32Array([4, 5]),
       ray_distances: new Float32Array(16),
       observation: new Float32Array(119),
       goal_fired: new Uint32Array(),
@@ -542,5 +543,7 @@ describe('toFrame', () => {
       free: () => undefined,
     };
     expect(toFrame(r)).toMatchObject({ balls: [{ id: 7, x: 0, z: 0 }], holding: null, brainling: { x: 1 } });
+    expect(toFrame(r).nose).toEqual({ x: 4, z: 5 });
+    expect(toFrame({ ...r, nose: new Float32Array() }).nose).toBeNull();
   });
 });

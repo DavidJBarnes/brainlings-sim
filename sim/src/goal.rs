@@ -121,6 +121,67 @@ impl Goal {
     }
 }
 
+/// What the current goal step needs right now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// Loose balls the step still needs moved (by colour, not already where they belong).
+    pub balls: Vec<u32>,
+    /// While carrying a wanted ball: the pads it belongs on.
+    pub pads: Vec<u32>,
+    /// The Brainling is carrying a ball the step needs.
+    pub holding: bool,
+}
+
+impl Wanted {
+    /// True when the object with `id` is wanted.
+    #[must_use]
+    pub fn contains(&self, id: u32) -> bool {
+        self.balls.contains(&id) || self.pads.contains(&id)
+    }
+}
+
+/// What the current goal step needs: the balls of the colours its unmet conditions name, and,
+/// while carrying one of those, the pads with the matching symbols. Nothing once the goal is done.
+#[must_use]
+pub fn wanted(world: &World) -> Wanted {
+    let goal = world.goal_or_default();
+    let Some(rule) = goal.rules.get(world.progress) else {
+        return Wanted::default();
+    };
+    let unmet: Vec<(crate::world::Colour, crate::world::Symbol)> = rule
+        .when
+        .iter()
+        .filter(|c| !c.holds(world))
+        .map(|&Condition::BallOnPad { colour, symbol }| (colour, symbol))
+        .collect();
+    let held = world
+        .brainling
+        .holding
+        .and_then(|id| world.objects.iter().find(|o| o.id == id));
+    let holding = held.is_some_and(|b| unmet.iter().any(|&(c, _)| c == b.colour));
+    let balls = world
+        .objects
+        .iter()
+        .filter(|o| o.kind == ObjectKind::Ball && Some(o.id) != world.brainling.holding)
+        .filter(|o| {
+            unmet
+                .iter()
+                .any(|&(c, s)| c == o.colour && !world.pad_at(o.x, o.z).is_some_and(|p| p.symbol == s))
+        })
+        .map(|o| o.id)
+        .collect();
+    let pads = match held {
+        Some(b) if holding => world
+            .objects
+            .iter()
+            .filter(|p| p.kind == ObjectKind::HomePad && unmet.iter().any(|&(c, s)| c == b.colour && s == p.symbol))
+            .map(|p| p.id)
+            .collect(),
+        _ => Vec::new(),
+    };
+    Wanted { balls, pads, holding }
+}
+
 /// Fires every rule that is next in line and whose conditions hold, applying its effect.
 /// Returns the indices of the rules fired, in order.
 pub fn advance(world: &mut World) -> Vec<usize> {

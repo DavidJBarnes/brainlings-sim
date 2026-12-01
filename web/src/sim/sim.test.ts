@@ -157,7 +157,10 @@ describe('trainer client', () => {
   });
 
   it('really trains through the wasm trainer', () => {
-    const obs = new Float32Array(237 * 2).fill(0.5);
+    const tick = new Session(1).step(null, null, 0);
+    const width = tick.observation.length; // the sim's observation size
+    tick.free();
+    const obs = new Float32Array(width * 2).fill(0.5);
     const data = dataset_append('', obs, new Uint8Array([0, 1]), 0);
     const brain = fresh_brain(3);
     const post = vi.fn();

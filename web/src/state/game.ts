@@ -52,6 +52,7 @@ export interface TickLike {
   readonly trapped: boolean;
   readonly saliency: Float32Array;
   readonly sense_saliency: Float32Array;
+  readonly nose: Float32Array;
   readonly ray_distances: Float32Array;
   readonly observation: Float32Array;
   readonly opened_doors: Uint32Array;
@@ -153,6 +154,7 @@ export function toFrame(r: TickLike): Frame {
     holding: r.holding ?? null,
     saliency: Array.from(r.saliency),
     sense: Array.from(r.sense_saliency),
+    nose: r.nose.length >= 2 ? { x: r.nose[0] ?? 0, z: r.nose[1] ?? 0 } : null,
     rays: Array.from(r.ray_distances),
     action: r.action,
   };

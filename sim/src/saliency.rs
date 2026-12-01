@@ -8,7 +8,7 @@ use crate::sensors::{FEATURES_PER_RAY, NUM_RAYS, SENSES, SENSE_FEATURES, SENSE_O
 pub struct Influence {
     /// Per-ray influence.
     pub rays: [f32; NUM_RAYS],
-    /// Influence of the ball and home-pad senses.
+    /// Influence of the nose.
     pub senses: [f32; SENSES],
 }
 
@@ -21,7 +21,7 @@ fn span_influence(grad: &[f32], obs: &[f32], span: std::ops::Range<usize>) -> f3
         .sum()
 }
 
-/// Computes how much each ray (over its 7 features) and each sense (over its 3 features)
+/// Computes how much each ray (over its features) and each sense (over its 3 features)
 /// influenced `action`'s logit, normalized jointly so the strongest is 1 (all zeros when
 /// nothing had influence).
 #[must_use]
@@ -63,10 +63,10 @@ mod tests {
         let net = Mlp::new(&ARCHITECTURE, &mut Pcg32::new(1));
         let mut obs = vec![0.0; OBS_SIZE];
         for r in 0..NUM_RAYS {
-            obs[r * 7 + 1] = 1.0;
-            obs[r * 7 + 6] = 0.1 * f32::from(u8::try_from(r % 5).unwrap());
+            obs[r * FEATURES_PER_RAY + 1] = 1.0;
+            obs[r * FEATURES_PER_RAY + FEATURES_PER_RAY - 2] = 0.1 * f32::from(u8::try_from(r % 5).unwrap());
         }
-        obs[SENSE_OFFSET..].copy_from_slice(&[0.0, 1.0, 0.8, 1.0, 0.0, 0.5]);
+        obs[SENSE_OFFSET..].copy_from_slice(&[0.0, 1.0, 0.8]);
         let inf = influence(&net, &obs, 0);
         let all: Vec<f32> = inf.rays.iter().chain(&inf.senses).copied().collect();
         assert!(all.iter().all(|v| (0.0..=1.0).contains(v)));

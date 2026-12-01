@@ -58,7 +58,9 @@ fn step_reports_everything() {
         .chain(r.sense_saliency())
         .fold(0.0_f32, f32::max);
     assert!((strongest - 1.0).abs() < 1e-6);
-    assert_eq!(r.sense_saliency().len(), 2);
+    assert_eq!(r.sense_saliency().len(), 1);
+    // The nose points at the wanted ball (FETCH_ARENA: red ball 1 at (10.5, 5.5)).
+    assert_eq!(r.nose(), vec![10.5, 5.5]);
     // Take the wheel in Try.
     let r = s.step(Some(1), None, MODE_TRY).unwrap();
     assert!(!r.policy());
