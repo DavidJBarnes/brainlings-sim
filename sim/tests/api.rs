@@ -202,7 +202,8 @@ fn practice_runs_from_a_brain_and_reports() {
     let mut p = Practice::new(&brain, 1, 0).unwrap();
     let r = p.run(8);
     assert_eq!(r.runs(), 8);
-    assert!(r.delivered() + r.trapped() <= 8);
+    // A run can both touch a ghost and still complete the goal.
+    assert!(r.delivered() <= 8 && r.trapped() <= 8 && r.steps() >= r.delivered());
     assert_ne!(r.brain(), brain);
     // The new brain loads into a session.
     let mut s = Session::new(1);

@@ -622,10 +622,12 @@ pub fn dataset_len(dataset_b64: &str) -> Result<u32, String> {
 pub struct PracticeResult {
     /// Runs completed.
     runs: u32,
-    /// Runs that delivered the ball.
+    /// Runs that completed the course's goal.
     delivered: u32,
-    /// Runs that touched a trap.
+    /// Runs that touched a ghost at least once.
     trapped: u32,
+    /// Goal rules fired, over all runs.
+    steps: u32,
     /// The brain after practice, as base64.
     brain: String,
 }
@@ -638,17 +640,23 @@ impl PracticeResult {
     pub fn runs(&self) -> u32 {
         self.runs
     }
-    /// Runs that delivered the ball.
+    /// Runs that completed the course's goal.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn delivered(&self) -> u32 {
         self.delivered
     }
-    /// Runs that touched a trap.
+    /// Runs that touched a ghost at least once.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn trapped(&self) -> u32 {
         self.trapped
+    }
+    /// Goal rules fired, over all runs.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn steps(&self) -> u32 {
+        self.steps
     }
     /// The brain after practice, as base64.
     #[wasm_bindgen(getter)]
@@ -658,7 +666,7 @@ impl PracticeResult {
     }
 }
 
-/// A Brainling practising the fetch objective on generated courses (runs in the Web Worker).
+/// A Brainling practising on generated courses, scored by their goals (runs in the Web Worker).
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct Practice {
@@ -687,6 +695,7 @@ impl Practice {
             runs: r.runs,
             delivered: r.delivered,
             trapped: r.trapped,
+            steps: r.steps,
             brain: serialize::brain_to_b64(self.inner.net()),
         }
     }

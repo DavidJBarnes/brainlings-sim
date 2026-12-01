@@ -1,10 +1,12 @@
-//! Trial-and-error practice: the Brainling runs the fetch objective on freshly generated courses
-//! and strengthens whatever led to good outcomes (REINFORCE with normalized returns).
+//! Trial-and-error practice: the Brainling attempts generated courses, scored by each course's
+//! goal, and strengthens whatever led to good outcomes (REINFORCE with normalized returns).
+//! Touching a ghost costs points and knocks the Brainling back; the attempt goes on.
 
 use crate::brainling::{apply, Action};
 use crate::course::generate;
+use crate::goal::{advance, wanted};
 use crate::mlp::{softmax, Adam, Mlp};
-use crate::objective::{fetch_distance, fetch_reward, trapped, StepEvents};
+use crate::objective::{goal_distance, goal_reward, knock_back, trapped, StepEvents};
 use crate::policy::{holding, is_noop, TEMPERATURE};
 use crate::rng::Pcg32;
 use crate::sensors::observe;
@@ -22,10 +24,23 @@ pub const GAMMA: f32 = 0.99;
 pub struct PracticeReport {
     /// Runs completed.
     pub runs: u32,
-    /// Runs that delivered the ball.
+    /// Runs that completed the course's goal.
     pub delivered: u32,
-    /// Runs that touched a trap.
+    /// Runs that touched a ghost at least once.
     pub trapped: u32,
+    /// Goal rules fired, over all runs.
+    pub steps: u32,
+}
+
+/// How one run went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Outcome {
+    /// The goal was completed.
+    complete: bool,
+    /// Ghost touches.
+    ghosts: u32,
+    /// Goal rules fired.
+    steps: u32,
 }
 
 /// One recorded step: observation, chosen action, its probabilities, and the reward.
@@ -70,37 +85,49 @@ fn draw(p: &[f32], rng: &mut Pcg32) -> usize {
     p.iter().rposition(|v| *v > 0.0).unwrap_or(0)
 }
 
-/// Plays one fetch run with the current policy, recording steps and the outcome.
-fn play(net: &Mlp, mut world: World, rng: &mut Pcg32) -> (Vec<Step>, bool, bool) {
+/// Plays one run with the current policy, recording steps and the outcome. The run ends when
+/// the goal is complete or time runs out; ghosts cost points and knock the Brainling back.
+fn play(net: &Mlp, mut world: World, rng: &mut Pcg32) -> (Vec<Step>, Outcome) {
     let mut steps = Vec::new();
-    let mut grabbed = false;
+    let mut picked = false;
+    let mut outcome = Outcome::default();
     for _ in 0..RUN_TICKS {
         let (obs, _) = observe(&world);
         let probs = action_probs(net, &obs);
         let action = draw(&probs, rng);
         let before = (world.brainling.x, world.brainling.z);
-        let distance_before = fetch_distance(&world);
-        let out = apply(&mut world, Action::ALL[action]);
+        let distance_before = goal_distance(&world);
+        apply(&mut world, Action::ALL[action]);
+        let pickup = !picked && wanted(&world).holding;
+        picked |= pickup;
+        let fired = u32::try_from(advance(&mut world).len()).unwrap_or(u32::MAX);
+        let ghost = trapped(&world);
+        if ghost {
+            knock_back(&mut world, before);
+        }
         let events = StepEvents {
             distance_before,
-            distance_after: fetch_distance(&world),
+            distance_after: goal_distance(&world),
             bumped: Action::ALL[action] == Action::Forward && (world.brainling.x, world.brainling.z) == before,
-            first_grab: out.grabbed && !grabbed,
-            delivered: world.ball_on_home(),
-            trapped: trapped(&world),
+            first_pickup: pickup,
+            rules_fired: fired,
+            complete: fired > 0 && world.complete(),
+            ghost,
         };
-        grabbed |= out.grabbed;
+        outcome.ghosts += u32::from(ghost);
+        outcome.steps += fired;
         steps.push(Step {
             obs: obs.to_vec(),
             action,
             probs,
-            reward: fetch_reward(&events),
+            reward: goal_reward(&events),
         });
-        if events.delivered || events.trapped {
-            return (steps, events.delivered, events.trapped);
+        if events.complete {
+            outcome.complete = true;
+            break;
         }
     }
-    (steps, false, false)
+    (steps, outcome)
 }
 
 /// A practising brain: the network, its optimizer state, and which courses come next.
@@ -145,10 +172,11 @@ impl Practicer {
             for _ in 0..BATCH {
                 let course = generate(self.next_course);
                 self.next_course += 1;
-                let (steps, delivered, trapped) = play(&self.net, course, &mut self.rng);
+                let (steps, outcome) = play(&self.net, course, &mut self.rng);
                 report.runs += 1;
-                report.delivered += u32::from(delivered);
-                report.trapped += u32::from(trapped);
+                report.delivered += u32::from(outcome.complete);
+                report.trapped += u32::from(outcome.ghosts > 0);
+                report.steps += outcome.steps;
                 batch.push(steps);
             }
             let returns: Vec<Vec<f32>> = batch
@@ -225,9 +253,9 @@ mod tests {
     }
 
     #[test]
-    fn a_run_ends_on_delivery_or_trap() {
+    fn a_run_ends_when_the_goal_is_complete_and_ghosts_only_hurt() {
         use crate::world::{EditOp, ObjectKind};
-        // Carrying a ball one step from home: delivers immediately whatever the policy does (home catches it).
+        // Carrying the ball one step from the star pad: completes at once (home catches it).
         let mut w = World::default();
         w.edit(&EditOp::Place {
             kind: ObjectKind::HomePad,
@@ -247,11 +275,18 @@ mod tests {
         w.next_id = 10;
         w.brainling.holding = Some(9);
         let net = Mlp::new(&ARCHITECTURE, &mut Pcg32::new(4));
-        let (steps, delivered, trapped_) = play(&net, w, &mut Pcg32::new(5));
-        assert!(delivered && !trapped_);
+        let (steps, outcome) = play(&net, w, &mut Pcg32::new(5));
+        assert_eq!(
+            outcome,
+            Outcome {
+                complete: true,
+                ghosts: 0,
+                steps: 1
+            }
+        );
         assert_eq!(steps.len(), 1);
-        assert!(steps[0].reward > 0.9);
-        // Standing against a spooky block: trapped at once.
+        assert!(steps[0].reward > 1.9);
+        // Standing against a spooky block: an "ouch", a knock-back, and the run goes on.
         let mut t = World::default();
         t.edit(&EditOp::Place {
             kind: ObjectKind::Spooky,
@@ -263,12 +298,22 @@ mod tests {
         .unwrap();
         t.brainling.x = 10.58;
         t.brainling.z = 9.5;
-        let (steps, delivered, trapped_) = play(&net, t, &mut Pcg32::new(5));
-        assert!(trapped_ && !delivered);
+        let (steps, outcome) = play(&net, t, &mut Pcg32::new(5));
+        assert!(outcome.ghosts >= 1 && !outcome.complete);
         assert!(steps[0].reward < -0.9);
-        // Nothing to do: the run times out.
-        let (steps, delivered, trapped_) = play(&net, World::default(), &mut Pcg32::new(6));
-        assert!(!delivered && !trapped_);
         assert_eq!(steps.len(), RUN_TICKS);
+        // A wanted ball right underfoot: the first pickup is rewarded once.
+        let mut p = World::default();
+        p.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::Ball,
+            x: 10.0,
+            z: 10.0,
+            ..Default::default()
+        });
+        p.next_id = 2;
+        let (steps, _) = play(&net, p, &mut Pcg32::new(7));
+        assert!(steps[0].reward > 0.4);
+        assert!(steps[1..].iter().all(|s| s.reward < 0.4));
     }
 }
