@@ -1,6 +1,12 @@
 //! Shared helpers for integration tests.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap
+)] // Grid helpers convert small cell indices.
 
 use brainlings_sim::brainling::{wrap_angle, Action, DROP_DISTANCE, GRAB_ANGLE, GRAB_RANGE};
 use brainlings_sim::world::{ObjectKind, World, PAD_HALF};
@@ -101,3 +107,217 @@ pub fn trajectory_hash(seed: u32) -> u64 {
 
 /// The trajectory hash shared by the native and WASM determinism tests.
 pub const EXPECTED_HASH: u64 = 0x1078_9d70_a28e_de41;
+
+/// Playtest course A: home in a pocket behind a wall row, ball in a corridor between walls.
+pub const WALLED_ARENA: &str = r#"{"objects":[
+ {"id":1,"kind":"wall","x":7.5,"z":12.5},{"id":2,"kind":"wall","x":8.5,"z":12.5},
+ {"id":3,"kind":"wall","x":9.5,"z":12.5},{"id":4,"kind":"wall","x":10.5,"z":12.5},
+ {"id":5,"kind":"wall","x":13.5,"z":12.5},{"id":6,"kind":"wall","x":14.5,"z":12.5},
+ {"id":7,"kind":"wall","x":12.5,"z":7.5},{"id":8,"kind":"wall","x":13.5,"z":7.5},
+ {"id":9,"kind":"wall","x":14.5,"z":7.5},{"id":10,"kind":"wall","x":14.5,"z":6.5},
+ {"id":11,"kind":"wall","x":14.5,"z":5.5},
+ {"id":12,"kind":"home_pad","x":12.5,"z":5.5},
+ {"id":13,"kind":"ball","x":13.5,"z":10.5}],
+ "brainling":{"x":10.0,"z":10.0,"heading":0.0,"holding":null,"last_action":"wait"},
+ "avatar":{"x":3.0,"z":17.0,"heading":0.0},
+ "next_id":14}"#;
+
+/// Grid cells (20 × 20) that a wall or spooky block overlaps.
+fn blocked_cells(world: &World) -> [[bool; 20]; 20] {
+    let mut blocked = [[false; 20]; 20];
+    for o in world
+        .objects
+        .iter()
+        .filter(|o| matches!(o.kind, ObjectKind::Wall | ObjectKind::Spooky))
+    {
+        for (cx, column) in blocked.iter_mut().enumerate() {
+            for (cz, cell) in column.iter_mut().enumerate() {
+                let (x0, z0) = (cx as f32, cz as f32);
+                *cell |=
+                    (o.x - 0.5).max(x0) < (o.x + 0.5).min(x0 + 1.0) && (o.z - 0.5).max(z0) < (o.z + 0.5).min(z0 + 1.0);
+            }
+        }
+    }
+    blocked
+}
+
+/// The grid cell containing a point, if inside the arena.
+fn cell_of(x: f32, z: f32) -> Option<(usize, usize)> {
+    ((0.0..20.0).contains(&x) && (0.0..20.0).contains(&z)).then(|| (x.floor() as usize, z.floor() as usize))
+}
+
+/// The centre of a grid cell.
+fn center(c: (usize, usize)) -> (f32, f32) {
+    (c.0 as f32 + 0.5, c.1 as f32 + 0.5)
+}
+
+/// 4-way grid path (no diagonals) from `from` to `to`, avoiding blocked cells.
+fn path4(blocked: &[[bool; 20]; 20], from: (usize, usize), to: (usize, usize)) -> Option<Vec<(usize, usize)>> {
+    if blocked[from.0][from.1] || blocked[to.0][to.1] {
+        return None;
+    }
+    let mut prev = [[None::<(usize, usize)>; 20]; 20];
+    let mut seen = [[false; 20]; 20];
+    let mut q = std::collections::VecDeque::from([from]);
+    seen[from.0][from.1] = true;
+    while let Some(c) = q.pop_front() {
+        if c == to {
+            let mut out = vec![c];
+            let mut cur = c;
+            while let Some(p) = prev[cur.0][cur.1] {
+                out.push(p);
+                cur = p;
+            }
+            out.reverse();
+            return Some(out);
+        }
+        for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+            let nx = c.0 as i32 + dx;
+            let nz = c.1 as i32 + dz;
+            if !(0..20).contains(&nx) || !(0..20).contains(&nz) {
+                continue;
+            }
+            let (nx, nz) = (nx as usize, nz as usize);
+            if seen[nx][nz] || blocked[nx][nz] {
+                continue;
+            }
+            seen[nx][nz] = true;
+            prev[nx][nz] = Some(c);
+            q.push_back((nx, nz));
+        }
+    }
+    None
+}
+
+/// Walks cell centre to cell centre along axis-aligned segments (keeping 0.5 clearance from
+/// walls), heading straight for the target only on the last cell.
+fn path_step(world: &World, tx: f32, tz: f32) -> Action {
+    let b = &world.brainling;
+    let blocked = blocked_cells(world);
+    let route = cell_of(b.x, b.z)
+        .zip(cell_of(tx, tz))
+        .and_then(|(a, c)| path4(&blocked, a, c));
+    let (wx, wz) = match route {
+        Some(p) if p.len() > 2 => {
+            let (cx, cz) = center(p[1]);
+            let (hx, hz) = center(p[0]);
+            // Off the line to the next centre: first return to this cell's centre.
+            if (cx - b.x).abs() > 0.2 && (cz - b.z).abs() > 0.2 {
+                (hx, hz)
+            } else {
+                (cx, cz)
+            }
+        }
+        _ => (tx, tz),
+    };
+    let err = wrap_angle(libm::atan2f(wz - b.z, wx - b.x) - b.heading);
+    if err > 8f32.to_radians() {
+        Action::TurnLeft
+    } else if err < -8f32.to_radians() {
+        Action::TurnRight
+    } else {
+        Action::Forward
+    }
+}
+
+/// Path-following fetch expert: like `expert`, but walks cell to cell around walls.
+pub fn path_expert(world: &World) -> Action {
+    let b = &world.brainling;
+    let pad = world.home_pad().expect("pad");
+    if b.holding.is_some() {
+        let (fx, fz) = b.ahead(DROP_DISTANCE);
+        if (fx - pad.x).abs() < PAD_HALF - 0.35 && (fz - pad.z).abs() < PAD_HALF - 0.35 {
+            return Action::Drop;
+        }
+        return path_step(world, pad.x, pad.z);
+    }
+    let ball = world.objects.iter().find(|o| o.kind == ObjectKind::Ball).expect("ball");
+    let (dx, dz) = (ball.x - b.x, ball.z - b.z);
+    let dist = libm::sqrtf(dx * dx + dz * dz);
+    let off = wrap_angle(libm::atan2f(dz, dx) - b.heading).abs();
+    if dist <= GRAB_RANGE && off <= GRAB_ANGLE {
+        return Action::Grab;
+    }
+    path_step(world, ball.x, ball.z)
+}
+
+/// Trains on `demos` expert demonstrations in `arena` (shuffled per demo), then counts successful
+/// deliveries in `tries` shuffled autonomous Tries. Returns (successes, expert demos that failed).
+pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, tries: u32, seed: u32) -> (u32, u32) {
+    use brainlings_sim::{dataset_append, fresh_brain, Trainer};
+    let mut dataset = String::new();
+    let mut failed_demos = 0;
+    for demo in 0..demos {
+        let mut s = Session::new(1000 + demo);
+        s.load_world(arena).unwrap();
+        s.begin_try();
+        let (mut obs, mut actions, mut ok) = (Vec::new(), Vec::new(), false);
+        for _ in 0..600 {
+            let world = World::from_json(&s.world_json()).unwrap();
+            let a = expert_fn(&world).index();
+            let r = s.step(Some(a), None, MODE_TEACH).unwrap();
+            obs.extend(r.observation());
+            actions.push(a);
+            if r.delivered() {
+                ok = true;
+                break;
+            }
+        }
+        if ok {
+            dataset = dataset_append(&dataset, &obs, &actions, 0).unwrap();
+        } else {
+            failed_demos += 1;
+        }
+    }
+    let brain = Trainer::new(seed)
+        .train(&fresh_brain(seed), &dataset, f64::INFINITY)
+        .unwrap()
+        .brain();
+    let mut successes = 0;
+    let (mut spin, mut pinned, mut other) = (0, 0, 0);
+    for t in 0..tries {
+        let mut s = Session::new(5000 + t);
+        s.load_world(arena).unwrap();
+        s.brain_load(&brain).unwrap();
+        s.begin_try();
+        let (mut ok, mut spin_run, mut max_spin, mut blocked_fwd) = (false, 0, 0, 0);
+        let mut last = (f32::NAN, f32::NAN);
+        for _ in 0..600 {
+            let r = s.step(None, None, MODE_TRY).unwrap();
+            let pos = (r.brainling_x(), r.brainling_z());
+            let w = World::from_json(&s.world_json()).unwrap();
+            let near_ball = w.objects.iter().any(|o| {
+                o.kind == ObjectKind::Ball
+                    && Some(o.id) != w.brainling.holding
+                    && (o.x - pos.0).hypot(o.z - pos.1) < 1.0
+            });
+            if r.holding().is_none() && near_ball && (r.action() == 1 || r.action() == 2) {
+                spin_run += 1;
+                max_spin = max_spin.max(spin_run);
+            } else if r.action() != 3 {
+                spin_run = 0;
+            }
+            if r.action() == 0 && pos == last {
+                blocked_fwd += 1;
+            }
+            last = pos;
+            if r.delivered() {
+                ok = true;
+                break;
+            }
+        }
+        if ok {
+            successes += 1;
+        } else if max_spin >= 24 {
+            spin += 1;
+        } else if blocked_fwd >= 60 {
+            pinned += 1;
+        } else {
+            other += 1;
+        }
+    }
+    if std::env::var("BRAINLINGS_FAILS").is_ok() {
+        println!("failures: spinning at ball {spin}, pinned on a wall {pinned}, other {other}");
+    }
+    (successes, failed_demos)
+}
