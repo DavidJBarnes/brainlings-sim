@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makeHandle, until } from '../test/harness';
+import { makeHandle, seedGoal, until } from '../test/harness';
 
 const TRAP_WORLD = JSON.stringify({
   objects: [
@@ -70,6 +70,7 @@ describe('Practice mode', () => {
 describe('Traps in Try', () => {
   it('touching a spooky block ends the Try with an Ouch result', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const play = vi.spyOn(h.sfx, 'play');
     h.game.setMode('try');
     h.game['d'].session.load_world(TRAP_WORLD);

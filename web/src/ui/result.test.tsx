@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { makeHandle, until, withGame } from '../test/harness';
+import { makeHandle, seedGoal, until, withGame } from '../test/harness';
 import type { TryResult } from '../state/store';
 import { ResultModal } from './ResultModal';
 
@@ -8,6 +8,7 @@ type Handle = Awaited<ReturnType<typeof makeHandle>>;
 
 const show = async (result: TryResult, mode: 'try' | 'build' = 'try'): Promise<Handle> => {
   const h = await makeHandle();
+  seedGoal(h);
   act(() => {
     h.game.setMode('try');
     h.game.tick();
@@ -30,8 +31,10 @@ describe('ResultModal', () => {
       total: 7,
       timeUp: false,
       trapped: false,
+      steps: 1,
+      totalSteps: 1,
     });
-    expect(screen.getByRole('dialog', { name: 'Trick completed!' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Goal reached!' })).toBeTruthy();
     expect(screen.getByLabelText('3 of 3 stars')).toBeTruthy();
     expect(screen.getByText('+3 ⭐ · Blip has 7 ⭐')).toBeTruthy();
     expect(screen.getByText('Blip did it all by itself!')).toBeTruthy();
@@ -59,6 +62,8 @@ describe('ResultModal', () => {
       total: 3,
       timeUp: false,
       trapped: false,
+      steps: 1,
+      totalSteps: 1,
     });
     fireEvent.click(screen.getByRole('button', { name: 'Try again without praising' }));
     expect(h.store.getState()).toMatchObject({ tryActive: true, celebrate: 0 });
@@ -74,6 +79,8 @@ describe('ResultModal', () => {
       total: 1,
       timeUp: false,
       trapped: false,
+      steps: 1,
+      totalSteps: 1,
     });
     expect(screen.getByLabelText('1 of 3 stars')).toBeTruthy();
     expect(screen.getByText("Blip did it with your help. It's learning from what you did.")).toBeTruthy();
@@ -92,6 +99,8 @@ describe('ResultModal', () => {
       total: 0,
       timeUp: false,
       trapped: false,
+      steps: 0,
+      totalSteps: 1,
     });
     expect(screen.getByRole('dialog', { name: 'Thanks for helping!' })).toBeTruthy();
     expect(screen.queryByLabelText(/of 3 stars/)).toBeNull();
@@ -109,6 +118,8 @@ describe('ResultModal', () => {
       total: 0,
       timeUp: false,
       trapped: false,
+      steps: 0,
+      totalSteps: 1,
     });
     expect(screen.getByRole('dialog', { name: 'Not quite yet' })).toBeTruthy();
     expect(screen.getByText('Try again, or teach Blip some more.')).toBeTruthy();
@@ -123,6 +134,8 @@ describe('ResultModal', () => {
       total: 0,
       timeUp: true,
       trapped: false,
+      steps: 0,
+      totalSteps: 1,
     });
     expect(screen.getByRole('dialog', { name: "Time's up!" })).toBeTruthy();
     expect(screen.getByText('Try again, or teach Blip some more.')).toBeTruthy();
@@ -136,6 +149,8 @@ describe('ResultModal', () => {
           total: 0,
           timeUp: true,
           trapped: false,
+          steps: 0,
+          totalSteps: 1,
         },
       });
     });
@@ -144,7 +159,17 @@ describe('ResultModal', () => {
 
   it('only shows in Try and falls back to a generic name', async () => {
     const h = await show(
-      { delivered: true, helped: false, autonomy: 1, stars: 3, total: 3, timeUp: false, trapped: false },
+      {
+        delivered: true,
+        helped: false,
+        autonomy: 1,
+        stars: 3,
+        total: 3,
+        timeUp: false,
+        trapped: false,
+        steps: 1,
+        totalSteps: 1,
+      },
       'build',
     );
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -152,5 +177,20 @@ describe('ResultModal', () => {
       h.store.setState({ mode: 'try', slots: [null, null, null] });
     });
     expect(screen.getByText('Your Brainling did it all by itself!')).toBeTruthy();
+  });
+
+  it('shows how many goal steps were done when the goal has several', async () => {
+    await show({
+      delivered: false,
+      helped: false,
+      autonomy: 1,
+      stars: 0,
+      total: 0,
+      timeUp: true,
+      trapped: false,
+      steps: 1,
+      totalSteps: 2,
+    });
+    expect(screen.getByText('Steps done: 1 of 2')).toBeTruthy();
   });
 });

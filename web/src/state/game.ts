@@ -14,6 +14,7 @@ import {
   type Mode,
 } from '../sim/types';
 import { exportSlot, type Slot } from '../storage/brainlingFile';
+import { courseGoal, goalPossible } from './goal';
 import { Reactions } from './reactions';
 import type { AppStore, TryResult } from './store';
 
@@ -53,6 +54,9 @@ export interface TickLike {
   readonly ray_distances: Float32Array;
   readonly observation: Float32Array;
   readonly opened_doors: Uint32Array;
+  readonly goal_fired: Uint32Array;
+  readonly goal_progress: number;
+  readonly goal_complete: boolean;
   free(): void;
 }
 
@@ -269,7 +273,13 @@ export class Game {
       this.cue('door');
       this.d.store.setState({ world: parseWorld(this.d.session.world_json()) });
     }
-    const madeIt = mode === 'try' && tryActive && this.cheering === 0 && r.dropped && r.delivered;
+    // Made it the moment the goal becomes complete (it stays complete while the Brainling cheers).
+    const madeIt = mode === 'try' && tryActive && this.cheering === 0 && !this.s.madeIt && r.goal_complete;
+    if (r.goal_progress !== this.s.goalProgress) {
+      this.d.store.setState({ goalProgress: r.goal_progress });
+      if (r.goal_fired.length > 0)
+        this.log('goal_step', { progress: r.goal_progress, complete: r.goal_complete });
+    }
     const trappedNow = mode === 'try' && tryActive && this.cheering === 0 && r.trapped && !madeIt;
     this.prev = this.curr;
     this.curr = toFrame(r);
@@ -302,7 +312,11 @@ export class Game {
   private refreshWorld(updateLayout: boolean): void {
     const json = this.d.session.world_json();
     const world = parseWorld(json);
-    this.d.store.setState(updateLayout ? { world, layout: json } : { world });
+    this.d.store.setState(
+      updateLayout
+        ? { world, layout: json, goalProgress: world.progress }
+        : { world, goalProgress: world.progress },
+    );
     this.curr = frameFromWorld(world);
     this.prev = this.curr;
   }
@@ -474,9 +488,15 @@ export class Game {
     this.log('goal_cancel');
   }
 
-  /** Starts a Try: shuffle, then the Brainling acts on its own. */
+  /** Starts a Try: shuffle, then the Brainling acts on its own. A course lacking what its goal
+   *  needs asks for a goal instead. */
   startTry(): void {
     if (this.s.tryActive) return;
+    if (!goalPossible(this.s.world)) {
+      this.d.store.setState({ needsGoal: true, result: null });
+      this.log('goal_missing');
+      return;
+    }
     this.d.session.begin_try();
     this.refreshWorld(false);
     this.reactions.reset();
@@ -502,6 +522,7 @@ export class Game {
   /** Stops the Try, restores the layout, and retrains if there were corrections. */
   stopTry(timeUp = false, trapped = false): void {
     if (!this.s.tryActive) return;
+    const stepsDone = this.s.goalProgress; // before end_try restores the course (and resets it)
     this.d.session.end_try();
     this.refreshWorld(false);
     this.pendingWaits.clear();
@@ -518,6 +539,8 @@ export class Game {
       total: this.activeSlot()?.stars ?? 0,
       timeUp: timeUp && !delivered,
       trapped,
+      steps: delivered ? courseGoal(this.s.world).rules.length : stepsDone,
+      totalSteps: courseGoal(this.s.world).rules.length,
     };
     this.cheering = 0;
     // Every Try ends in the result modal, which holds all the next-step actions.

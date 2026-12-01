@@ -122,3 +122,19 @@ export async function until(fn: () => boolean, ms = 10_000): Promise<void> {
     await new Promise((r) => setTimeout(r, 5));
   }
 }
+
+/** Makes the current course winnable for its default goal: a star home pad and a red ball, added
+ *  at the edge (where no test builds) when missing. Try refuses a course its goal can't be met on. */
+export function seedGoal(h: AppHandle): void {
+  const { world } = h.store.getState();
+  const has = (kind: string, key: 'colour' | 'symbol', value: string) =>
+    world.objects.some((o) => o.kind === kind && o[key] === value);
+  const place = (kind: string, x: number, z: number, extra: Record<string, string>) => {
+    h.store.setState({ palette: kind as never, ...extra });
+    h.game.tapCell(x, z);
+  };
+  const before = h.store.getState();
+  if (!has('home_pad', 'symbol', 'star')) place('home_pad', 1, 18, { padSymbol: 'star' });
+  if (!has('ball', 'colour', 'red')) place('ball', 19, 0, { ballColour: 'red' });
+  h.store.setState({ palette: before.palette, ballColour: before.ballColour, padSymbol: before.padSymbol });
+}

@@ -2,7 +2,7 @@ import ReactThreeTestRenderer from '@react-three/test-renderer';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { BufferAttribute, Group, InstancedMesh, LineSegments, Mesh } from 'three';
-import { makeHandle, withGame } from '../test/harness';
+import { makeHandle, seedGoal, withGame } from '../test/harness';
 import { NUM_RAYS } from '../sim/types';
 import { Arena } from './Arena';
 import { Avatar } from './Avatar';
@@ -197,6 +197,7 @@ describe('Brainling and Avatar', () => {
 describe('Rays', () => {
   it('draws saliency-scaled rays only in Try with glow on', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const r = await render(h, <Rays />);
     const lines = r.scene.findByProps({ name: 'rays' }).instance as LineSegments;
     await r.advanceFrames(1, 0.016);

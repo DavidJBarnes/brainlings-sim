@@ -4,7 +4,7 @@ import { GameContext, type GameHandle } from './scene/GameContext';
 import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
 import { ControlsFooter } from './ui/ControlsFooter';
-import { GoalChip, GoalReview } from './ui/Goal';
+import { GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
 import { Confetti, Thinking } from './ui/Overlays';
 import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
@@ -35,6 +35,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
         </div>
         <ResultModal />
         <GoalReview />
+        <NeedsGoal />
         <Notice />
         <Confetti />
         <SlotPanel />

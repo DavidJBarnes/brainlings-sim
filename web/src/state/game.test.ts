@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makeHandle, until } from '../test/harness';
+import { makeHandle, seedGoal, until } from '../test/harness';
 import { Action } from '../sim/types';
 import { dataset_len } from '../sim/wasm';
 import { CHEER_TICKS, Game, TRY_TICKS, WHEEL_TICKS, scoreTry, toFrame, type TickLike } from './game';
@@ -139,6 +139,7 @@ describe('Game: try', () => {
     const { game, store, controls } = h;
     const play = vi.spyOn(h.sfx, 'play');
     game.tapCell(13, 10);
+    seedGoal(h);
     game.setMode('try');
     game.startTry(); // already active
     expect(store.getState().tryActive).toBe(true);
@@ -178,6 +179,7 @@ describe('Game: try', () => {
 
   it('Good job! adds autonomous frames and queues training', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store } = h;
     game.goodJob(); // nothing yet
     game.setMode('try');
@@ -194,6 +196,7 @@ describe('Game: try', () => {
 
   it('ends after 600 ticks and when leaving Try', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     h.game.setMode('try');
     ticks(h.game, TRY_TICKS);
     expect(h.store.getState().tryActive).toBe(false);
@@ -223,6 +226,7 @@ const READY_TO_DROP = JSON.stringify({
 describe('Game: delivery and Good job rules', () => {
   it('ends the Try shortly after a delivery and blocks Good job after helping', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store, controls } = h;
     const play = vi.spyOn(h.sfx, 'play');
     game.setMode('try');
@@ -255,6 +259,8 @@ describe('Game: delivery and Good job rules', () => {
       total: 2,
       timeUp: false,
       trapped: false,
+      steps: 1,
+      totalSteps: 1,
     });
     expect(store.getState().slots[0]?.stars).toBe(2);
     // Good job! is not available after the kid helped.
@@ -278,6 +284,7 @@ describe('Game: Try results and stars', () => {
 
   it('ends every Try with a result', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store, controls } = h;
     game.setMode('try');
     ticks(game, 3);
@@ -297,6 +304,8 @@ describe('Game: Try results and stars', () => {
       total: 3,
       timeUp: false,
       trapped: false,
+      steps: 1,
+      totalSteps: 1,
     });
     game.startTry();
     expect(store.getState().result).toBeNull();
@@ -315,6 +324,7 @@ describe('Game: Try results and stars', () => {
 
   it('reports a zero total when the slot is gone and autonomy 1 for an empty Try', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     h.game.setMode('try');
     h.store.setState({ madeIt: true, slots: [null, null, null] });
     h.game.stopTry();
@@ -325,6 +335,7 @@ describe('Game: Try results and stars', () => {
 describe('Game: corrections', () => {
   it('keeps pauses between the kid’s moves but not the hand-back wait', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store, controls } = h;
     const tap = (dir: 'left' | 'right') => {
       controls.press('brainling', dir);
@@ -348,6 +359,7 @@ describe('Game: corrections', () => {
 describe('Game: Try clock', () => {
   it('counts down only while the Brainling acts alone and ends with Time is up', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store, controls } = h;
     const play = vi.spyOn(h.sfx, 'play');
     store.setState({ tryLimit: 60 });
@@ -386,6 +398,7 @@ describe('Game: Try clock', () => {
 describe('Game: modal actions', () => {
   it('praises, waits for learning, then starts the next Try', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store } = h;
     game.setMode('try');
     ticks(game, 4);
@@ -405,6 +418,7 @@ describe('Game: modal actions', () => {
 
   it('retries at once when nothing needs learning, and Teach more switches modes', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     const { game, store } = h;
     game.setMode('try');
     game.stopTry(); // no frames: nothing to praise or learn
@@ -521,6 +535,9 @@ describe('toFrame', () => {
       sense_saliency: new Float32Array(2),
       ray_distances: new Float32Array(16),
       observation: new Float32Array(119),
+      goal_fired: new Uint32Array(),
+      goal_progress: 0,
+      goal_complete: false,
       opened_doors: new Uint32Array(),
       free: () => undefined,
     };

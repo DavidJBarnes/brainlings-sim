@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, withGame } from '../test/harness';
 import type { Goal } from '../sim/types';
 import { ActionBar } from './ActionBar';
-import { GoalChip, GoalReview } from './Goal';
+import { GoalChip, GoalReview, NeedsGoal } from './Goal';
 
 const goal: Goal = {
   rules: [
@@ -108,5 +108,44 @@ describe('GoalReview', () => {
     render(withGame(h, <GoalReview />));
     expect(screen.getByText('→ 🚪 opens door 1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'another door' })).toBeNull();
+  });
+});
+
+describe('NeedsGoal and step progress', () => {
+  it('offers to set a goal or go back to Build', async () => {
+    const h = await makeHandle();
+    const start = vi.spyOn(h.game, 'startGoal').mockImplementation(() => undefined);
+    render(withGame(h, <NeedsGoal />));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => {
+      h.game.setMode('try');
+    });
+    expect(screen.getByRole('dialog', { name: 'Set a goal first' })).toBeTruthy();
+    expect(screen.getByText(/Show Blip what to do here/)).toBeTruthy();
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: '🎯 Set goal' }));
+    });
+    expect(start).toHaveBeenCalled();
+    expect(h.store.getState()).toMatchObject({ needsGoal: false, mode: 'build' });
+    act(() => {
+      h.game.setMode('try');
+    });
+    act(() => {
+      h.store.setState({ slots: [null, null, null] });
+    });
+    expect(screen.getByText(/Show your Brainling what to do here/)).toBeTruthy();
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Build' }));
+    });
+    expect(h.store.getState()).toMatchObject({ needsGoal: false, mode: 'build' });
+  });
+
+  it('ticks off done steps on the goal chip', async () => {
+    const h = await makeHandle();
+    act(() => {
+      h.store.setState({ world: { ...h.store.getState().world, goal }, goalProgress: 1 });
+    });
+    render(withGame(h, <GoalChip />));
+    expect(screen.getByLabelText('Course goal').textContent).toBe('🎯 ✅🔴→⭐ 🚪 · 🔵→🌙 🏆');
   });
 });
