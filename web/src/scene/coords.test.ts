@@ -13,6 +13,7 @@ const frame = (
     brainling: { x, z, heading, holding: null, last_action: 'wait' },
     avatar: { x: 1, z: 1, heading: 0 },
     next_id: 1,
+    progress: 0,
   }),
   saliency,
 });

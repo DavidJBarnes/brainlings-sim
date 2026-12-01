@@ -521,6 +521,7 @@ describe('toFrame', () => {
       sense_saliency: new Float32Array(2),
       ray_distances: new Float32Array(16),
       observation: new Float32Array(119),
+      opened_doors: new Uint32Array(),
       free: () => undefined,
     };
     expect(toFrame(r)).toMatchObject({ balls: [{ id: 7, x: 0, z: 0 }], holding: null, brainling: { x: 1 } });

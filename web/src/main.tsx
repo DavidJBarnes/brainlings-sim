@@ -25,6 +25,7 @@ void bootstrap({
   (window as unknown as { __brainlings: unknown }).__brainlings = {
     events: () => handle.log.all(),
     pose: () => handle.game.curr.brainling,
+    world: () => handle.store.getState().world,
     hooks,
   };
   root.render(

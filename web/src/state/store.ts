@@ -28,7 +28,7 @@ export interface PracticeChunk {
   /** Share of runs that touched a trap (0–1). */
   traps: number;
 }
-import type { Colour, Mode, ObjectKind, PadSymbol, World } from '../sim/types';
+import type { Colour, Goal, Mode, ObjectKind, PadSymbol, World } from '../sim/types';
 import { DEFAULT_VIEW, type View } from '../scene/view';
 
 /** UI-facing application state. */
@@ -65,6 +65,10 @@ export interface UiState {
   training: boolean;
   /** Teach recording is in progress. */
   recording: boolean;
+  /** The kid is demonstrating the course's goal (in Teach). */
+  goalSetting: boolean;
+  /** The goal proposed by a demonstration, open for review; `goal: null` when nothing was achieved. */
+  goalReview: { goal: Goal | null } | null;
   /** A Try is in progress. */
   tryActive: boolean;
   /** Autonomous frames available for "Good job!". */
@@ -115,6 +119,8 @@ export function createAppStore(
     saveOk: true,
     training: false,
     recording: false,
+    goalSetting: false,
+    goalReview: null,
     tryActive: false,
     praiseFrames: 0,
     wheel: false,

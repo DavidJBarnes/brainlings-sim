@@ -7,8 +7,10 @@ import {
   MODE_CODE,
   SampleKind,
   frameFromWorld,
+  parseGoal,
   parseWorld,
   type Frame,
+  type Goal,
   type Mode,
 } from '../sim/types';
 import { exportSlot, type Slot } from '../storage/brainlingFile';
@@ -50,6 +52,7 @@ export interface TickLike {
   readonly sense_saliency: Float32Array;
   readonly ray_distances: Float32Array;
   readonly observation: Float32Array;
+  readonly opened_doors: Uint32Array;
   free(): void;
 }
 
@@ -62,6 +65,9 @@ export interface SessionLike {
   begin_try(): void;
   end_try(): void;
   brain_load(b64: string): void;
+  start_recording(): void;
+  stop_recording(): string;
+  set_goal(json: string): void;
 }
 
 /** Everything the game talks to. */
@@ -259,6 +265,10 @@ export class Game {
     }
     if (r.grabbed) this.cue('grab');
     if (r.dropped) this.cue('drop');
+    if (r.opened_doors.length > 0) {
+      this.cue('door');
+      this.d.store.setState({ world: parseWorld(this.d.session.world_json()) });
+    }
     const madeIt = mode === 'try' && tryActive && this.cheering === 0 && r.dropped && r.delivered;
     const trappedNow = mode === 'try' && tryActive && this.cheering === 0 && r.trapped && !madeIt;
     this.prev = this.curr;
@@ -384,6 +394,11 @@ export class Game {
 
   /** Abandons a recording and restores the exact Build layout (leaving Teach without Done). */
   private cancelTeach(): void {
+    if (this.s.goalSetting) {
+      this.d.session.stop_recording();
+      this.d.store.setState({ goalSetting: false });
+      this.log('goal_cancel');
+    }
     this.teach.clear();
     this.d.store.setState({ recording: false });
     this.d.session.end_try();
@@ -404,6 +419,59 @@ export class Game {
     this.d.session.end_try();
     this.newTeachRound();
     this.requestTraining();
+  }
+
+  /** Set goal: switches to Teach, where the kid demonstrates the course's goal once. */
+  startGoal(): void {
+    this.d.store.setState({ goalReview: null });
+    if (this.s.mode === 'teach') {
+      this.cancelTeach();
+      this.newTeachRound();
+    } else {
+      this.setMode('teach');
+    }
+    this.d.session.start_recording();
+    this.d.store.setState({ goalSetting: true });
+    this.log('goal_start');
+  }
+
+  /** That's the goal: the demonstration ends (and counts as a lesson); its goal opens for review. */
+  goalDone(): void {
+    if (!this.s.goalSetting) return;
+    const json = this.d.session.stop_recording();
+    this.d.store.setState({ goalSetting: false });
+    if (this.s.recording) this.teachDone();
+    this.setMode('build');
+    const goal = json ? parseGoal(json) : null;
+    this.d.store.setState({ goalReview: { goal } });
+    this.log('goal_demo', { rules: goal?.rules.length ?? 0 });
+  }
+
+  /** Replaces the goal under review (after the kid edits it). */
+  editGoal(goal: Goal | null): void {
+    if (this.s.goalReview) this.d.store.setState({ goalReview: { goal } });
+  }
+
+  /** Saves the reviewed goal into the course. */
+  saveGoal(): void {
+    const goal = this.s.goalReview?.goal;
+    if (!goal) return;
+    try {
+      this.d.session.set_goal(JSON.stringify(goal));
+    } catch (e) {
+      console.error('goal rejected', e);
+      return;
+    }
+    this.refreshWorld(true);
+    this.d.store.setState({ goalReview: null });
+    this.log('goal_set', { rules: goal.rules.length });
+  }
+
+  /** Closes the review without changing the course's goal. */
+  closeGoalReview(): void {
+    if (!this.s.goalReview) return;
+    this.d.store.setState({ goalReview: null });
+    this.log('goal_cancel');
   }
 
   /** Starts a Try: shuffle, then the Brainling acts on its own. */
