@@ -19,6 +19,12 @@ export const PracticeRequestSchema = z.object({
   runs: z.number().int().positive(),
   seed: z.number().int().nonnegative(),
   courseStart: z.number().int().nonnegative(),
+  /** Practise on these courses (world JSON, the chosen one first) instead of generated ones. */
+  courses: z.array(z.string()).min(1).optional(),
+  /** Lessons mixed into practice on courses (dataset base64). */
+  dataset: z.string().optional(),
+  /** Shake-up level for practice on courses: 0 none, 1 jitter, 2 full. */
+  shake: z.number().int().min(0).max(2).optional(),
 });
 /** A practice request. */
 export type PracticeRequest = z.infer<typeof PracticeRequestSchema>;

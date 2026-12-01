@@ -314,3 +314,22 @@ fn opened_doors_are_reported() {
     let r = s.step(None, None, MODE_TEACH).unwrap();
     assert_eq!(r.opened_doors(), vec![3]);
 }
+
+#[test]
+fn practice_on_courses_validates_and_runs() {
+    use brainlings_sim::Practice;
+    let brain = fresh_brain(1);
+    let course = brainlings_sim::course::generate_varied(3).to_json();
+    let courses = format!("[{course}]");
+    assert!(Practice::with_courses("nope", 1, &courses, "", 2).is_err());
+    assert!(Practice::with_courses(&brain, 1, "{", "", 2).is_err());
+    assert!(Practice::with_courses(&brain, 1, "[]", "", 2).is_err());
+    // A course that breaks the world rules (an object outside the arena) is refused.
+    let outside = course.replacen(r#""x":"#, r#""x":99,"old_x":"#, 1);
+    assert!(Practice::with_courses(&brain, 1, &format!("[{outside}]"), "", 2).is_err());
+    assert!(Practice::with_courses(&brain, 1, &courses, "!!", 2).is_err());
+    let mut p = Practice::with_courses(&brain, 1, &courses, "", 2).unwrap();
+    let r = p.run(8);
+    assert_eq!(r.runs(), 8);
+    assert_ne!(r.brain(), brain);
+}

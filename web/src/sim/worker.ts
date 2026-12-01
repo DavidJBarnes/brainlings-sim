@@ -14,8 +14,10 @@ void loadSim().then(() => {
       r.free();
       return out;
     },
-    practice: (brain, runs, seed, courseStart) => {
-      const p = new Practice(brain, seed, courseStart);
+    practice: (brain, runs, seed, courseStart, set) => {
+      const p = set
+        ? Practice.with_courses(brain, seed, `[${set.courses.join(',')}]`, set.dataset, set.shake)
+        : new Practice(brain, seed, courseStart);
       const r = p.run(runs);
       const out = { brain: r.brain, runs: r.runs, delivered: r.delivered, trapped: r.trapped };
       r.free();

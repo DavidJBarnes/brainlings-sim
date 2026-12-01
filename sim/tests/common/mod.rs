@@ -398,3 +398,51 @@ pub fn jittery_expert(world: &World) -> Action {
         }
     })
 }
+
+/// Scripted expert for any goal: walks over the nearest ball the goal wants (picking it up), then
+/// to a pad it belongs on (which catches it). Waits when nothing is wanted.
+pub fn goal_expert(world: &World) -> Action {
+    let want = brainlings_sim::goal::wanted(world);
+    let ids = if want.holding { &want.pads } else { &want.balls };
+    let b = &world.brainling;
+    let target = world.objects.iter().filter(|o| ids.contains(&o.id)).min_by(|p, q| {
+        let d = |o: &&brainlings_sim::world::Object| (o.x - b.x).powi(2) + (o.z - b.z).powi(2);
+        d(p).total_cmp(&d(q))
+    });
+    match target {
+        Some(t) => path_step(world, t.x, t.z),
+        None => Action::Wait,
+    }
+}
+
+/// Records `n` successful `goal_expert` demonstrations on shaken-up copies of `course`.
+pub fn goal_demos(course: &World, n: u32, seed: u64) -> brainlings_sim::train::Dataset {
+    use brainlings_sim::shake::{shake_up, Shake};
+    let mut rng = brainlings_sim::rng::Pcg32::new(seed);
+    let mut data = brainlings_sim::train::Dataset::default();
+    let mut done = 0;
+    for _ in 0..n * 5 {
+        if done == n {
+            break;
+        }
+        let mut w = shake_up(course, Shake::Full, &mut rng);
+        let mut frames = Vec::new();
+        for _ in 0..600 {
+            let (obs, _) = brainlings_sim::sensors::observe(&w);
+            let a = goal_expert(&w);
+            brainlings_sim::brainling::apply(&mut w, a);
+            brainlings_sim::goal::advance(&mut w);
+            frames.push((obs, a));
+            if w.complete() {
+                break;
+            }
+        }
+        if w.complete() {
+            for (obs, a) in &frames {
+                data.push(obs, *a, brainlings_sim::train::SampleKind::Demo);
+            }
+            done += 1;
+        }
+    }
+    data
+}

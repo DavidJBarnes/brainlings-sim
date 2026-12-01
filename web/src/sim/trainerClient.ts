@@ -1,4 +1,5 @@
 import { TRAIN_BUDGET_MS, WorkerResponseSchema, type Practiced, type Trained } from './protocol';
+import type { CourseSet } from './trainerHandler';
 
 /** The subset of `Worker` the client needs. */
 export interface WorkerLike {
@@ -55,8 +56,14 @@ export class TrainerClient {
   }
 
   /** Practises `brain` for `runs` runs on generated courses starting at `courseStart`. */
-  practice(brain: string, runs: number, seed: number, courseStart: number): Promise<Practiced> {
-    return this.request<Practiced>({ type: 'practice', brain, runs, seed, courseStart });
+  practice(
+    brain: string,
+    runs: number,
+    seed: number,
+    courseStart: number,
+    set?: CourseSet,
+  ): Promise<Practiced> {
+    return this.request<Practiced>({ type: 'practice', brain, runs, seed, courseStart, ...set });
   }
 }
 

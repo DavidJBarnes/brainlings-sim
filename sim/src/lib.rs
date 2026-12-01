@@ -689,6 +689,32 @@ impl Practice {
         })
     }
 
+    /// Starts practising on the kid's courses: `courses_json` is a JSON array of worlds (the
+    /// chosen course first, then earlier ones), `dataset_b64` the Brainling's lessons, and
+    /// `shake` the shake-up level (0 none, 1 jitter, 2 full).
+    ///
+    /// # Errors
+    /// Returns a message when the brain, a course, or the lessons cannot be decoded, or there
+    /// are no courses.
+    pub fn with_courses(
+        brain_b64: &str,
+        seed: u32,
+        courses_json: &str,
+        dataset_b64: &str,
+        shake: u8,
+    ) -> Result<Practice, String> {
+        let net = serialize::brain_from_b64(brain_b64, &ARCHITECTURE).map_err(|e| e.to_string())?;
+        let courses: Vec<World> = serde_json::from_str(courses_json).map_err(|e| format!("invalid courses: {e}"))?;
+        for c in &courses {
+            c.validate()?;
+        }
+        let lessons = serialize::dataset_from_b64(dataset_b64, OBS_SIZE).map_err(|e| e.to_string())?;
+        let inner =
+            practice::Practicer::with_courses(net, u64::from(seed), courses, shake::Shake::from_level(shake), lessons)
+                .ok_or("no courses to practise on")?;
+        Ok(Practice { inner })
+    }
+
     /// Practises `runs` runs (whole batches of 8) and returns how they went and the new brain.
     pub fn run(&mut self, runs: u32) -> PracticeResult {
         let r = self.inner.run(runs);

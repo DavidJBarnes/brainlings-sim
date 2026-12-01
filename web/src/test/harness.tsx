@@ -37,8 +37,11 @@ export class FakeWorker implements WorkerLike {
       const r = new Trainer(1).train(b, d, ms);
       return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
     },
-    practice: (b, runs, seed, courseStart) => {
-      const r = new Practice(b, seed, courseStart).run(runs);
+    practice: (b, runs, seed, courseStart, set) => {
+      const p = set
+        ? Practice.with_courses(b, seed, `[${set.courses.join(',')}]`, set.dataset, set.shake)
+        : new Practice(b, seed, courseStart);
+      const r = p.run(runs);
       return { brain: r.brain, runs: r.runs, delivered: r.delivered, trapped: r.trapped };
     },
     now: () => performance.now(),

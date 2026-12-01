@@ -7,12 +7,23 @@ export type TrainFn = (
   budgetMs: number,
 ) => { brain: string; final_loss: number; epochs: number; samples: number };
 
+/** Practice on the kid's courses instead of generated ones. */
+export interface CourseSet {
+  /** World JSON of each course, the chosen one first. */
+  courses: string[];
+  /** Lessons (dataset base64). */
+  dataset: string;
+  /** Shake-up level: 0 none, 1 jitter, 2 full. */
+  shake: number;
+}
+
 /** The raw practice call (the WASM `Practice`). */
 export type PracticeFn = (
   brain: string,
   runs: number,
   seed: number,
   courseStart: number,
+  set?: CourseSet,
 ) => { brain: string; runs: number; delivered: number; trapped: number };
 
 /** Dependencies of the worker message handler. */
@@ -50,7 +61,10 @@ export function createTrainerHandler(deps: HandlerDeps): (data: unknown) => void
           ms: deps.now() - start,
         });
       } else {
-        const r = deps.practice(req.brain, req.runs, req.seed, req.courseStart);
+        const set = req.courses
+          ? { courses: req.courses, dataset: req.dataset ?? '', shake: req.shake ?? 2 }
+          : undefined;
+        const r = deps.practice(req.brain, req.runs, req.seed, req.courseStart, set);
         deps.post({ type: 'practiced', id: req.id, ...r, ms: deps.now() - start });
       }
     } catch (e) {
