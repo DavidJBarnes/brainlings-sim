@@ -205,10 +205,7 @@ pub fn walk_over_pickup(world: &mut World) -> bool {
     if b.holding.is_some() {
         return false;
     }
-    let pad = world.home_pad();
-    let on_pad = |x: f32, z: f32| {
-        pad.is_some_and(|p| (x - p.x).abs() <= crate::world::PAD_HALF && (z - p.z).abs() <= crate::world::PAD_HALF)
-    };
+    let on_pad = |x: f32, z: f32| world.pad_at(x, z).is_some();
     let found = world.objects.iter().find(|o| {
         o.kind == crate::world::ObjectKind::Ball
             && libm::sqrtf((o.x - b.x) * (o.x - b.x) + (o.z - b.z) * (o.z - b.z)) <= GRAB_UNDER
@@ -222,17 +219,14 @@ pub fn walk_over_pickup(world: &mut World) -> bool {
     true
 }
 
-/// "Home catches the ball": when the Brainling carries a ball onto the home pad (its centre over
+/// "Home catches the ball": when the Brainling carries a ball onto a drop point (its centre over
 /// the pad), the ball is set down right there and counts as delivered. Learned policies rarely
 /// chose Drop once on the pad (their demos only drop at the pad's edge), so they spun instead.
 pub fn home_catches(world: &mut World) -> bool {
     let b = &world.brainling;
-    let (Some(id), Some(pad)) = (b.holding, world.home_pad()) else {
+    let (Some(id), Some(_)) = (b.holding, world.pad_at(b.x, b.z)) else {
         return false;
     };
-    if (b.x - pad.x).abs() > crate::world::PAD_HALF || (b.z - pad.z).abs() > crate::world::PAD_HALF {
-        return false;
-    }
     let (x, z) = (b.x, b.z);
     if let Some(ball) = world.objects.iter_mut().find(|o| o.id == id) {
         ball.x = x;
@@ -303,6 +297,8 @@ mod tests {
             kind: ObjectKind::Wall,
             x: 11,
             z: 10,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap();
         apply(&mut w, Action::Forward);
@@ -320,6 +316,8 @@ mod tests {
             kind: ObjectKind::Wall,
             x: 11,
             z: 10,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap();
         apply(&mut w, Action::Forward);
@@ -335,6 +333,8 @@ mod tests {
                 kind: ObjectKind::Wall,
                 x: 11,
                 z: 10,
+                colour: crate::world::Colour::Red,
+                symbol: crate::world::Symbol::Star,
             })
             .unwrap();
         apply(&mut head_on, Action::Forward);
@@ -349,6 +349,8 @@ mod tests {
                 kind: ObjectKind::Wall,
                 x: 10,
                 z: 10,
+                colour: crate::world::Colour::Red,
+                symbol: crate::world::Symbol::Star,
             })
             .unwrap();
         apply(&mut steep, Action::Forward);
@@ -370,12 +372,14 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 12.5,
             z: 10.5,
+            ..Default::default()
         });
         w.objects.push(crate::world::Object {
             id: 2,
             kind: ObjectKind::Ball,
             x: 10.5,
             z: 10.0,
+            ..Default::default()
         });
         w.next_id = 3;
         w.brainling.z = 10.5;
@@ -407,10 +411,38 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 10.0,
             z: 10.0,
+            ..Default::default()
         });
         ghost.next_id = 2;
         ghost.brainling.holding = Some(7);
         assert!(home_catches(&mut ghost));
+    }
+
+    #[test]
+    fn any_drop_point_catches_and_keeps_its_ball() {
+        let mut w = World::default(); // Brainling at (10, 10)
+        for (id, x) in [(1, 3.5), (2, 10.0)] {
+            w.objects.push(crate::world::Object {
+                id,
+                kind: ObjectKind::HomePad,
+                x,
+                z: 10.0,
+                ..Default::default()
+            });
+        }
+        w.objects.push(crate::world::Object {
+            id: 3,
+            kind: ObjectKind::Ball,
+            x: 10.0,
+            z: 10.0,
+            ..Default::default()
+        });
+        w.next_id = 4;
+        // A ball resting on the second pad is not picked up by walking over it.
+        assert!(!walk_over_pickup(&mut w));
+        w.brainling.holding = Some(3);
+        assert!(home_catches(&mut w));
+        assert!(w.ball_on_home());
     }
 
     #[test]
@@ -421,6 +453,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 11.0,
             z: 10.0,
+            ..Default::default()
         });
         w.next_id = 2;
         // Not under the body yet: nothing happens (Grab would still reach it).
@@ -443,12 +476,14 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 10.5,
             z: 10.5,
+            ..Default::default()
         });
         home.objects.push(crate::world::Object {
             id: 2,
             kind: ObjectKind::Ball,
             x: 10.2,
             z: 10.0,
+            ..Default::default()
         });
         home.next_id = 3;
         assert!(!apply(&mut home, Action::Wait).grabbed);
@@ -466,6 +501,8 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 10,
             z: 9,
+            colour: crate::world::Colour::Red,
+            symbol: crate::world::Symbol::Star,
         })
         .unwrap(); // (10.5, 9.5)
         w.brainling.x = 10.2;
@@ -496,12 +533,14 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 12.5,
             z: 10.0,
+            ..Default::default()
         });
         w.objects.push(crate::world::Object {
             id: 2,
             kind: ObjectKind::Wall,
             x: 6.5,
             z: 5.5,
+            ..Default::default()
         });
         w.next_id = 3;
         assert!(!apply(&mut w, Action::Grab).grabbed);
@@ -529,6 +568,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 9.8,
             z: 10.1,
+            ..Default::default()
         });
         w.next_id = 2;
         // The ball is behind and slightly to the side, but under the body.
@@ -544,18 +584,21 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 10.7,
             z: 10.0,
+            ..Default::default()
         });
         w.objects.push(crate::world::Object {
             id: 2,
             kind: ObjectKind::Ball,
             x: 10.5,
             z: 10.0,
+            ..Default::default()
         });
         w.objects.push(crate::world::Object {
             id: 3,
             kind: ObjectKind::Wall,
             x: 10.5,
             z: 12.5,
+            ..Default::default()
         });
         w.next_id = 4;
         apply(&mut w, Action::Grab);

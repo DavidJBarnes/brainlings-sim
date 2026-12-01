@@ -16,7 +16,7 @@ fn session_world_roundtrip_and_edits() {
     assert_eq!(t.world_json(), json);
     assert!(s.edit_world("{}").is_err());
     s.edit_world(r#"{"op":"place","kind":"wall","x":8,"z":8}"#).unwrap();
-    assert!(s.edit_world(r#"{"op":"place","kind":"home_pad","x":1,"z":1}"#).is_err());
+    assert!(s.edit_world(r#"{"op":"place","kind":"wall","x":15,"z":14}"#).is_err()); // the pad's cell
     s.edit_world(r#"{"op":"remove","x":8,"z":8}"#).unwrap();
     assert_eq!(s.world_json(), json.replace(r#""next_id":5"#, r#""next_id":6"#));
 }

@@ -21,7 +21,7 @@ pub const BLOCK_HALF: f32 = 0.5;
 /// Half extent of the home pad tile.
 pub const PAD_HALF: f32 = 0.75;
 /// Maximum number of home pads.
-pub const MAX_HOME_PADS: usize = 1;
+pub const MAX_HOME_PADS: usize = 3;
 /// Maximum number of Balls.
 pub const MAX_BALLS: usize = 3;
 /// Maximum number of Walls (excluding the arena boundary).
@@ -36,10 +36,11 @@ pub const SHUFFLE_HEADING: f32 = 20.0 * std::f32::consts::PI / 180.0;
 pub const SHUFFLE_ATTEMPTS: u32 = 50;
 
 /// Kinds of placeable objects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ObjectKind {
     /// Solid 1×1 block.
+    #[default]
     Wall,
     /// Grabbable ball.
     Ball,
@@ -66,8 +67,49 @@ pub enum HitClass {
     Avatar = 5,
 }
 
-/// A placed object.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// A ball's colour. Goals name balls by colour, never by position.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Colour {
+    /// Red (the default, and every ball saved before colours existed).
+    #[default]
+    Red,
+    /// Blue.
+    Blue,
+    /// Green.
+    Green,
+    /// Yellow.
+    Yellow,
+}
+
+/// A drop point's symbol, so identical-looking pads can be told apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Symbol {
+    /// Star (the default, and every pad saved before symbols existed).
+    #[default]
+    Star,
+    /// Moon.
+    Moon,
+    /// Heart.
+    Heart,
+    /// Sun.
+    Sun,
+}
+
+/// How an object moves on its own. Only `Stationary` exists today; the slot is here so moving
+/// ghosts (patrol, wander, chase) can come later without changing the saved format.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Behaviour {
+    /// Never moves by itself.
+    #[default]
+    Stationary,
+}
+
+/// A placed object. Properties left at their defaults are omitted from JSON, so worlds saved
+/// before properties existed load unchanged and plain objects stay compact.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Object {
     /// Stable identifier.
     pub id: u32,
@@ -77,6 +119,21 @@ pub struct Object {
     pub x: f32,
     /// Center z.
     pub z: f32,
+    /// Colour (balls only).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub colour: Colour,
+    /// Symbol (drop points only).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub symbol: Symbol,
+    /// Movement behaviour.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub behaviour: Behaviour,
+}
+
+/// Serde helper: true when a property is at its default.
+#[allow(clippy::trivially_copy_pass_by_ref)] // Serde passes a reference.
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 /// A collision / overlap shape.
@@ -159,6 +216,25 @@ pub enum EditOp {
         x: i32,
         /// Cell row.
         z: i32,
+        /// Colour, for a ball.
+        #[serde(default)]
+        colour: Colour,
+        /// Symbol, for a drop point.
+        #[serde(default)]
+        symbol: Symbol,
+    },
+    /// Change the colour of the ball, or the symbol of the drop point, in grid cell (x, z).
+    Restyle {
+        /// Cell column.
+        x: i32,
+        /// Cell row.
+        z: i32,
+        /// New colour, for a ball.
+        #[serde(default)]
+        colour: Option<Colour>,
+        /// New symbol, for a drop point.
+        #[serde(default)]
+        symbol: Option<Symbol>,
     },
     /// Remove the object whose center lies in grid cell (x, z).
     Remove {
@@ -247,6 +323,12 @@ impl World {
             if o.id >= self.next_id {
                 return Err(format!("object {} has an id beyond next_id", o.id));
             }
+            if o.kind != ObjectKind::Ball && o.colour != Colour::Red {
+                return Err(format!("object {} is not a ball but has a colour", o.id));
+            }
+            if o.kind != ObjectKind::HomePad && o.symbol != Symbol::Star {
+                return Err(format!("object {} is not a drop point but has a symbol", o.id));
+            }
         }
         if !self.brainling.shape().inside_arena() || !self.brainling.heading.is_finite() {
             return Err("brainling is outside the arena".into());
@@ -268,10 +350,18 @@ impl World {
         self.objects.iter().filter(|o| o.kind == kind).count()
     }
 
-    /// Returns the home pad, if one is placed.
+    /// Returns the first drop point (home pad), if one is placed.
     #[must_use]
     pub fn home_pad(&self) -> Option<&Object> {
         self.objects.iter().find(|o| o.kind == ObjectKind::HomePad)
+    }
+
+    /// Returns the drop point whose square contains (x, z), if any.
+    #[must_use]
+    pub fn pad_at(&self, x: f32, z: f32) -> Option<&Object> {
+        self.objects
+            .iter()
+            .find(|o| o.kind == ObjectKind::HomePad && (x - o.x).abs() <= PAD_HALF && (z - o.z).abs() <= PAD_HALF)
     }
 
     /// Returns true when the circle at (x, z) with radius `r` is blocked for `body`:
@@ -325,17 +415,11 @@ impl World {
             .any(|o| me.overlaps(&object_shape(o)))
     }
 
-    /// Returns true when a loose ball's center lies on the home pad.
+    /// Returns true when a loose ball's center lies on any drop point.
     #[must_use]
     pub fn ball_on_home(&self) -> bool {
-        let Some(pad) = self.home_pad() else {
-            return false;
-        };
         self.objects.iter().any(|o| {
-            o.kind == ObjectKind::Ball
-                && Some(o.id) != self.brainling.holding
-                && (o.x - pad.x).abs() <= PAD_HALF
-                && (o.z - pad.z).abs() <= PAD_HALF
+            o.kind == ObjectKind::Ball && Some(o.id) != self.brainling.holding && self.pad_at(o.x, o.z).is_some()
         })
     }
 
@@ -385,7 +469,14 @@ impl World {
     /// Returns a message when the edit violates a limit, leaves the arena or overlaps something.
     pub fn edit(&mut self, op: &EditOp) -> Result<(), String> {
         match *op {
-            EditOp::Place { kind, x, z } => self.place(kind, x, z),
+            EditOp::Place {
+                kind,
+                x,
+                z,
+                colour,
+                symbol,
+            } => self.place(kind, x, z, colour, symbol),
+            EditOp::Restyle { x, z, colour, symbol } => self.restyle(x, z, colour, symbol),
             EditOp::Remove { x, z } => self.remove(x, z),
             EditOp::MoveBrainling { x, z } => {
                 let shape = Shape::Circle { x, z, r: BODY_RADIUS };
@@ -425,7 +516,7 @@ impl World {
     }
 
     /// Places an object of `kind` centered in cell (cx, cz).
-    fn place(&mut self, kind: ObjectKind, cx: i32, cz: i32) -> Result<(), String> {
+    fn place(&mut self, kind: ObjectKind, cx: i32, cz: i32, colour: Colour, symbol: Symbol) -> Result<(), String> {
         if self.count(kind) >= limit(kind) {
             return Err(format!("limit reached for {kind:?}"));
         }
@@ -439,6 +530,13 @@ impl World {
             kind,
             x,
             z,
+            colour: if kind == ObjectKind::Ball { colour } else { Colour::Red },
+            symbol: if kind == ObjectKind::HomePad {
+                symbol
+            } else {
+                Symbol::Star
+            },
+            behaviour: Behaviour::Stationary,
         };
         let shape = object_shape(&candidate);
         if !shape.inside_arena() {
@@ -457,6 +555,19 @@ impl World {
         }
         self.objects.push(candidate);
         self.next_id += 1;
+        Ok(())
+    }
+
+    /// Recolours the ball, or changes the symbol of the drop point, in cell (cx, cz).
+    fn restyle(&mut self, cx: i32, cz: i32, colour: Option<Colour>, symbol: Option<Symbol>) -> Result<(), String> {
+        let Some(o) = self.objects.iter_mut().find(|o| cell_of(o) == (cx, cz)) else {
+            return Err("nothing to restyle".into());
+        };
+        match (o.kind, colour, symbol) {
+            (ObjectKind::Ball, Some(c), None) => o.colour = c,
+            (ObjectKind::HomePad, None, Some(s)) => o.symbol = s,
+            _ => return Err("only a ball's colour or a drop point's symbol can change".into()),
+        }
         Ok(())
     }
 
@@ -656,7 +767,14 @@ mod tests {
     fn world_with(objects: &[(ObjectKind, i32, i32)]) -> World {
         let mut w = World::default();
         for &(kind, x, z) in objects {
-            w.edit(&EditOp::Place { kind, x, z }).unwrap();
+            w.edit(&EditOp::Place {
+                kind,
+                x,
+                z,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+            })
+            .unwrap();
         }
         w
     }
@@ -729,6 +847,8 @@ mod tests {
                 kind: ObjectKind::Ball,
                 x: i * 2,
                 z: 2,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
             })
             .unwrap();
         }
@@ -736,41 +856,63 @@ mod tests {
             .edit(&EditOp::Place {
                 kind: ObjectKind::Ball,
                 x: 8,
-                z: 2
+                z: 2,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         w.edit(&EditOp::Place {
             kind: ObjectKind::HomePad,
             x: 15,
             z: 15,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
         })
         .unwrap();
+        for (x, z) in [(5, 15), (5, 5)] {
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x,
+                z,
+                colour: Colour::Red,
+                symbol: Symbol::Moon,
+            })
+            .unwrap();
+        }
         assert!(w
             .edit(&EditOp::Place {
                 kind: ObjectKind::HomePad,
-                x: 5,
-                z: 15
+                x: 10,
+                z: 16,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
             })
             .is_err());
         assert!(w
             .edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
                 x: 20,
-                z: 5
+                z: 5,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         assert!(w
             .edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
                 x: 5,
-                z: -1
+                z: -1,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         assert!(
             w.edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
                 x: 0,
-                z: 2
+                z: 2,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err(),
             "occupied"
@@ -779,7 +921,9 @@ mod tests {
             w.edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
                 x: 10,
-                z: 10
+                z: 10,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err(),
             "brainling"
@@ -788,7 +932,9 @@ mod tests {
             w.edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
                 x: 3,
-                z: 17
+                z: 17,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err(),
             "avatar"
@@ -799,6 +945,8 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 10,
             z: 10,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
         })
         .unwrap();
         // Ball next to the pad would overlap its 1.5 footprint.
@@ -806,7 +954,9 @@ mod tests {
             .edit(&EditOp::Place {
                 kind: ObjectKind::Ball,
                 x: 11,
-                z: 10
+                z: 10,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         // Wall next to the pad is fine.
@@ -814,6 +964,8 @@ mod tests {
             kind: ObjectKind::Wall,
             x: 11,
             z: 11,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
         })
         .unwrap();
         // Home pad at the arena edge would leave the arena.
@@ -822,7 +974,9 @@ mod tests {
             .edit(&EditOp::Place {
                 kind: ObjectKind::HomePad,
                 x: 0,
-                z: 5
+                z: 5,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         for i in 0..5 {
@@ -830,6 +984,8 @@ mod tests {
                 kind: ObjectKind::Spooky,
                 x: i,
                 z: 0,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
             })
             .unwrap();
         }
@@ -837,7 +993,9 @@ mod tests {
             .edit(&EditOp::Place {
                 kind: ObjectKind::Spooky,
                 x: 6,
-                z: 0
+                z: 0,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         let mut w4 = World::default();
@@ -846,6 +1004,8 @@ mod tests {
                 kind: ObjectKind::Wall,
                 x: i % 20,
                 z: 1 + i / 20,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
             })
             .unwrap();
         }
@@ -853,7 +1013,9 @@ mod tests {
             .edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
                 x: 0,
-                z: 5
+                z: 5,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             })
             .is_err());
         assert_eq!(w4.count(ObjectKind::Wall), 40);
@@ -942,6 +1104,8 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 15,
             z: 15,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
         })
         .unwrap();
         assert!(!w.ball_on_home());
@@ -1036,14 +1200,18 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 2.5,
             z: 2.5,
+            ..Default::default()
         });
-        bad.objects.push(Object {
-            id: 10,
-            kind: ObjectKind::HomePad,
-            x: 6.5,
-            z: 6.5,
-        });
-        bad.next_id = 11;
+        for (id, x) in [(10, 6.5), (11, 12.5), (12, 16.5)] {
+            bad.objects.push(Object {
+                id,
+                kind: ObjectKind::HomePad,
+                x,
+                z: 6.5,
+                ..Default::default()
+            });
+        }
+        bad.next_id = 13;
         assert!(World::from_json(&bad.to_json()).unwrap_err().contains("too many"));
 
         let mut bad = w.clone();
@@ -1095,7 +1263,9 @@ mod tests {
             EditOp::Place {
                 kind: ObjectKind::HomePad,
                 x: 3,
-                z: 4
+                z: 4,
+                colour: Colour::Red,
+                symbol: Symbol::Star
             }
         );
         let op: EditOp = serde_json::from_str(r#"{"op":"move_avatar","x":3.5,"z":4}"#).unwrap();
@@ -1140,6 +1310,7 @@ mod tests {
                             kind: ObjectKind::Wall,
                             x: (cx + dx) as f32 + 0.5,
                             z: (cz + dz) as f32 + 0.5,
+                            ..Default::default()
                         });
                         w.next_id += 1;
                     }
@@ -1151,6 +1322,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 10.5,
             z: 10.5,
+            ..Default::default()
         });
         w.brainling.holding = Some(w.next_id);
         w.next_id += 1;
@@ -1179,6 +1351,7 @@ mod tests {
                     kind,
                     x: (15 + dx) as f32 + 0.5,
                     z: (5 + dz) as f32 + 0.5,
+                    ..Default::default()
                 });
                 w.next_id += 1;
             }
@@ -1191,6 +1364,7 @@ mod tests {
             kind: ObjectKind::Ball,
             x: 0.4,
             z: 0.4,
+            ..Default::default()
         });
         w.next_id += 1;
         let spooky = w.objects.iter().find(|o| o.kind == ObjectKind::Spooky).unwrap().clone();
@@ -1204,6 +1378,7 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 10.0,
             z: 10.0,
+            ..Default::default()
         });
         pad.next_id = 2;
         assert!(pad.object_spot_ok(&pad.objects[0].clone()));
@@ -1218,6 +1393,8 @@ mod tests {
                 kind: ObjectKind::HomePad,
                 x: 12,
                 z: 6,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
             })
             .unwrap();
             for x in 9..16 {
@@ -1225,6 +1402,8 @@ mod tests {
                     kind: ObjectKind::Wall,
                     x,
                     z: 7,
+                    colour: Colour::Red,
+                    symbol: Symbol::Star,
                 })
                 .unwrap();
             }
@@ -1249,18 +1428,21 @@ mod tests {
             kind: ObjectKind::HomePad,
             x: 5.0,
             z: 5.0,
+            ..Default::default()
         };
         let wall = Object {
             id: 2,
             kind: ObjectKind::Wall,
             x: 5.0,
             z: 5.0,
+            ..Default::default()
         };
         let ball = Object {
             id: 3,
             kind: ObjectKind::Ball,
             x: 5.0,
             z: 5.0,
+            ..Default::default()
         };
         // A block over the pad's center conflicts in either order.
         assert!(conflicts(&pad, &wall));
@@ -1277,5 +1459,131 @@ mod tests {
         assert!(conflicts(&pad, &pad));
         assert!(conflicts(&wall, &ball));
         assert_eq!(limit(ObjectKind::Spooky), MAX_SPOOKY);
+    }
+
+    #[test]
+    fn properties_round_trip_and_old_worlds_load() {
+        let old = r#"{"objects":[{"id":1,"kind":"ball","x":5.5,"z":5.5},{"id":2,"kind":"home_pad","x":9.5,"z":9.5},{"id":3,"kind":"wall","x":1.5,"z":1.5}],"brainling":{"x":15.0,"z":15.0,"heading":0.0,"holding":null,"last_action":"wait"},"avatar":{"x":3.0,"z":17.0,"heading":0.0},"next_id":4}"#;
+        let w = World::from_json(old).unwrap();
+        assert_eq!(w.objects[0].colour, Colour::Red);
+        assert_eq!(w.objects[1].symbol, Symbol::Star);
+        assert_eq!(w.objects[2].behaviour, Behaviour::Stationary);
+        // Default properties stay out of the JSON, so old worlds serialize as before.
+        assert!(
+            !w.to_json().contains("colour") && !w.to_json().contains("symbol") && !w.to_json().contains("behaviour")
+        );
+
+        let mut w = w;
+        w.objects[0].colour = Colour::Blue;
+        w.objects[1].symbol = Symbol::Moon;
+        let json = w.to_json();
+        assert!(json.contains(r#""colour":"blue""#) && json.contains(r#""symbol":"moon""#));
+        assert_eq!(World::from_json(&json).unwrap(), w);
+
+        let mut bad = w.clone();
+        bad.objects[2].colour = Colour::Green;
+        assert!(bad.validate().unwrap_err().contains("not a ball"));
+        let mut bad = w.clone();
+        bad.objects[0].symbol = Symbol::Sun;
+        assert!(bad.validate().unwrap_err().contains("not a drop point"));
+        assert!(World::from_json(&json.replace("blue", "purple")).is_err());
+    }
+
+    #[test]
+    fn place_and_restyle_set_properties() {
+        let mut w = World::default();
+        for (kind, x, colour, symbol) in [
+            (ObjectKind::Ball, 2, Colour::Yellow, Symbol::Heart),
+            (ObjectKind::HomePad, 6, Colour::Green, Symbol::Heart),
+            (ObjectKind::Wall, 14, Colour::Blue, Symbol::Sun),
+        ] {
+            w.edit(&EditOp::Place {
+                kind,
+                x,
+                z: 2,
+                colour,
+                symbol,
+            })
+            .unwrap();
+        }
+        // Only a ball keeps its colour and only a pad its symbol.
+        assert_eq!(
+            (w.objects[0].colour, w.objects[0].symbol),
+            (Colour::Yellow, Symbol::Star)
+        );
+        assert_eq!((w.objects[1].colour, w.objects[1].symbol), (Colour::Red, Symbol::Heart));
+        assert_eq!((w.objects[2].colour, w.objects[2].symbol), (Colour::Red, Symbol::Star));
+        w.validate().unwrap();
+
+        let restyle = |x, colour, symbol| EditOp::Restyle {
+            x,
+            z: 2,
+            colour,
+            symbol,
+        };
+        w.edit(&restyle(2, Some(Colour::Blue), None)).unwrap();
+        w.edit(&restyle(6, None, Some(Symbol::Sun))).unwrap();
+        assert_eq!((w.objects[0].colour, w.objects[1].symbol), (Colour::Blue, Symbol::Sun));
+        for bad in [
+            restyle(2, None, Some(Symbol::Moon)),
+            restyle(6, Some(Colour::Red), None),
+            restyle(2, Some(Colour::Red), Some(Symbol::Moon)),
+            restyle(2, None, None),
+            restyle(14, Some(Colour::Red), None),
+        ] {
+            assert!(w.edit(&bad).unwrap_err().contains("only a ball"));
+        }
+        assert!(w
+            .edit(&restyle(10, Some(Colour::Red), None))
+            .unwrap_err()
+            .contains("nothing"));
+
+        let op: EditOp = serde_json::from_str(r#"{"op":"place","kind":"ball","x":1,"z":1}"#).unwrap();
+        assert!(matches!(
+            op,
+            EditOp::Place {
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+                ..
+            }
+        ));
+        let op: EditOp = serde_json::from_str(r#"{"op":"restyle","x":1,"z":1,"colour":"green"}"#).unwrap();
+        assert!(matches!(
+            op,
+            EditOp::Restyle {
+                colour: Some(Colour::Green),
+                symbol: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn any_drop_point_counts() {
+        let mut w = World::default();
+        for x in [3, 9] {
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::HomePad,
+                x,
+                z: 3,
+                colour: Colour::Red,
+                symbol: Symbol::Moon,
+            })
+            .unwrap();
+        }
+        assert_eq!(w.pad_at(9.9, 3.1).map(|p| p.x), Some(9.5));
+        assert!(w.pad_at(6.5, 3.5).is_none());
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::Ball,
+            x: 14,
+            z: 14,
+            colour: Colour::Blue,
+            symbol: Symbol::Star,
+        })
+        .unwrap();
+        assert!(!w.ball_on_home());
+        w.objects[2].x = 9.2;
+        w.objects[2].z = 3.6;
+        assert!(w.ball_on_home());
     }
 }
