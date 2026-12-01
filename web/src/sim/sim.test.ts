@@ -1,3 +1,4 @@
+import { makeHandle } from '../test/harness';
 import { describe, expect, it, vi } from 'vitest';
 import { wasmBytes } from '../test/setup';
 import { TRAIN_BUDGET_MS, WorkerResponseSchema } from './protocol';
@@ -100,6 +101,47 @@ describe('practice handling', () => {
       trapped: 1,
       ms: 10,
     });
+  });
+
+  it('passes a course set through to practice', () => {
+    const post = vi.fn();
+    const practice = vi.fn(() => ({ brain: 'b2', runs: 8, delivered: 1, trapped: 0 }));
+    const handle = createTrainerHandler({ train: vi.fn(), practice, now: () => 0, post });
+    handle({ type: 'practice', id: 1, brain: 'b', runs: 8, seed: 3, courseStart: 0, courses: ['{}'] });
+    expect(practice).toHaveBeenLastCalledWith('b', 8, 3, 0, { courses: ['{}'], dataset: '', shake: 2 });
+    handle({
+      type: 'practice',
+      id: 2,
+      brain: 'b',
+      runs: 8,
+      seed: 3,
+      courseStart: 0,
+      courses: ['{}'],
+      dataset: 'd',
+      shake: 1,
+    });
+    expect(practice).toHaveBeenLastCalledWith('b', 8, 3, 0, { courses: ['{}'], dataset: 'd', shake: 1 });
+    handle({ type: 'practice', id: 3, brain: 'b', runs: 8, seed: 3, courseStart: 0, courses: [] });
+    expect(post).toHaveBeenLastCalledWith({ type: 'error', id: -1, message: 'invalid request' });
+  });
+
+  it('practises on real courses through the harness worker', async () => {
+    const h = await makeHandle();
+    const course = h.store.getState().layout;
+    const client = (h.game as unknown as { d: { trainer: TrainerClient } }).d.trainer;
+    const r = await client.practice(h.store.getState().slots[0]?.brain ?? '', 8, 1, 0, {
+      courses: [
+        course
+          .replace(
+            '"objects":[]',
+            '"objects":[{"id":1,"kind":"ball","x":4.5,"z":4.5},{"id":2,"kind":"home_pad","x":15.5,"z":15.5}]',
+          )
+          .replace('"next_id":1', '"next_id":3'),
+      ],
+      dataset: '',
+      shake: 2,
+    });
+    expect(r.runs).toBe(8);
   });
 
   it('client resolves practice jobs', async () => {
