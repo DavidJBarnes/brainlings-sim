@@ -4,7 +4,7 @@ mod common;
 
 use brainlings_sim::sensors::OBS_SIZE;
 use brainlings_sim::{dataset_append, Session, Trainer, MODE_TRY};
-use common::{expert, FETCH_ARENA};
+use common::{expert, fetch_rate, path_expert, FETCH_ARENA, WALLED_ARENA};
 
 const DEMOS: u32 = 10;
 const TRIES: u32 = 50;
@@ -69,4 +69,19 @@ fn scripted_expert_fetch_is_learned() {
     }
     println!("scripted-expert fetch success: {successes}/{TRIES}");
     assert!(successes * 100 >= TRIES * 80, "success {successes}/{TRIES}");
+}
+
+/// Walled course from playtest course A (#40): home in a pocket behind a wall row, so the
+/// Brainling has to go around walls. Run with the falsification job; the floor guards against
+/// regressions (results are deterministic per seed).
+#[test]
+fn scripted_expert_walled_fetch() {
+    let seed: u32 = std::env::var("BRAINLINGS_SEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(7);
+    let (ok, failed_demos) = fetch_rate(WALLED_ARENA, path_expert, DEMOS, TRIES, seed);
+    println!("walled fetch success: {ok}/{TRIES}");
+    assert_eq!(failed_demos, 0, "the path-following expert must deliver every demo");
+    assert!(ok * 2 >= TRIES, "walled fetch {ok}/{TRIES} fell below 50%");
 }
