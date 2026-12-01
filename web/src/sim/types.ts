@@ -1,9 +1,19 @@
 import { z } from 'zod';
 
 /** Placeable object kinds, matching the Rust `ObjectKind` JSON names. */
-export const ObjectKindSchema = z.enum(['wall', 'ball', 'home_pad', 'spooky']);
+export const ObjectKindSchema = z.enum(['wall', 'ball', 'home_pad', 'spooky', 'door']);
 /** A placeable object kind. */
 export type ObjectKind = z.infer<typeof ObjectKindSchema>;
+
+/** Ball colours, matching the Rust `Colour` JSON names. */
+export const ColourSchema = z.enum(['red', 'blue', 'green', 'yellow']);
+/** A ball colour. */
+export type Colour = z.infer<typeof ColourSchema>;
+
+/** Drop-point symbols, matching the Rust `Symbol` JSON names. */
+export const PadSymbolSchema = z.enum(['star', 'moon', 'heart', 'sun']);
+/** A drop-point symbol. */
+export type PadSymbol = z.infer<typeof PadSymbolSchema>;
 
 /** Schema for one placed object. */
 export const WorldObjectSchema = z.object({
@@ -11,6 +21,12 @@ export const WorldObjectSchema = z.object({
   kind: ObjectKindSchema,
   x: z.number(),
   z: z.number(),
+  /** Ball colour (the sim leaves out the default). */
+  colour: ColourSchema.default('red'),
+  /** Drop-point symbol (the sim leaves out the default). */
+  symbol: PadSymbolSchema.default('star'),
+  /** Whether a door is open (the sim leaves out `false`). */
+  open: z.boolean().default(false),
 });
 /** One placed object (center position in sim units). */
 export type WorldObject = z.infer<typeof WorldObjectSchema>;

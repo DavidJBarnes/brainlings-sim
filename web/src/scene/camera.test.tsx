@@ -63,7 +63,17 @@ describe('view math', () => {
 
   it('knows when the Brainling is hidden', () => {
     const world = {
-      objects: [{ id: 1, kind: 'wall' as const, x: 10.5, z: 8.5 }],
+      objects: [
+        {
+          id: 1,
+          kind: 'wall' as const,
+          x: 10.5,
+          z: 8.5,
+          colour: 'red' as const,
+          symbol: 'star' as const,
+          open: false,
+        },
+      ],
       brainling: { x: 10.5, z: 10, heading: 0, holding: null, last_action: 'wait' },
       avatar: { x: 3, z: 17, heading: 0 },
       next_id: 2,
@@ -72,6 +82,20 @@ describe('view math', () => {
     expect(brainlingHidden([0.5, 0.6, 8], 0.5, 0, world)).toBe(true);
     expect(brainlingHidden([0.5, 30, 8], 0.5, 0, world)).toBe(false);
     expect(brainlingHidden([0.5, 0.5, 30], 0.5, 9, { ...world, objects: [] })).toBe(true); // boundary wall
+    // A closed door hides the Brainling like a wall; an open one doesn't.
+    const door = {
+      id: 1,
+      kind: 'door' as const,
+      x: 10.5,
+      z: 8.5,
+      colour: 'red' as const,
+      symbol: 'star' as const,
+      open: false,
+    };
+    expect(brainlingHidden([0.5, 0.6, 8], 0.5, 0, { ...world, objects: [door] })).toBe(true);
+    expect(brainlingHidden([0.5, 0.6, 8], 0.5, 0, { ...world, objects: [{ ...door, open: true }] })).toBe(
+      false,
+    );
     expect(BORDER).toHaveLength(4);
   });
 });

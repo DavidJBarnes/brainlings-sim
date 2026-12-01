@@ -11,7 +11,8 @@ export type Cue =
   | 'step'
   | 'grunt'
   | 'confused'
-  | 'tick';
+  | 'tick'
+  | 'door';
 
 /** The subset of Web Audio the synth needs. */
 export interface AudioLike {
@@ -48,6 +49,11 @@ export const SFX_BOOST = 3;
 
 /** Note recipes per cue. */
 export const RECIPES: Record<Cue, Note[]> = {
+  door: [
+    { from: 220, to: 330, at: 0, dur: 0.22, type: 'sawtooth', vol: 0.08 },
+    { from: 660, to: 660, at: 0.2, dur: 0.12, type: 'triangle' },
+    { from: 880, to: 880, at: 0.3, dur: 0.2, type: 'triangle' },
+  ],
   'learn-done': [{ from: 400, to: 1200, at: 0, dur: 0.35, type: 'sine' }],
   grab: [{ from: 900, to: 500, at: 0, dur: 0.08, type: 'triangle' }],
   drop: [{ from: 180, to: 80, at: 0, dur: 0.18, type: 'sine' }],

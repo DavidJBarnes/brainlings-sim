@@ -28,7 +28,7 @@ export interface PracticeChunk {
   /** Share of runs that touched a trap (0–1). */
   traps: number;
 }
-import type { Mode, ObjectKind, World } from '../sim/types';
+import type { Colour, Mode, ObjectKind, PadSymbol, World } from '../sim/types';
 import { DEFAULT_VIEW, type View } from '../scene/view';
 
 /** UI-facing application state. */
@@ -37,6 +37,10 @@ export interface UiState {
   mode: Mode;
   /** Selected Build palette object. */
   palette: ObjectKind;
+  /** Colour for new balls in Build. */
+  ballColour: Colour;
+  /** Symbol for new home pads in Build. */
+  padSymbol: PadSymbol;
   /** The three Brainling slots. */
   slots: (Slot | null)[];
   /** Index of the active slot. */
@@ -106,6 +110,8 @@ export function createAppStore(
   return createStore<UiState>(() => ({
     mode: 'build',
     palette: 'ball',
+    ballColour: 'red',
+    padSymbol: 'star',
     saveOk: true,
     training: false,
     recording: false,
