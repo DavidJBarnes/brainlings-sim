@@ -4,6 +4,7 @@ import { GameContext, type GameHandle } from './scene/GameContext';
 import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
 import { ControlsFooter } from './ui/ControlsFooter';
+import { GoalChip, GoalReview } from './ui/Goal';
 import { Confetti, Thinking } from './ui/Overlays';
 import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
@@ -22,6 +23,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
           <div>
             <TopBar />
+            <GoalChip />
             <Thinking />
           </div>
           <div className="flex flex-col items-center">
@@ -32,6 +34,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
           </div>
         </div>
         <ResultModal />
+        <GoalReview />
         <Notice />
         <Confetti />
         <SlotPanel />

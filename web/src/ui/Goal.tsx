@@ -1,0 +1,149 @@
+import { useGame, useUi } from '../scene/GameContext';
+import {
+  DEFAULT_GOAL,
+  cycleDoor,
+  describeCondition,
+  goalIcons,
+  joinWithNext,
+  removeCondition,
+} from '../state/goal';
+
+/** The course's goal at a glance, under the logo. */
+export function GoalChip() {
+  const goal = useUi((s) => s.world.goal ?? DEFAULT_GOAL);
+  const mode = useUi((s) => s.mode);
+  if (mode === 'practice') return null;
+  return (
+    <div
+      className="pointer-events-none ml-3 mt-1 inline-block rounded-full bg-white/85 px-3 py-1 text-sm font-bold text-sky-900 shadow"
+      aria-label="Course goal"
+      title="This course's goal"
+    >
+      🎯 {goalIcons(goal)}
+    </div>
+  );
+}
+
+const LINK = 'text-sm font-bold text-sky-700 underline';
+
+/** Review of a demonstrated goal: the steps in plain words, editable, then saved to the course. */
+export function GoalReview() {
+  const { game } = useGame();
+  const review = useUi((s) => s.goalReview);
+  const objects = useUi((s) => s.world.objects);
+  const doors = objects.filter((o) => o.kind === 'door').map((o) => o.id);
+  if (!review) return null;
+  const { goal } = review;
+  const doorName = (id: number) => `door ${doors.indexOf(id) + 1}`;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 flex items-center justify-center p-4">
+      <div
+        role="dialog"
+        aria-label="Your goal"
+        className="pointer-events-auto w-full max-w-md rounded-3xl bg-white/95 p-5 shadow-2xl ring-4 ring-amber-300"
+      >
+        <h2 className="text-center font-display text-2xl font-extrabold text-sky-900">🎯 Your goal</h2>
+        {goal ? (
+          <ol className="my-3 flex flex-col gap-3">
+            {goal.rules.map((rule, r) => {
+              const last = r === goal.rules.length - 1;
+              return (
+                <li key={r} className="rounded-2xl bg-sky-50 p-3">
+                  <p className="mb-1 text-xs font-extrabold uppercase text-sky-700">Step {r + 1}</p>
+                  <ul className="flex flex-col gap-1">
+                    {rule.when.map((c, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2 text-slate-800">
+                        <span>{describeCondition(c)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${describeCondition(c)}`}
+                          className="rounded-full px-2 text-lg active:scale-90"
+                          onClick={() => {
+                            game.editGoal(removeCondition(goal, r, i));
+                          }}
+                        >
+                          🗑️
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {last ? (
+                    <p className="mt-1 font-extrabold text-amber-700">→ 🏆 You win!</p>
+                  ) : (
+                    rule.then.type === 'open_door' && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <span className="font-extrabold text-teal-700">
+                          → 🚪 opens {doorName(rule.then.door)}
+                        </span>
+                        {doors.length > 1 && (
+                          <button
+                            type="button"
+                            className={LINK}
+                            onClick={() => {
+                              game.editGoal(cycleDoor(goal, r, doors));
+                            }}
+                          >
+                            another door
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={LINK}
+                          onClick={() => {
+                            game.editGoal(joinWithNext(goal, r));
+                          }}
+                        >
+                          no door
+                        </button>
+                      </div>
+                    )
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="my-3 text-center text-slate-700">
+            Nothing landed on a home. Drive a ball onto a home pad, then press ✅.
+          </p>
+        )}
+        <div className="flex flex-col items-center gap-2">
+          {goal && (
+            <button
+              type="button"
+              className="w-full rounded-2xl bg-amber-400 px-4 py-3 text-lg font-extrabold text-amber-950 shadow active:scale-95"
+              onClick={() => {
+                game.saveGoal();
+              }}
+            >
+              ✅ Save goal
+            </button>
+          )}
+          <button
+            type="button"
+            className={
+              goal
+                ? LINK
+                : 'w-full rounded-2xl bg-sky-500 px-4 py-3 text-lg font-extrabold text-white shadow active:scale-95'
+            }
+            onClick={() => {
+              game.startGoal();
+            }}
+          >
+            🔁 Show it again
+          </button>
+          <button
+            type="button"
+            className={LINK}
+            onClick={() => {
+              game.closeGoalReview();
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

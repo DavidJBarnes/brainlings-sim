@@ -31,6 +31,38 @@ export const WorldObjectSchema = z.object({
 /** One placed object (center position in sim units). */
 export type WorldObject = z.infer<typeof WorldObjectSchema>;
 
+/** A goal condition: a ball of a colour resting on a home pad with a symbol. */
+export const ConditionSchema = z.object({
+  type: z.literal('ball_on_pad'),
+  colour: ColourSchema,
+  symbol: PadSymbolSchema,
+});
+/** A goal condition. */
+export type Condition = z.infer<typeof ConditionSchema>;
+
+/** What a goal rule does when it fires. */
+export const EffectSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('open_door'), door: z.number().int() }),
+  z.object({ type: z.literal('complete') }),
+]);
+/** A goal effect. */
+export type Effect = z.infer<typeof EffectSchema>;
+
+/** One goal rule: when every condition holds, the effect happens. */
+export const RuleSchema = z.object({ when: z.array(ConditionSchema), then: EffectSchema });
+/** A goal rule. */
+export type Rule = z.infer<typeof RuleSchema>;
+
+/** A course goal: rules that fire in order, the last completing the course (Rust `Goal`). */
+export const GoalSchema = z.object({ rules: z.array(RuleSchema) });
+/** A course goal. */
+export type Goal = z.infer<typeof GoalSchema>;
+
+/** Parses a goal from JSON. */
+export function parseGoal(json: string): Goal {
+  return GoalSchema.parse(JSON.parse(json));
+}
+
 /** Schema for the full world JSON produced by `Session.world_json()`. */
 export const WorldSchema = z.object({
   objects: z.array(WorldObjectSchema),
@@ -43,6 +75,10 @@ export const WorldSchema = z.object({
   }),
   avatar: z.object({ x: z.number(), z: z.number(), heading: z.number() }),
   next_id: z.number().int(),
+  /** The course goal; absent means the default fetch goal. */
+  goal: GoalSchema.optional(),
+  /** How many goal rules have fired. */
+  progress: z.number().int().default(0),
 });
 /** The full world state. */
 export type World = z.infer<typeof WorldSchema>;

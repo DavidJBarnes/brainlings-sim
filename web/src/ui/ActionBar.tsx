@@ -1,4 +1,5 @@
-import type { Colour, ObjectKind, PadSymbol } from '../sim/types';
+import type { ObjectKind } from '../sim/types';
+import { COLOURS, SYMBOLS } from '../state/goal';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from './IconButton';
 import { PracticePanel } from './PracticePanel';
@@ -15,22 +16,6 @@ const PALETTE: { kind: ObjectKind; icon: string; label: string; tip: string }[] 
     tip: 'Door: a wall that opens when a goal step is done (up to 6)',
   },
   { kind: 'spooky', icon: '👻', label: 'Spooky', tip: 'Spooky block: something to stay away from' },
-];
-
-/** Ball colours with their palette icon. */
-export const COLOURS: { colour: Colour; icon: string; label: string }[] = [
-  { colour: 'red', icon: '🔴', label: 'Red' },
-  { colour: 'blue', icon: '🔵', label: 'Blue' },
-  { colour: 'green', icon: '🟢', label: 'Green' },
-  { colour: 'yellow', icon: '🟡', label: 'Yellow' },
-];
-
-/** Home-pad symbols with their palette icon. */
-export const SYMBOLS: { symbol: PadSymbol; icon: string; label: string }[] = [
-  { symbol: 'star', icon: '⭐', label: 'Star' },
-  { symbol: 'moon', icon: '🌙', label: 'Moon' },
-  { symbol: 'heart', icon: '💗', label: 'Heart' },
-  { symbol: 'sun', icon: '☀️', label: 'Sun' },
 ];
 
 /** Small round choice button for a colour or symbol. */
@@ -69,6 +54,7 @@ export function ActionBar() {
   const ballColour = useUi((s) => s.ballColour);
   const padSymbol = useUi((s) => s.padSymbol);
   const recording = useUi((s) => s.recording);
+  const goalSetting = useUi((s) => s.goalSetting);
   const tryActive = useUi((s) => s.tryActive);
   const training = useUi((s) => s.training);
   const helped = useUi((s) => s.helped);
@@ -122,11 +108,54 @@ export function ActionBar() {
               {p.kind === 'ball' ? ballIcon : p.icon}
             </IconButton>
           ))}
+          <span className="mx-1 w-px self-stretch bg-white/60" aria-hidden />
+          <IconButton
+            label="Set goal"
+            caption="Set goal"
+            tip="Set goal: show your Brainling what it should do on this course"
+            side="top"
+            onClick={() => {
+              game.startGoal();
+            }}
+          >
+            🎯
+          </IconButton>
         </div>
       </div>
     );
   }
   if (mode === 'practice') return <PracticePanel />;
+  if (mode === 'teach' && goalSetting) {
+    return (
+      <div className="flex items-center gap-2">
+        <p className="rounded-2xl bg-white/90 px-3 py-2 text-center text-sm font-bold text-sky-900 shadow">
+          🎯 Show the goal: drive and put the balls where they belong
+        </p>
+        <IconButton
+          label="That's the goal"
+          caption="That's the goal!"
+          tip="Done showing: see the goal in words"
+          side="top"
+          onClick={() => {
+            game.goalDone();
+          }}
+        >
+          ✅
+        </IconButton>
+        <IconButton
+          label="Cancel goal"
+          caption="Cancel"
+          tip="Stop setting the goal"
+          side="top"
+          onClick={() => {
+            game.setMode('build');
+          }}
+        >
+          ✖️
+        </IconButton>
+      </div>
+    );
+  }
   if (mode === 'teach') {
     return (
       <div className="flex items-center gap-2">

@@ -9,6 +9,7 @@ const at = (x: number, z: number, holding: number | null = null): Frame => ({
     brainling: { x, z, heading: 0, holding, last_action: 'wait' },
     avatar: { x: 1, z: 1, heading: 0 },
     next_id: 1,
+    progress: 0,
   }),
 });
 const info = (action: number, autonomous = false, grabbed = false, dropped = false) => ({

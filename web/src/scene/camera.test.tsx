@@ -77,6 +77,7 @@ describe('view math', () => {
       brainling: { x: 10.5, z: 10, heading: 0, holding: null, last_action: 'wait' },
       avatar: { x: 3, z: 17, heading: 0 },
       next_id: 2,
+      progress: 0,
     };
     // Low camera on the near side, looking through the wall at (10.5, 10).
     expect(brainlingHidden([0.5, 0.6, 8], 0.5, 0, world)).toBe(true);
