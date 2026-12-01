@@ -469,10 +469,7 @@ impl Session {
     /// way training shakes it (`shake`: 0 none, 1 jitter, 2 mirrored or rotated and jittered), so
     /// the kid watches the same variety the Brainling practises on. [`Session::end_try`] restores it.
     pub fn begin_attempt(&mut self, shake: u8) {
-        if self.before_try.is_none() {
-            self.before_try = Some(self.world.clone());
-        }
-        let course = self.before_try.clone().unwrap_or_else(|| self.world.clone());
+        let course = self.before_try.get_or_insert_with(|| self.world.clone()).clone();
         self.world = shake::shake_up(&course, shake::Shake::from_level(shake), &mut self.rng);
         self.world.brainling.last_action = Action::Wait;
         self.wait_streak = 0;
