@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SlotSchema } from './brainlingFile';
+import { CourseSchema } from './courses';
 import type { KV } from './kv';
 
 const STATE_KEY = 'brainlings-state-v1';
@@ -9,6 +10,8 @@ export const SavedStateSchema = z.object({
   slots: z.array(SlotSchema.nullable()).length(3),
   activeSlot: z.number().int().min(0).max(2),
   world: z.string(),
+  /** Courses the kid saved. */
+  courses: z.array(CourseSchema).default([]),
   settings: z.object({
     muted: z.boolean(),
     glow: z.boolean(),

@@ -39,6 +39,7 @@ describe('persistence', () => {
     slots: [slot, null, null],
     activeSlot: 0,
     world: '{}',
+    courses: [{ id: 'c1', name: 'Maze', layout: '{}', savedAt: '2026-12-01T00:00:00Z' }],
     settings: { muted: true, glow: false, pads: true, tryTicks: 300 },
   };
 

@@ -1,0 +1,165 @@
+import { useState } from 'react';
+import { useGame, useUi } from '../scene/GameContext';
+import { parseWorld } from '../sim/types';
+import { courseGoal, goalIcons } from '../state/goal';
+import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
+
+const BIG = 'rounded-xl bg-sky-500 px-3 py-2 font-bold text-white shadow active:scale-95 disabled:opacity-40';
+const SMALL = 'rounded-full px-2 text-lg active:scale-90';
+
+/** The goal of a course layout as icons, or nothing when it can't be read. */
+function goalOf(layout: string): string {
+  try {
+    return goalIcons(courseGoal(parseWorld(layout)));
+  } catch {
+    return '';
+  }
+}
+
+/** One course row: name, goal, Load; saved courses can be renamed and deleted. */
+function CourseRow({ course, starter }: { course: Course; starter: boolean }) {
+  const { game } = useGame();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(course.name);
+  const [error, setError] = useState(false);
+  return (
+    <li className="flex items-center gap-2 rounded-2xl bg-sky-50 p-2">
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <form
+            className="flex gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              game.renameCourse(course.id, name);
+              setEditing(false);
+            }}
+          >
+            <input
+              aria-label={`New name for ${course.name}`}
+              className="min-w-0 flex-1 rounded-lg border-2 border-sky-300 px-2"
+              maxLength={MAX_COURSE_NAME}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+            />
+            <button type="submit" aria-label="Save name" className={SMALL}>
+              ✔️
+            </button>
+          </form>
+        ) : (
+          <p className="truncate font-bold text-sky-900">
+            {starter && '⭐ '}
+            {course.name}
+          </p>
+        )}
+        <p className="text-sm text-slate-600">🎯 {goalOf(course.layout)}</p>
+        {error && <p className="text-sm font-bold text-red-600">This course can’t be loaded.</p>}
+      </div>
+      {!starter && !editing && (
+        <>
+          <button
+            type="button"
+            aria-label={`Rename ${course.name}`}
+            className={SMALL}
+            onClick={() => {
+              setName(course.name);
+              setEditing(true);
+            }}
+          >
+            ✏️
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete ${course.name}`}
+            className={SMALL}
+            onClick={() => {
+              game.deleteCourse(course.id);
+            }}
+          >
+            🗑️
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        aria-label={`Load ${course.name}`}
+        className={BIG}
+        onClick={() => {
+          setError(!game.loadCourse(course.id));
+        }}
+      >
+        ▶️
+      </button>
+    </li>
+  );
+}
+
+/** The course library: save the current course, load a starter or a saved one. */
+export function CoursePanel() {
+  const { game, store } = useGame();
+  const open = useUi((s) => s.coursesOpen);
+  const courses = useUi((s) => s.courses);
+  const [name, setName] = useState('');
+  if (!open) return null;
+  const close = () => {
+    store.setState({ coursesOpen: false });
+  };
+  return (
+    <div className="fixed inset-0 flex items-center justify-center bg-sky-900/30 p-4" onClick={close}>
+      <div
+        role="dialog"
+        aria-label="Courses"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl"
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-display text-2xl font-extrabold text-sky-900">🗺️ Courses</h2>
+          <button type="button" aria-label="Close" className="text-2xl" onClick={close}>
+            ✖️
+          </button>
+        </div>
+        <form
+          className="mb-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            game.saveCourse(name);
+            setName('');
+          }}
+        >
+          <input
+            aria-label="Course name"
+            className="min-w-0 flex-1 rounded-xl border-2 border-sky-300 px-3 py-2"
+            maxLength={MAX_COURSE_NAME}
+            placeholder="Name this course"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+            }}
+          />
+          <button type="submit" className={BIG} disabled={!name.trim()}>
+            💾 Save
+          </button>
+        </form>
+        <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Your courses</h3>
+        {courses.length === 0 ? (
+          <p className="mb-3 text-sm text-slate-500">None yet. Build one, then save it here.</p>
+        ) : (
+          <ul className="mb-3 flex flex-col gap-2">
+            {courses.map((c) => (
+              <CourseRow key={c.id} course={c} starter={false} />
+            ))}
+          </ul>
+        )}
+        <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Starter courses</h3>
+        <ul className="flex flex-col gap-2">
+          {STARTERS.map((c) => (
+            <CourseRow key={c.id} course={c} starter />
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}

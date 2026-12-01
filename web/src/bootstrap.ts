@@ -100,6 +100,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     tryLimit: saved?.settings.tryTicks ?? TRY_TICKS,
   });
   session.brain_load(slots[activeSlot]?.brain ?? '');
+  store.setState({ courses: saved?.courses ?? [] });
   if (upgraded) store.setState({ notice: UPGRADE_NOTICE });
 
   const log = new EventLog(env.kv, {
@@ -152,6 +153,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       s.slots === p.slots &&
       s.activeSlot === p.activeSlot &&
       s.layout === p.layout &&
+      s.courses === p.courses &&
       s.muted === p.muted &&
       s.glow === p.glow &&
       s.padsOpen === p.padsOpen &&
@@ -163,6 +165,7 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
       slots: s.slots,
       activeSlot: s.activeSlot,
       world: s.layout,
+      courses: s.courses,
       settings: { muted: s.muted, glow: s.glow, pads: s.padsOpen, tryTicks: s.tryLimit },
     }).then((ok) => {
       store.setState({ saveOk: ok });
