@@ -34,9 +34,9 @@ test('build, teach, train, try', async ({ page }) => {
   await page.waitForFunction(() => Boolean((window as unknown as Hooks).__brainlings?.hooks.cellToScreen));
 
   // Build: a ball ahead of the Brainling and a home pad further on.
-  await page.getByRole('button', { name: 'Ball' }).click();
+  await page.getByRole('button', { name: 'Ball', exact: true }).click();
   await clickCell(page, 12, 10);
-  await page.getByRole('button', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
   await clickCell(page, 15, 12);
   await expect.poll(() => countEvents(page, 'world_edit')).toBe(2);
 

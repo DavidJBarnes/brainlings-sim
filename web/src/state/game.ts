@@ -552,13 +552,22 @@ export class Game {
       });
   }
 
-  /** Build: tap a cell to place the selected object or remove what is there. */
+  /** Build: tap a cell to place the selected object, restyle a ball or pad there to the selected
+   *  colour or symbol, or remove what is there. */
   tapCell(cx: number, cz: number): void {
     if (this.s.mode !== 'build') return;
-    const occupied = this.s.world.objects.some((o) => Math.floor(o.x) === cx && Math.floor(o.z) === cz);
-    const op = occupied
-      ? { op: 'remove', x: cx, z: cz }
-      : { op: 'place', kind: this.s.palette, x: cx, z: cz };
+    const { palette, ballColour, padSymbol } = this.s;
+    const here = this.s.world.objects.find((o) => Math.floor(o.x) === cx && Math.floor(o.z) === cz);
+    let op: Record<string, unknown>;
+    if (!here) {
+      op = { op: 'place', kind: palette, x: cx, z: cz, colour: ballColour, symbol: padSymbol };
+    } else if (palette === 'ball' && here.kind === 'ball' && here.colour !== ballColour) {
+      op = { op: 'restyle', x: cx, z: cz, colour: ballColour };
+    } else if (palette === 'home_pad' && here.kind === 'home_pad' && here.symbol !== padSymbol) {
+      op = { op: 'restyle', x: cx, z: cz, symbol: padSymbol };
+    } else {
+      op = { op: 'remove', x: cx, z: cz };
+    }
     if (this.edit(op)) this.log('world_edit', op);
   }
 

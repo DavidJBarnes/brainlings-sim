@@ -9,7 +9,7 @@ import { Avatar } from './Avatar';
 import { Brainling, groundPoint } from './Brainling';
 import { toThree } from './coords';
 import { useGame } from './GameContext';
-import { Objects } from './Objects';
+import { BALL_COLOURS, Objects, symbolShape } from './Objects';
 import { Rays, senseTargets } from './Rays';
 import { World3D, type DebugHooks } from './World3D';
 
@@ -74,6 +74,59 @@ describe('Objects', () => {
     await r.advanceFrames(1, 0.016);
     expect(r.scene.findAll((n) => n.type === 'Mesh').length).toBeGreaterThan(5);
     await r.unmount();
+  });
+});
+
+describe('Objects: properties and doors', () => {
+  it('colours balls, draws pad symbols and sinks doors when they open', async () => {
+    const h = await makeHandle();
+    const pads = ['star', 'moon', 'heart'] as const;
+    pads.forEach((symbol, i) => {
+      h.store.setState({ palette: 'home_pad', padSymbol: symbol });
+      h.game.tapCell(2 + i * 4, 2);
+    });
+    h.store.setState({ palette: 'ball', ballColour: 'blue' });
+    h.game.tapCell(12, 12);
+    h.store.setState({ palette: 'door' });
+    h.game.tapCell(3, 15);
+    const r = await render(h, <Objects />);
+    await r.advanceFrames(2, 0.016);
+    for (const symbol of pads) expect(r.scene.findByProps({ name: `symbol-${symbol}` })).toBeTruthy();
+    // Restyling a pad redraws its symbol.
+    await ReactThreeTestRenderer.act(async () => {
+      h.store.setState({ palette: 'home_pad', padSymbol: 'sun' });
+      h.game.tapCell(10, 2);
+      await Promise.resolve();
+    });
+    expect(r.scene.findByProps({ name: 'symbol-sun' })).toBeTruthy();
+    const ball = r.scene.findByProps({ name: 'ball-4' }).instance as Mesh;
+    expect((ball.material as unknown as { color: { getHexString(): string } }).color.getHexString()).toBe(
+      BALL_COLOURS.blue.slice(1),
+    );
+    const door = r.scene.findByProps({ name: 'door-5' }).instance as Group;
+    expect(door.scale.y).toBe(1);
+    // Opening: the door sinks towards the floor over a few frames, then settles.
+    const world = h.store.getState().world;
+    await ReactThreeTestRenderer.act(async () => {
+      h.store.setState({
+        world: { ...world, objects: world.objects.map((o) => (o.id === 5 ? { ...o, open: true } : o)) },
+      });
+      await Promise.resolve();
+    });
+    await r.advanceFrames(1, 0.05);
+    expect(door.scale.y).toBeLessThan(1);
+    expect(door.scale.y).toBeGreaterThan(0.06);
+    await r.advanceFrames(40, 0.1);
+    expect(door.scale.y).toBe(0.06);
+    await r.unmount();
+  });
+
+  it('builds a closed outline for every symbol', () => {
+    for (const symbol of ['star', 'moon', 'heart', 'sun'] as const) {
+      const points = symbolShape(symbol).getPoints(8);
+      expect(points.length).toBeGreaterThan(8);
+      for (const p of points) expect(Math.hypot(p.x, p.y)).toBeLessThan(0.75);
+    }
   });
 });
 

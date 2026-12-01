@@ -17,7 +17,7 @@ export const BORDER: { center: [number, number, number]; half: [number, number, 
   { center: [H, 0.5, 0], half: [0.5, 0.5, ARENA / 2] },
 ];
 
-/** True when any wall, spooky block or boundary wall sits between the camera and the Brainling at (bx, bz). */
+/** True when any wall, spooky block, closed door or boundary wall sits between the camera and the Brainling at (bx, bz). */
 export function brainlingHidden(
   cam: readonly [number, number, number],
   bx: number,
@@ -25,7 +25,7 @@ export function brainlingHidden(
   world: World,
 ): boolean {
   const blocks = world.objects
-    .filter((o) => o.kind === 'wall' || o.kind === 'spooky')
+    .filter((o) => o.kind === 'wall' || o.kind === 'spooky' || (o.kind === 'door' && !o.open))
     .map((o) => ({ center: [...toThree(o.x, o.z)] as [number, number], half: [0.5, 0.5, 0.5] as const }))
     .map((b) => ({ center: [b.center[0], 0.5, b.center[1]] as const, half: b.half }));
   return [...blocks, ...BORDER].some((b) =>

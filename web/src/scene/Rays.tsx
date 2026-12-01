@@ -16,7 +16,9 @@ export function senseTargets(frame: Frame, world: World): ({ x: number; z: numbe
   const b = frame.brainling;
   const balls = frame.balls.filter((o) => o.id !== frame.holding);
   balls.sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
-  const home = world.objects.find((o) => o.kind === 'home_pad');
+  const pads = world.objects.filter((o) => o.kind === 'home_pad');
+  pads.sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
+  const home = pads[0];
   return [balls[0] ?? null, home ?? null];
 }
 
