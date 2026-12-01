@@ -19,6 +19,7 @@ pub mod rng;
 pub mod saliency;
 pub mod sensors;
 pub mod serialize;
+pub mod shake;
 pub mod train;
 pub mod world;
 
