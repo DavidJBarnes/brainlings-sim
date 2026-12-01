@@ -1,4 +1,4 @@
-import type { Colour, Condition, Goal, PadSymbol, Rule } from '../sim/types';
+import type { Colour, Condition, Goal, PadSymbol, Rule, World } from '../sim/types';
 
 /** Ball colours with their icon and name, in palette order. */
 export const COLOURS: { colour: Colour; icon: string; label: string }[] = [
@@ -42,6 +42,22 @@ export function goalIcons(goal: Goal): string {
       return `${when} ${r.then.type === 'complete' ? '🏆' : '🚪'}`;
     })
     .join(' · ');
+}
+
+/** The course's goal, or the default when none was set. */
+export function courseGoal(world: World): Goal {
+  return world.goal ?? DEFAULT_GOAL;
+}
+
+/** True when the course has a ball and a home pad for every condition of its goal. */
+export function goalPossible(world: World): boolean {
+  return courseGoal(world).rules.every((r) =>
+    r.when.every(
+      (c) =>
+        world.objects.some((o) => o.kind === 'ball' && o.colour === c.colour) &&
+        world.objects.some((o) => o.kind === 'home_pad' && o.symbol === c.symbol),
+    ),
+  );
 }
 
 /** The last rule always completes the course. */

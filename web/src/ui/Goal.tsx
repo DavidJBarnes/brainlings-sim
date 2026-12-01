@@ -8,10 +8,13 @@ import {
   removeCondition,
 } from '../state/goal';
 
+const LINK = 'text-sm font-bold text-sky-700 underline';
+
 /** The course's goal at a glance, under the logo. */
 export function GoalChip() {
   const goal = useUi((s) => s.world.goal ?? DEFAULT_GOAL);
   const mode = useUi((s) => s.mode);
+  const progress = useUi((s) => s.goalProgress);
   if (mode === 'practice') return null;
   return (
     <div
@@ -19,12 +22,62 @@ export function GoalChip() {
       aria-label="Course goal"
       title="This course's goal"
     >
-      🎯 {goalIcons(goal)}
+      🎯{' '}
+      {goal.rules.map((rule, i) => (
+        <span key={i} className={i < progress ? 'opacity-50' : ''}>
+          {i > 0 && ' · '}
+          {i < progress && '✅'}
+          {goalIcons({ rules: [rule] })}
+        </span>
+      ))}
     </div>
   );
 }
 
-const LINK = 'text-sm font-bold text-sky-700 underline';
+/** Shown instead of a Try when the course lacks what its goal needs. */
+export function NeedsGoal() {
+  const { game, store } = useGame();
+  const needsGoal = useUi((s) => s.needsGoal);
+  const name = useUi((s) => s.slots[s.activeSlot]?.name ?? 'your Brainling');
+  if (!needsGoal) return null;
+  return (
+    <div className="pointer-events-none fixed inset-0 flex items-center justify-center p-4">
+      <div
+        role="dialog"
+        aria-label="Set a goal first"
+        className="pointer-events-auto w-full max-w-xs rounded-3xl bg-white/95 p-5 text-center shadow-2xl ring-4 ring-amber-300"
+      >
+        <h2 className="font-display text-2xl font-extrabold text-sky-900">🎯 Set a goal first</h2>
+        <p className="my-3 text-slate-700">
+          This course doesn't have what its goal needs. Show {name} what to do here!
+        </p>
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            className="w-full rounded-2xl bg-amber-400 px-4 py-3 text-lg font-extrabold text-amber-950 shadow active:scale-95"
+            onClick={() => {
+              store.setState({ needsGoal: false });
+              game.setMode('build');
+              game.startGoal();
+            }}
+          >
+            🎯 Set goal
+          </button>
+          <button
+            type="button"
+            className={LINK}
+            onClick={() => {
+              store.setState({ needsGoal: false });
+              game.setMode('build');
+            }}
+          >
+            Back to Build
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Review of a demonstrated goal: the steps in plain words, editable, then saved to the course. */
 export function GoalReview() {

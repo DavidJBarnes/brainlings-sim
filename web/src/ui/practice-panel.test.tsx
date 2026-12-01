@@ -66,6 +66,8 @@ describe('Practice entry points', () => {
           total: 0,
           timeUp: false,
           trapped: true,
+          steps: 0,
+          totalSteps: 1,
         },
       });
     });

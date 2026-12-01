@@ -21,6 +21,8 @@ export const EVENT_TYPES = [
   'goal_demo',
   'goal_set',
   'goal_cancel',
+  'goal_missing',
+  'goal_step',
   'export',
   'import',
 ] as const;

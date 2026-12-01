@@ -3,7 +3,7 @@ import type { Slot } from '../storage/brainlingFile';
 
 /** How a finished Try went (shown in the result modal). */
 export interface TryResult {
-  /** A ball landed on the home pad. */
+  /** The course's goal was reached. */
   delivered: boolean;
   /** The kid took the wheel at least once. */
   helped: boolean;
@@ -17,6 +17,10 @@ export interface TryResult {
   timeUp: boolean;
   /** The Brainling touched a trap. */
   trapped: boolean;
+  /** Goal steps done. */
+  steps: number;
+  /** Goal steps in all. */
+  totalSteps: number;
 }
 
 /** How one practice chunk went. */
@@ -67,6 +71,10 @@ export interface UiState {
   recording: boolean;
   /** The kid is demonstrating the course's goal (in Teach). */
   goalSetting: boolean;
+  /** How many goal steps are done right now (Teach and Try). */
+  goalProgress: number;
+  /** Try was asked for on a course that lacks what its goal needs. */
+  needsGoal: boolean;
   /** The goal proposed by a demonstration, open for review; `goal: null` when nothing was achieved. */
   goalReview: { goal: Goal | null } | null;
   /** A Try is in progress. */
@@ -120,6 +128,8 @@ export function createAppStore(
     training: false,
     recording: false,
     goalSetting: false,
+    goalProgress: 0,
+    needsGoal: false,
     goalReview: null,
     tryActive: false,
     praiseFrames: 0,

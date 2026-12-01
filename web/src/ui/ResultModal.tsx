@@ -17,10 +17,10 @@ function Stars({ filled }: { filled: number }) {
 /** Title and message for a result. */
 function copy(result: TryResult, name: string): { title: string; message: string } {
   if (result.delivered && !result.helped)
-    return { title: 'Trick completed!', message: `${name} did it all by itself!` };
+    return { title: 'Goal reached!', message: `${name} did it all by itself!` };
   if (result.delivered) {
     return {
-      title: 'Trick completed!',
+      title: 'Goal reached!',
       message: `${name} did it with your help. It's learning from what you did.`,
     };
   }
@@ -76,6 +76,11 @@ export function ResultModal() {
           </>
         )}
         <p className="my-3 text-slate-700">{message}</p>
+        {!result.delivered && result.totalSteps > 1 && (
+          <p className="-mt-2 mb-3 text-sm font-bold text-sky-800">
+            Steps done: {result.steps} of {result.totalSteps}
+          </p>
+        )}
         <div className="flex flex-col items-center gap-2">
           {solo ? (
             <button

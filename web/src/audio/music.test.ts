@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fakeAudio, makeHandle } from '../test/harness';
+import { fakeAudio, makeHandle, seedGoal } from '../test/harness';
 import { STEP_SECONDS, browserTimer, createMusic, degreeHz, type Timer } from './music';
 
 /** A timer whose ticks the test fires by hand. */
@@ -83,6 +83,7 @@ describe('music', () => {
 
   it('plays during Try and follows the speaker toggle', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     expect(h.music.audible).toBe(false);
     h.game.setMode('try');
     expect(h.music.audible).toBe(true);

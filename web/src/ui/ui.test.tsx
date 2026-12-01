@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { makeHandle, until, withGame } from '../test/harness';
+import { makeHandle, seedGoal, until, withGame } from '../test/harness';
 import { exportSlot } from '../storage/brainlingFile';
 import { ActionBar } from './ActionBar';
 import { ControlPad } from './ControlPad';
@@ -95,6 +95,7 @@ describe('ActionBar', () => {
 
   it('shows only Stop during a Try, captioned for help, and nothing between Tries', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     act(() => {
       h.game.setMode('try');
       h.game.tick();

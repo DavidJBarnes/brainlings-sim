@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { makeHandle, withGame } from '../test/harness';
+import { makeHandle, seedGoal, withGame } from '../test/harness';
 import { ActionBar } from './ActionBar';
 import { TryTimer } from './TryTimer';
 
@@ -36,6 +36,7 @@ describe('TryTimer', () => {
 
   it('sits next to Stop during a Try', async () => {
     const h = await makeHandle();
+    seedGoal(h);
     act(() => {
       h.game.setMode('try');
     });
