@@ -38,7 +38,7 @@ impl Avatar {
 pub fn apply(world: &mut World, action: Action) {
     let a = &world.avatar;
     let (x, z, h) = next_pose(a.x, a.z, a.heading, action);
-    if !world.blocked(x, z, BODY_RADIUS, Body::Avatar) {
+    if let Some((x, z)) = world.slide(a.x, a.z, x, z, Body::Avatar) {
         world.avatar = Avatar::new(x, z, h);
     }
 }
@@ -60,5 +60,13 @@ mod tests {
         w.avatar = Avatar::new(0.4, 5.0, std::f32::consts::PI);
         apply(&mut w, Action::Forward);
         assert!((w.avatar.x - 0.4).abs() < 1e-6);
+        // Walking into the edge at an angle slides along it.
+        w.avatar = Avatar::new(0.4, 5.0, std::f32::consts::PI * 0.75);
+        apply(&mut w, Action::Forward);
+        assert!((w.avatar.x - 0.4).abs() < 1e-6 && w.avatar.z > 5.0);
+        // In a corner, nothing is free.
+        w.avatar = Avatar::new(0.4, 0.4, std::f32::consts::PI * 1.25);
+        apply(&mut w, Action::Forward);
+        assert_eq!((w.avatar.x, w.avatar.z), (0.4, 0.4));
     }
 }

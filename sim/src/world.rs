@@ -294,6 +294,22 @@ impl World {
         solid || me.overlaps(&other)
     }
 
+    /// Where a body moving from (ox, oz) toward (x, z) ends up: the full step when it is free,
+    /// otherwise a slide along one axis (the larger component first), or `None` when even that
+    /// is blocked. Sliding lets a glancing touch glide past wall corners instead of stopping dead.
+    #[must_use]
+    pub fn slide(&self, ox: f32, oz: f32, x: f32, z: f32, body: Body) -> Option<(f32, f32)> {
+        let x_first = (x - ox).abs() >= (z - oz).abs();
+        let axis = if x_first {
+            [(x, oz), (ox, z)]
+        } else {
+            [(ox, z), (x, oz)]
+        };
+        std::iter::once((x, z))
+            .chain(axis)
+            .find(|&(px, pz)| !self.blocked(px, pz, BODY_RADIUS, body))
+    }
+
     /// Returns true when a loose ball could rest at (x, z) without overlapping
     /// solids, other balls or the avatar.
     #[must_use]
