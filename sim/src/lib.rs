@@ -8,8 +8,11 @@
 
 pub mod avatar;
 pub mod brainling;
+pub mod course;
 pub mod mlp;
+pub mod objective;
 pub mod policy;
+pub mod practice;
 pub mod rng;
 pub mod saliency;
 pub mod sensors;
@@ -66,6 +69,8 @@ pub struct TickResult {
     dropped: bool,
     /// A loose ball rests on the home pad.
     delivered: bool,
+    /// The Brainling is touching a trap (spooky block).
+    trapped: bool,
     /// Per-ray saliency (Try mode; zeros otherwise).
     saliency: Vec<f32>,
     /// Ball and home-pad sense saliency, on the same scale as `saliency`.
@@ -161,6 +166,12 @@ impl TickResult {
     #[must_use]
     pub fn delivered(&self) -> bool {
         self.delivered
+    }
+    /// The Brainling is touching a trap (spooky block).
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn trapped(&self) -> bool {
+        self.trapped
     }
     /// Ball and home-pad sense saliency in `[0, 1]`, on the same scale as the rays.
     #[wasm_bindgen(getter)]
@@ -315,6 +326,7 @@ impl Session {
             grabbed: outcome.grabbed,
             dropped: outcome.dropped,
             delivered: w.ball_on_home(),
+            trapped: objective::trapped(w),
             saliency: influence.rays.to_vec(),
             sense_saliency: influence.senses.to_vec(),
             ray_distances: hits.iter().map(|h| h.distance).collect(),
@@ -483,4 +495,80 @@ pub fn dataset_append(dataset_b64: &str, observations: &[f32], actions: &[u8], k
 pub fn dataset_len(dataset_b64: &str) -> Result<u32, String> {
     let data = serialize::dataset_from_b64(dataset_b64, OBS_SIZE).map_err(|e| e.to_string())?;
     Ok(u32::try_from(data.len()).unwrap_or(u32::MAX))
+}
+
+/// The result of a practice chunk.
+#[wasm_bindgen]
+#[derive(Clone, Debug)]
+pub struct PracticeResult {
+    /// Runs completed.
+    runs: u32,
+    /// Runs that delivered the ball.
+    delivered: u32,
+    /// Runs that touched a trap.
+    trapped: u32,
+    /// The brain after practice, as base64.
+    brain: String,
+}
+
+#[wasm_bindgen]
+impl PracticeResult {
+    /// Runs completed.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn runs(&self) -> u32 {
+        self.runs
+    }
+    /// Runs that delivered the ball.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn delivered(&self) -> u32 {
+        self.delivered
+    }
+    /// Runs that touched a trap.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn trapped(&self) -> u32 {
+        self.trapped
+    }
+    /// The brain after practice, as base64.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn brain(&self) -> String {
+        self.brain.clone()
+    }
+}
+
+/// A Brainling practising the fetch objective on generated courses (runs in the Web Worker).
+#[wasm_bindgen]
+#[derive(Clone, Debug)]
+pub struct Practice {
+    /// The practice state.
+    inner: practice::Practicer,
+}
+
+#[wasm_bindgen]
+impl Practice {
+    /// Starts practising from a brain, sampling with `seed`, on courses numbered from `course_start`.
+    ///
+    /// # Errors
+    /// Returns a message when the brain cannot be decoded.
+    #[wasm_bindgen(constructor)]
+    pub fn new(brain_b64: &str, seed: u32, course_start: u32) -> Result<Practice, String> {
+        let net = serialize::brain_from_b64(brain_b64, &ARCHITECTURE).map_err(|e| e.to_string())?;
+        Ok(Practice {
+            inner: practice::Practicer::new(net, u64::from(seed), u64::from(course_start)),
+        })
+    }
+
+    /// Practises `runs` runs (whole batches of 8) and returns how they went and the new brain.
+    pub fn run(&mut self, runs: u32) -> PracticeResult {
+        let r = self.inner.run(runs);
+        PracticeResult {
+            runs: r.runs,
+            delivered: r.delivered,
+            trapped: r.trapped,
+            brain: serialize::brain_to_b64(self.inner.net()),
+        }
+    }
 }

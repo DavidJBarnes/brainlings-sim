@@ -111,3 +111,85 @@ fn scripted_expert_jittery_fetch() {
     println!("jittery-demo fetch success: {ok}/{TRIES}");
     assert!(ok * 10 >= TRIES * 9, "jittery-demo fetch {ok}/{TRIES} fell below 90%");
 }
+
+/// Scores a brain with the real game (Try rules) on 100 generated courses it has never seen:
+/// (delivered, trapped) counts.
+fn unseen_score(brain: &str) -> (u32, u32) {
+    let (mut ok, mut traps) = (0, 0);
+    for i in 0..100 {
+        let course = brainlings_sim::course::generate(900_000 + i);
+        let mut s = brainlings_sim::Session::new(u32::try_from(i).unwrap());
+        s.load_world(&course.to_json()).unwrap();
+        s.brain_load(brain).unwrap();
+        for _ in 0..600 {
+            let r = s.step(None, None, MODE_TRY).unwrap();
+            if r.delivered() {
+                ok += 1;
+                break;
+            }
+            if r.trapped() {
+                traps += 1;
+                break;
+            }
+        }
+    }
+    (ok, traps)
+}
+
+/// Epic #55: 10 demos on generated training courses, then trial-and-error practice; scored on
+/// 100 unseen courses. Practice must clearly beat the demos alone (navigation, not memorisation).
+#[test]
+fn scripted_expert_unseen_courses_with_practice() {
+    use brainlings_sim::mlp::{Mlp, ARCHITECTURE};
+    use brainlings_sim::practice::Practicer;
+    use brainlings_sim::rng::Pcg32;
+    use brainlings_sim::serialize::brain_to_b64;
+    let seed: u64 = std::env::var("BRAINLINGS_SEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(7);
+    let runs: u32 = std::env::var("BRAINLINGS_PRACTICE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    // Demos: the path-following expert on training courses.
+    let mut dataset = brainlings_sim::train::Dataset::default();
+    let mut course = 10_000;
+    let mut demos = 0;
+    while demos < DEMOS {
+        let mut w = brainlings_sim::course::generate(course);
+        course += 1;
+        let mut frames = Vec::new();
+        for _ in 0..600 {
+            let (obs, _) = brainlings_sim::sensors::observe(&w);
+            let a = path_expert(&w);
+            brainlings_sim::brainling::apply(&mut w, a);
+            frames.push((obs, a));
+            if w.ball_on_home() || brainlings_sim::objective::trapped(&w) {
+                break;
+            }
+        }
+        if w.ball_on_home() {
+            for (obs, a) in &frames {
+                dataset.push(obs, *a, brainlings_sim::train::SampleKind::Demo);
+            }
+            demos += 1;
+        }
+    }
+    let mut rng = Pcg32::new(seed);
+    let mut net = Mlp::new(&ARCHITECTURE, &mut rng);
+    brainlings_sim::train::train(&mut net, &dataset, &mut rng, f64::INFINITY, &mut || 0.0);
+    let (demo_ok, demo_traps) = unseen_score(&brain_to_b64(&net));
+    let mut practice = Practicer::new(net, seed + 1, 500_000);
+    let report = practice.run(runs);
+    let (ok, traps) = unseen_score(&brain_to_b64(practice.net()));
+    println!(
+        "unseen courses: demos only {demo_ok}% (traps {demo_traps}%), after {} practice runs {ok}% (traps {traps}%); practice delivered {}/{}",
+        report.runs, report.delivered, report.runs
+    );
+    // Measured over seeds 7/1/2: demos 39-46% -> practice 49-70%, always +7 points or more.
+    assert!(
+        ok >= demo_ok + 5,
+        "practice must beat demos alone by 5+ points on unseen courses ({demo_ok}% -> {ok}%)"
+    );
+}

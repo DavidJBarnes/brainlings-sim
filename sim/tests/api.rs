@@ -191,3 +191,29 @@ fn a_brainling_never_dithers_left_right_for_long() {
     s.begin_try();
     s.step(None, None, MODE_TRY).unwrap();
 }
+
+#[test]
+fn practice_runs_from_a_brain_and_reports() {
+    use brainlings_sim::Practice;
+    assert!(Practice::new("nope", 1, 0).is_err());
+    let brain = fresh_brain(4);
+    let mut p = Practice::new(&brain, 1, 0).unwrap();
+    let r = p.run(8);
+    assert_eq!(r.runs(), 8);
+    assert!(r.delivered() + r.trapped() <= 8);
+    assert_ne!(r.brain(), brain);
+    // The new brain loads into a session.
+    let mut s = Session::new(1);
+    s.brain_load(&r.brain()).unwrap();
+}
+
+#[test]
+fn tick_reports_traps() {
+    let mut s = Session::new(2);
+    s.edit_world(r#"{"op":"place","kind":"spooky","x":11,"z":9}"#).unwrap();
+    s.edit_world(r#"{"op":"move_brainling","x":10.0,"z":9.5}"#).unwrap();
+    assert!(!s.step(None, None, MODE_BUILD).unwrap().trapped());
+    // Walk into the block: the step that reaches it registers the trap.
+    let trapped = (0..5).any(|_| s.step(Some(0), None, MODE_BUILD).unwrap().trapped());
+    assert!(trapped);
+}
