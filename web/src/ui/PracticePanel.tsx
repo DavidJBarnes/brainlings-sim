@@ -1,5 +1,6 @@
 import { useGame, useUi } from '../scene/GameContext';
-import { PRACTICE_SESSION_RUNS } from '../state/game';
+import { PRACTICE_SESSION_RUNS, layoutPossible } from '../state/game';
+import { courseGoal, goalIcons } from '../state/goal';
 
 /** A tiny success-rate line chart, one point per practice chunk. */
 function Trend({ values }: { values: number[] }) {
@@ -14,11 +15,17 @@ function Trend({ values }: { values: number[] }) {
   );
 }
 
-/** Practice mode: the Brainling trains itself on generated courses while the kid watches it improve. */
+/** Train mode: the Brainling practises this course (and replays saved ones) while the kid watches
+ *  live attempts and the success trend. */
 export function PracticePanel() {
   const { game } = useGame();
   const practicing = useUi((s) => s.practicing);
   const chunks = useUi((s) => s.practiceChunks);
+  const live = useUi((s) => s.liveAttempts);
+  const goal = useUi((s) => courseGoal(s.world));
+  const layout = useUi((s) => s.layout);
+  const courses = useUi((s) => s.courses);
+  const earlier = courses.filter((c) => c.layout !== layout && layoutPossible(c.layout)).length;
   const slot = useUi((s) => s.slots[s.activeSlot]);
   const name = slot?.name ?? 'Your Brainling';
   const total = slot?.practiced ?? 0;
@@ -28,26 +35,37 @@ export function PracticePanel() {
   return (
     <div className="w-72 rounded-3xl bg-white/95 p-4 text-center shadow-xl ring-4 ring-emerald-300">
       <h2 className="font-display text-xl font-extrabold text-sky-900">
-        🏋️ {practicing ? `${name} is practicing` : `${name}'s practice`}
+        🏋️ {practicing ? `${name} is training` : `Train ${name}`}
       </h2>
-      <p className="text-sm text-slate-600">Goal: bring the ball home 🏠, stay away from spooky blocks 👻</p>
+      <p className="text-sm text-slate-600">
+        On this course 🎯 {goalIcons(goal)}
+        {earlier > 0 && `, and ${earlier} saved course${earlier > 1 ? 's' : ''} so it doesn't forget`}
+      </p>
       {practicing && (
         <div className="mx-auto my-2 h-2 w-40 overflow-hidden rounded-full bg-emerald-100" aria-hidden>
           <div className="shimmer h-full w-1/2 rounded-full bg-emerald-400" />
         </div>
       )}
       <p className="font-bold text-slate-800" aria-label="Practice runs">
-        {total.toLocaleString()} practice runs
+        {total.toLocaleString()} training runs
         {practicing && session > 0 ? ` (+${session.toLocaleString()} now)` : ''}
       </p>
       {latest ? (
         <p className="text-sm text-slate-700">
-          Latest: brought it home <strong>{pct(latest.success)}</strong> · traps{' '}
+          Latest: goal reached <strong>{pct(latest.success)}</strong> · ghost touches{' '}
           <strong>{pct(latest.traps)}</strong>
         </p>
       ) : (
-        <p className="text-sm text-slate-500">
-          {practicing ? 'Warming up on new courses…' : 'Ready to practice.'}
+        <p className="text-sm text-slate-500">{practicing ? 'Warming up…' : 'Ready to train.'}</p>
+      )}
+      {live.attempts > 0 && (
+        <p className="text-sm text-slate-700" aria-label="Watched attempts">
+          Watching: reached the goal in {live.wins} of {live.attempts} tries
+        </p>
+      )}
+      {(slot?.teaches ?? 0) === 0 && (
+        <p className="mt-1 rounded-xl bg-amber-100 px-2 py-1 text-sm font-bold text-amber-900">
+          Tip: show it the goal once in 🎓 Teach first. It learns much faster with a head start.
         </p>
       )}
       <div className="my-2 flex justify-center">
@@ -61,7 +79,7 @@ export function PracticePanel() {
             game.stopPractice();
           }}
         >
-          ⏸ Stop practicing
+          ⏸ Stop training
         </button>
       ) : (
         <button
@@ -71,7 +89,7 @@ export function PracticePanel() {
             game.startPractice();
           }}
         >
-          ▶️ Practice more
+          ▶️ Train more
         </button>
       )}
       <p className="mt-1 text-xs text-slate-500">

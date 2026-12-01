@@ -345,3 +345,28 @@ fn trainer_can_stop_after_a_few_epochs() {
     assert!(t.train_for("nope", &data, 10.0, 3).is_err());
     assert!(t.train_for(&brain, "!!", 10.0, 3).is_err());
 }
+
+#[test]
+fn training_attempts_shake_the_course_and_restore_it() {
+    let course = brainlings_sim::course::generate_varied(21).to_json();
+    let mut s = Session::new(3);
+    s.load_world(&course).unwrap();
+    let built = s.world_json();
+    let mut changed = 0;
+    for _ in 0..10 {
+        s.begin_attempt(2);
+        changed += usize::from(s.world_json() != built);
+        s.begin_attempt(2); // a new attempt starts from the course as built, not the last shake
+        s.end_try();
+        assert_eq!(s.world_json(), built);
+    }
+    assert!(changed >= 8);
+    s.begin_attempt(0);
+    assert_eq!(
+        brainlings_sim::world::World::from_json(&s.world_json())
+            .unwrap()
+            .objects,
+        brainlings_sim::world::World::from_json(&built).unwrap().objects
+    );
+    s.end_try();
+}
