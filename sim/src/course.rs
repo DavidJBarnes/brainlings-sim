@@ -24,11 +24,7 @@ fn coord(i: usize) -> f32 {
 #[must_use]
 pub fn blocked_cells(world: &World) -> Grid {
     let mut blocked = [[false; GRID]; GRID];
-    for o in world
-        .objects
-        .iter()
-        .filter(|o| matches!(o.kind, ObjectKind::Wall | ObjectKind::Spooky))
-    {
+    for o in world.objects.iter().filter(|o| o.solid()) {
         for (cx, column) in blocked.iter_mut().enumerate() {
             for (cz, cell) in column.iter_mut().enumerate() {
                 let (x0, z0) = (coord(cx), coord(cz));

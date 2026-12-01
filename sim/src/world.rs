@@ -26,6 +26,8 @@ pub const MAX_HOME_PADS: usize = 3;
 pub const MAX_BALLS: usize = 3;
 /// Maximum number of Walls (excluding the arena boundary).
 pub const MAX_WALLS: usize = 40;
+/// Maximum number of doors.
+pub const MAX_DOORS: usize = 6;
 /// Maximum number of Spooky blocks.
 pub const MAX_SPOOKY: usize = 5;
 /// Maximum shuffle offset on each axis.
@@ -48,6 +50,8 @@ pub enum ObjectKind {
     HomePad,
     /// Solid 1×1 purple block with its own ray class.
     Spooky,
+    /// A 1×1 door: solid and seen as a wall while closed, gone once a goal rule opens it.
+    Door,
 }
 
 /// What a sensor ray can hit, in one-hot feature order.
@@ -128,6 +132,21 @@ pub struct Object {
     /// Movement behaviour.
     #[serde(default, skip_serializing_if = "is_default")]
     pub behaviour: Behaviour,
+    /// Whether a door is open (doors only).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub open: bool,
+}
+
+impl Object {
+    /// True when the object blocks movement: walls, spooky blocks and closed doors.
+    #[must_use]
+    pub fn solid(&self) -> bool {
+        match self.kind {
+            ObjectKind::Wall | ObjectKind::Spooky => true,
+            ObjectKind::Door => !self.open,
+            ObjectKind::Ball | ObjectKind::HomePad => false,
+        }
+    }
 }
 
 /// Serde helper: true when a property is at its default.
@@ -310,6 +329,7 @@ impl World {
             ObjectKind::Ball,
             ObjectKind::HomePad,
             ObjectKind::Spooky,
+            ObjectKind::Door,
         ] {
             if self.count(kind) > limit(kind) {
                 return Err(format!("too many {kind:?} objects"));
@@ -328,6 +348,9 @@ impl World {
             }
             if o.kind != ObjectKind::HomePad && o.symbol != Symbol::Star {
                 return Err(format!("object {} is not a drop point but has a symbol", o.id));
+            }
+            if o.kind != ObjectKind::Door && o.open {
+                return Err(format!("object {} is not a door but is open", o.id));
             }
         }
         if !self.brainling.shape().inside_arena() || !self.brainling.heading.is_finite() {
@@ -356,6 +379,21 @@ impl World {
         self.objects.iter().find(|o| o.kind == ObjectKind::HomePad)
     }
 
+    /// Opens the door with identifier `id`. Returns false when there is no such closed door.
+    pub fn open_door(&mut self, id: u32) -> bool {
+        match self
+            .objects
+            .iter_mut()
+            .find(|o| o.id == id && o.kind == ObjectKind::Door)
+        {
+            Some(door) if !door.open => {
+                door.open = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Returns the drop point whose square contains (x, z), if any.
     #[must_use]
     pub fn pad_at(&self, x: f32, z: f32) -> Option<&Object> {
@@ -365,7 +403,7 @@ impl World {
     }
 
     /// Returns true when the circle at (x, z) with radius `r` is blocked for `body`:
-    /// outside the arena, inside a Wall or Spooky block, or overlapping the other body.
+    /// outside the arena, inside a solid object (wall, spooky block, closed door), or overlapping the other body.
     #[must_use]
     pub fn blocked(&self, x: f32, z: f32, r: f32, body: Body) -> bool {
         let me = Shape::Circle { x, z, r };
@@ -375,7 +413,7 @@ impl World {
         let solid = self
             .objects
             .iter()
-            .filter(|o| matches!(o.kind, ObjectKind::Wall | ObjectKind::Spooky))
+            .filter(|o| o.solid())
             .any(|o| me.overlaps(&object_shape(o)));
         let other = match body {
             Body::Brainling => self.avatar.shape(),
@@ -411,7 +449,7 @@ impl World {
         !self
             .objects
             .iter()
-            .filter(|o| o.id != ignore && matches!(o.kind, ObjectKind::Wall | ObjectKind::Spooky | ObjectKind::Ball))
+            .filter(|o| o.id != ignore && (o.solid() || o.kind == ObjectKind::Ball))
             .any(|o| me.overlaps(&object_shape(o)))
     }
 
@@ -440,7 +478,11 @@ impl World {
         };
         for o in &self.objects {
             match o.kind {
-                ObjectKind::Wall => consider(HitClass::Wall, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF)),
+                // A closed door looks like a wall (a door sense comes with Phase 2); an open one is gone.
+                ObjectKind::Wall | ObjectKind::Door if o.solid() => {
+                    consider(HitClass::Wall, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF));
+                }
+                ObjectKind::Wall | ObjectKind::Door => {}
                 ObjectKind::Spooky => consider(HitClass::Spooky, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF)),
                 ObjectKind::HomePad => consider(HitClass::HomePad, ray_rect(ox, oz, dx, dz, o.x, o.z, PAD_HALF)),
                 ObjectKind::Ball => {
@@ -537,6 +579,7 @@ impl World {
                 Symbol::Star
             },
             behaviour: Behaviour::Stationary,
+            open: false,
         };
         let shape = object_shape(&candidate);
         if !shape.inside_arena() {
@@ -598,7 +641,7 @@ impl World {
     pub fn shuffle(&mut self, rng: &mut Pcg32) {
         for i in 0..self.objects.len() {
             let o = self.objects[i].clone();
-            if o.kind == ObjectKind::Wall || Some(o.id) == self.brainling.holding {
+            if matches!(o.kind, ObjectKind::Wall | ObjectKind::Door) || Some(o.id) == self.brainling.holding {
                 continue;
             }
             for _ in 0..SHUFFLE_ATTEMPTS {
@@ -656,6 +699,7 @@ pub fn limit(kind: ObjectKind) -> usize {
         ObjectKind::Ball => MAX_BALLS,
         ObjectKind::HomePad => MAX_HOME_PADS,
         ObjectKind::Spooky => MAX_SPOOKY,
+        ObjectKind::Door => MAX_DOORS,
     }
 }
 
@@ -663,7 +707,7 @@ pub fn limit(kind: ObjectKind) -> usize {
 #[must_use]
 pub fn object_shape(o: &Object) -> Shape {
     match o.kind {
-        ObjectKind::Wall | ObjectKind::Spooky => Shape::Rect {
+        ObjectKind::Wall | ObjectKind::Spooky | ObjectKind::Door => Shape::Rect {
             x: o.x,
             z: o.z,
             h: BLOCK_HALF,
@@ -1585,5 +1629,92 @@ mod tests {
         w.objects[2].x = 9.2;
         w.objects[2].z = 3.6;
         assert!(w.ball_on_home());
+    }
+
+    #[test]
+    fn doors_block_until_opened() {
+        let mut w = World::default(); // Brainling at (10, 10)
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::Door,
+            x: 12,
+            z: 9,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
+        })
+        .unwrap();
+        let id = w.objects[0].id;
+        assert!(!w.objects[0].open);
+        // Closed: solid, and rays see a wall.
+        assert!(w.blocked(12.5, 9.5, BODY_RADIUS, Body::Brainling));
+        let (class, d) = w.cast(10.0, 9.5, 0.0, 8.0, Body::Brainling);
+        assert_eq!(class, HitClass::Wall);
+        assert!((d - 2.0).abs() < 1e-4);
+        assert!(!w.ball_spot_free(12.5, 9.5, 0));
+        assert!(crate::course::blocked_cells(&w)[12][9]);
+        // Opened: passable and invisible.
+        assert!(w.open_door(id));
+        assert!(!w.open_door(id), "already open");
+        assert!(!w.open_door(999), "no such door");
+        assert!(!w.blocked(12.5, 9.5, BODY_RADIUS, Body::Brainling));
+        assert_eq!(w.cast(10.0, 9.5, 0.0, 8.0, Body::Brainling).0, HitClass::None);
+        assert!(!crate::course::blocked_cells(&w)[12][9]);
+        // Open state round-trips; a closed door stays out of the JSON.
+        let json = w.to_json();
+        assert!(json.contains(r#""kind":"door""#) && json.contains(r#""open":true"#));
+        assert_eq!(World::from_json(&json).unwrap(), w);
+        assert!(!World::default().to_json().contains("open"));
+        // Only doors can be open, and only a door opens.
+        let mut bad = w.clone();
+        bad.edit(&EditOp::Place {
+            kind: ObjectKind::Wall,
+            x: 2,
+            z: 2,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
+        })
+        .unwrap();
+        let wall = bad.objects[1].id;
+        assert!(!bad.open_door(wall));
+        bad.objects[1].open = true;
+        assert!(bad.validate().unwrap_err().contains("not a door"));
+        assert!(bad.objects[1].solid(), "a wall never opens");
+    }
+
+    #[test]
+    fn doors_have_a_limit_and_never_shuffle() {
+        let mut w = World::default();
+        for x in 0..MAX_DOORS {
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::Door,
+                x: i32::try_from(x).unwrap() * 2,
+                z: 1,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+            })
+            .unwrap();
+        }
+        assert!(w
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Door,
+                x: 1,
+                z: 5,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+            })
+            .unwrap_err()
+            .contains("limit"));
+        let before = w.objects.clone();
+        w.shuffle(&mut Pcg32::new(7));
+        assert_eq!(w.objects, before);
+        let mut too_many = w.clone();
+        too_many.objects.push(Object {
+            id: too_many.next_id,
+            kind: ObjectKind::Door,
+            x: 15.5,
+            z: 15.5,
+            ..Default::default()
+        });
+        too_many.next_id += 1;
+        assert!(too_many.validate().unwrap_err().contains("too many"));
     }
 }
