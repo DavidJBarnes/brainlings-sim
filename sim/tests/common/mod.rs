@@ -5,7 +5,8 @@
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    clippy::cast_possible_wrap
+    clippy::cast_possible_wrap,
+    clippy::too_many_lines
 )] // Grid helpers convert small cell indices.
 
 use brainlings_sim::brainling::{wrap_angle, Action, DROP_DISTANCE, GRAB_ANGLE, GRAB_RANGE};
@@ -106,7 +107,7 @@ pub fn trajectory_hash(seed: u32) -> u64 {
 }
 
 /// The trajectory hash shared by the native and WASM determinism tests.
-pub const EXPECTED_HASH: u64 = 0x1078_9d70_a28e_de41;
+pub const EXPECTED_HASH: u64 = 0xa038_97d7_8611_c05f;
 
 /// Playtest course A: home in a pocket behind a wall row, ball in a corridor between walls.
 pub const WALLED_ARENA: &str = r#"{"objects":[
@@ -274,7 +275,7 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
         .unwrap()
         .brain();
     let mut successes = 0;
-    let (mut spin, mut pinned, mut other, mut stalls) = (0, 0, 0, 0);
+    let (mut spin, mut pinned, mut other, mut stalls, mut dithers) = (0, 0, 0, 0, 0);
     for t in 0..tries {
         let mut s = Session::new(5000 + t);
         s.load_world(arena).unwrap();
@@ -282,9 +283,25 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
         s.begin_try();
         let (mut ok, mut spin_run, mut max_spin, mut blocked_fwd) = (false, 0, 0, 0);
         let (mut wait_run, mut longest_wait) = (0u32, 0u32);
+        let (mut dither_run, mut dither_flips, mut prev_turn, mut dithered) = (0u32, 0u32, 0u8, false);
         let mut last = (f32::NAN, f32::NAN);
         for _ in 0..600 {
             let r = s.step(None, None, MODE_TRY).unwrap();
+            let turning = r.policy() && (r.action() == 1 || r.action() == 2);
+            if turning && (r.brainling_x(), r.brainling_z()) == last {
+                dither_run += 1;
+                if r.action() != prev_turn && prev_turn != 0 {
+                    dither_flips += 1;
+                }
+                prev_turn = r.action();
+                if dither_run >= 30 && dither_flips >= 4 {
+                    dithered = true;
+                }
+            } else if !turning {
+                dither_run = 0;
+                dither_flips = 0;
+                prev_turn = 0;
+            }
             if r.policy() && r.action() == 5 {
                 wait_run += 1;
                 longest_wait = longest_wait.max(wait_run);
@@ -316,6 +333,9 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
         if longest_wait >= 30 {
             stalls += 1;
         }
+        if dithered {
+            dithers += 1;
+        }
         if ok {
             successes += 1;
         } else if max_spin >= 24 {
@@ -327,7 +347,7 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
         }
     }
     if std::env::var("BRAINLINGS_FAILS").is_ok() {
-        println!("failures: spinning at ball {spin}, pinned on a wall {pinned}, other {other}; tries with a 3 s+ wait stall: {stalls}");
+        println!("failures: spinning at ball {spin}, pinned on a wall {pinned}, other {other}; tries with a 3 s+ wait stall: {stalls}; dither stalls: {dithers}");
     }
     (successes, failed_demos)
 }
@@ -351,5 +371,30 @@ pub fn pausing_expert(world: &World) -> Action {
             return Action::Wait;
         }
         expert(world)
+    })
+}
+
+thread_local! {
+    static AIM: std::cell::RefCell<brainlings_sim::rng::Pcg32> = std::cell::RefCell::new(brainlings_sim::rng::Pcg32::new(123));
+}
+
+/// The open-course expert, but it aims like a person: when nearly lined up it sometimes taps an
+/// extra turn and overshoots, then corrects (left-right-left patterns).
+pub fn jittery_expert(world: &World) -> Action {
+    let a = expert(world);
+    if a != Action::Forward {
+        return a;
+    }
+    AIM.with(|r| {
+        let rng = &mut *r.borrow_mut();
+        if rng.next_f32() < 0.3 {
+            if rng.next_f32() < 0.5 {
+                Action::TurnLeft
+            } else {
+                Action::TurnRight
+            }
+        } else {
+            a
+        }
     })
 }

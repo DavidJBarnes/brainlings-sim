@@ -202,6 +202,8 @@ pub struct Session {
     before_try: Option<World>,
     /// Consecutive Waits the Brainling chose on its own (for the boredom rule).
     wait_streak: u32,
+    /// Consecutive left/right alternations of the Brainling's own turns (for the no-dither rule).
+    flips: u32,
 }
 
 #[wasm_bindgen]
@@ -218,6 +220,7 @@ impl Session {
             rng,
             before_try: None,
             wait_streak: 0,
+            flips: 0,
         }
     }
 
@@ -265,11 +268,14 @@ impl Session {
         let (action, policy) = match kid {
             Some(a) => (a, false),
             None if mode == MODE_TRY => {
-                let allow_wait = self.wait_streak < crate::policy::BOREDOM_TICKS;
-                (
-                    crate::policy::sample(&self.brain, &obs, &mut self.rng, allow_wait),
-                    true,
-                )
+                let mut banned = Vec::new();
+                if self.wait_streak >= crate::policy::BOREDOM_TICKS {
+                    banned.push(Action::Wait);
+                }
+                if self.flips >= crate::policy::DITHER_FLIPS {
+                    banned.extend(crate::policy::opposite_turn(self.world.brainling.last_action));
+                }
+                (crate::policy::sample(&self.brain, &obs, &mut self.rng, &banned), true)
             }
             None => (Action::Wait, false),
         };
@@ -277,6 +283,12 @@ impl Session {
             self.wait_streak + 1
         } else {
             0
+        };
+        let undoes_last = crate::policy::opposite_turn(self.world.brainling.last_action) == Some(action);
+        self.flips = match (policy, action) {
+            (true, _) if undoes_last => self.flips + 1,
+            (true, Action::TurnLeft | Action::TurnRight) => self.flips,
+            _ => 0,
         };
         let influence = if mode == MODE_TRY {
             saliency::influence(&self.brain, &obs, usize::from(action.index()))
@@ -317,6 +329,7 @@ impl Session {
         }
         self.world.brainling.last_action = Action::Wait;
         self.wait_streak = 0;
+        self.flips = 0;
         self.world.shuffle(&mut self.rng);
     }
 

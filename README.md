@@ -66,6 +66,8 @@ The touch pads live in a footer that is hidden by default. Tap **🎮 Show contr
 
 Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
 
+**No dithering:** after a few left/right alternations of its own turns, the Brainling can't turn back the other way, so it keeps turning or moves on (#53). Kids aim by tapping ← → and overshooting; copied, that became an endless left-right-left loop.
+
 **Boredom:** after about 1 s of its own waiting, the Brainling must do something else (#49). Pauses in demos are recorded as Wait, and without this rule a single Wait could snowball into sitting still for good.
 
 **Walking over a ball picks it up:** when the empty-handed Brainling's body passes over a loose ball, it picks it up automatically (#51). Learned Brainlings often circled over a ball without grabbing, because demos only grab a ball just in front. A ball already resting on the home pad stays put. **Space** still grabs a ball in front.
