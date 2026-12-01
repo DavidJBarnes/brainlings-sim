@@ -568,9 +568,24 @@ impl Trainer {
     /// # Errors
     /// Returns a message when the brain or dataset cannot be decoded.
     pub fn train(&mut self, brain_b64: &str, dataset_b64: &str, budget_ms: f64) -> Result<TrainResult, String> {
+        self.train_for(brain_b64, dataset_b64, budget_ms, train::MAX_EPOCHS)
+    }
+
+    /// Like [`Trainer::train`], stopping after at most `max_epochs` epochs (a short fine-tune for
+    /// a Brainling that has practised, so a lesson adds to practice instead of erasing it).
+    ///
+    /// # Errors
+    /// Returns a message when the brain or dataset cannot be decoded.
+    pub fn train_for(
+        &mut self,
+        brain_b64: &str,
+        dataset_b64: &str,
+        budget_ms: f64,
+        max_epochs: u32,
+    ) -> Result<TrainResult, String> {
         let mut net = serialize::brain_from_b64(brain_b64, &ARCHITECTURE).map_err(|e| e.to_string())?;
         let data = serialize::dataset_from_b64(dataset_b64, OBS_SIZE).map_err(|e| e.to_string())?;
-        let report = train::train(&mut net, &data, &mut self.rng, budget_ms, &mut now_ms);
+        let report = train::train_for(&mut net, &data, &mut self.rng, max_epochs, budget_ms, &mut now_ms);
         Ok(TrainResult {
             final_loss: report.final_loss,
             epochs: report.epochs,

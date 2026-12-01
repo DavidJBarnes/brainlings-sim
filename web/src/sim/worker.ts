@@ -8,8 +8,12 @@ declare const self: DedicatedWorkerGlobalScope;
 void loadSim().then(() => {
   const trainer = new Trainer(Date.now() >>> 0);
   const handle = createTrainerHandler({
-    train: (brain, dataset, budget) => {
-      const r = trainer.train(brain, dataset, Math.min(budget, TRAIN_BUDGET_MS));
+    train: (brain, dataset, budget, maxEpochs) => {
+      const ms = Math.min(budget, TRAIN_BUDGET_MS);
+      const r =
+        maxEpochs === undefined
+          ? trainer.train(brain, dataset, ms)
+          : trainer.train_for(brain, dataset, ms, maxEpochs);
       const out = { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
       r.free();
       return out;

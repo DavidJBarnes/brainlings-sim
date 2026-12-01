@@ -333,3 +333,15 @@ fn practice_on_courses_validates_and_runs() {
     assert_eq!(r.runs(), 8);
     assert_ne!(r.brain(), brain);
 }
+
+#[test]
+fn trainer_can_stop_after_a_few_epochs() {
+    let obs = vec![0.25_f32; OBS_SIZE * 2];
+    let data = dataset_append("", &obs, &[0, 1], 0).unwrap();
+    let brain = fresh_brain(2);
+    let mut t = Trainer::new(1);
+    let short = t.train_for(&brain, &data, 10_000.0, 3).unwrap();
+    assert!(short.epochs() <= 3);
+    assert!(t.train_for("nope", &data, 10.0, 3).is_err());
+    assert!(t.train_for(&brain, "!!", 10.0, 3).is_err());
+}

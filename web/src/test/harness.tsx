@@ -33,8 +33,9 @@ export class FakeWorker implements WorkerLike {
   onmessage: ((e: MessageEvent) => void) | null = null;
   posted: unknown[] = [];
   private readonly handle = createTrainerHandler({
-    train: (b, d, ms) => {
-      const r = new Trainer(1).train(b, d, ms);
+    train: (b, d, ms, maxEpochs) => {
+      const t = new Trainer(1);
+      const r = maxEpochs === undefined ? t.train(b, d, ms) : t.train_for(b, d, ms, maxEpochs);
       return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
     },
     practice: (b, runs, seed, courseStart, set) => {
