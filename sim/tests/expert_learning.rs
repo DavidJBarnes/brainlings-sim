@@ -83,7 +83,8 @@ fn scripted_expert_walled_fetch() {
     let (ok, failed_demos) = fetch_rate(WALLED_ARENA, path_expert, DEMOS, TRIES, seed);
     println!("walled fetch success: {ok}/{TRIES}");
     assert_eq!(failed_demos, 0, "the path-following expert must deliver every demo");
-    assert!(ok * 2 >= TRIES, "walled fetch {ok}/{TRIES} fell below 50%");
+    // The nose (#82) took walled fetch from 38/50 to 48/50; the floor locks that in.
+    assert!(ok * 10 >= TRIES * 8, "walled fetch {ok}/{TRIES} fell below 80%");
 }
 
 /// Demos with human-like pauses (recorded as Wait) must not leave the Brainling sitting still:

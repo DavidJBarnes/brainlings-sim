@@ -66,7 +66,7 @@ pub fn sample_weight(kind: SampleKind, action: Action) -> f32 {
 /// One training example.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sample {
-    /// Observation vector (237 floats).
+    /// Observation vector ([`crate::sensors::OBS_SIZE`] floats).
     pub obs: Vec<f32>,
     /// Target action index.
     pub action: u8,
@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(SampleKind::from_index(0), Some(SampleKind::Demo));
         assert_eq!(SampleKind::from_index(2), Some(SampleKind::GoodJob));
         assert_eq!(SampleKind::from_index(3), None);
-        assert_eq!(obs_size(), 237);
+        assert_eq!(obs_size(), 299);
     }
 
     #[test]

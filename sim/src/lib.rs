@@ -83,8 +83,10 @@ pub struct TickResult {
     opened_doors: Vec<u32>,
     /// Per-ray saliency (Try mode; zeros otherwise).
     saliency: Vec<f32>,
-    /// Ball and home-pad sense saliency, on the same scale as `saliency`.
+    /// Nose saliency, on the same scale as `saliency`.
     sense_saliency: Vec<f32>,
+    /// Where the nose points after the tick (x, z), or empty when nothing is wanted.
+    nose: Vec<f32>,
     /// Per-ray hit distance.
     ray_distances: Vec<f32>,
     /// Observation seen before acting (for recording).
@@ -211,11 +213,19 @@ impl TickResult {
     pub fn opened_doors(&self) -> Vec<u32> {
         self.opened_doors.clone()
     }
-    /// Ball and home-pad sense saliency in `[0, 1]`, on the same scale as the rays.
+    /// Nose saliency in `[0, 1]`, on the same scale as the rays.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn sense_saliency(&self) -> Vec<f32> {
         self.sense_saliency.clone()
+    }
+
+    /// Where the nose points (x, z): the nearest thing the current goal step needs; empty when
+    /// nothing is wanted.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn nose(&self) -> Vec<f32> {
+        self.nose.clone()
     }
     /// Per-ray saliency in `[0, 1]`.
     #[wasm_bindgen(getter)]
@@ -229,7 +239,7 @@ impl TickResult {
     pub fn ray_distances(&self) -> Vec<f32> {
         self.ray_distances.clone()
     }
-    /// The 237-float observation seen before acting.
+    /// The observation seen before acting ([`sensors::OBS_SIZE`] floats).
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn observation(&self) -> Vec<f32> {
@@ -437,6 +447,7 @@ impl Session {
             opened_doors,
             saliency: influence.rays.to_vec(),
             sense_saliency: influence.senses.to_vec(),
+            nose: sensors::nose_target(w, &goal::wanted(w)).map_or_else(Vec::new, |(x, z)| vec![x, z]),
             ray_distances: hits.iter().map(|h| h.distance).collect(),
             observation: obs.to_vec(),
         })

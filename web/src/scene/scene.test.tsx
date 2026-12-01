@@ -10,7 +10,7 @@ import { Brainling, groundPoint } from './Brainling';
 import { toThree } from './coords';
 import { useGame } from './GameContext';
 import { BALL_COLOURS, Objects, symbolShape } from './Objects';
-import { Rays, senseTargets } from './Rays';
+import { Rays } from './Rays';
 import { World3D, type DebugHooks } from './World3D';
 
 type Handle = Awaited<ReturnType<typeof makeHandle>>;
@@ -219,40 +219,32 @@ describe('Rays', () => {
   });
 });
 
-describe('Sense lines', () => {
-  it('point at the nearest loose ball and the home pad, brightening with influence', async () => {
+describe('Nose line', () => {
+  it('points where the nose points, brightening with influence', async () => {
     const h = await makeHandle();
-    h.store.setState({ palette: 'ball' });
-    h.game.tapCell(13, 10);
-    h.game.tapCell(2, 2);
-    h.store.setState({ palette: 'home_pad' });
-    h.game.tapCell(10, 15);
-    const targets = senseTargets(h.game.curr, h.store.getState().world);
-    expect(targets[0]).toMatchObject({ x: 13.5, z: 10.5 });
-    expect(targets[1]).toMatchObject({ x: 10.5, z: 15.5 });
-    expect(senseTargets({ ...h.game.curr, holding: 1 }, h.store.getState().world)[0]).toMatchObject({
-      x: 2.5,
-    });
-    expect(senseTargets({ ...h.game.curr, balls: [] }, { ...h.store.getState().world, objects: [] })).toEqual(
-      [null, null],
-    );
-
+    seedGoal(h);
     const r = await render(h, <Rays />);
     await ReactThreeTestRenderer.act(async () => {
       h.game.setMode('try');
       await Promise.resolve();
     });
-    h.game.curr = { ...h.game.curr, sense: [1, 0] };
+    h.game.tick();
+    // The sim's nose points at the wanted (red) ball.
+    const ball = h.store.getState().world.objects.find((o) => o.kind === 'ball');
+    expect(h.game.curr.nose?.x).toBeCloseTo(ball?.x ?? -1, 4);
+    expect(h.game.curr.nose?.z).toBeCloseTo(ball?.z ?? -1, 4);
+    h.game.curr = { ...h.game.curr, nose: { x: 13.5, z: 10.5 }, sense: [1] };
     await r.advanceFrames(1, 0.016);
     const lines = r.scene.findByProps({ name: 'senses' }).instance as LineSegments;
     expect(lines.visible).toBe(true);
     const col = lines.geometry.getAttribute('color') as BufferAttribute;
-    expect(col.getW(0)).toBeCloseTo(1);
-    expect(col.getW(2)).toBeCloseTo(0.45);
-    h.game.curr = { ...h.game.curr, balls: [], sense: [] };
-    h.store.setState({ world: { ...h.store.getState().world, objects: [] } });
-    await r.advanceFrames(1, 0.016);
     const pos = lines.geometry.getAttribute('position') as BufferAttribute;
+    expect(col.getW(0)).toBeCloseTo(1);
+    expect(pos.getX(1)).toBeCloseTo(toThree(13.5, 10.5)[0]);
+    // Nothing wanted: the line collapses onto the Brainling.
+    h.game.curr = { ...h.game.curr, nose: null, sense: [] };
+    await r.advanceFrames(1, 0.016);
+    expect(col.getW(0)).toBeCloseTo(0.45);
     expect(pos.getX(1)).toBeCloseTo(pos.getX(0));
     await r.unmount();
   });

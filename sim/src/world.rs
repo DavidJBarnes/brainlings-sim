@@ -70,6 +70,8 @@ pub enum HitClass {
     Spooky = 4,
     /// The player avatar.
     Avatar = 5,
+    /// A closed door.
+    Door = 6,
 }
 
 /// A ball's colour. Goals name balls by colour, never by position.
@@ -500,28 +502,36 @@ impl World {
     /// (`max` when nothing is hit).
     #[must_use]
     pub fn cast(&self, ox: f32, oz: f32, angle: f32, max: f32, body: Body) -> (HitClass, f32) {
+        let (class, distance, _) = self.cast_object(ox, oz, angle, max, body);
+        (class, distance)
+    }
+
+    /// Like [`World::cast`], also returning the id of the object hit (none for the arena
+    /// boundary, the avatar, or nothing).
+    #[must_use]
+    pub fn cast_object(&self, ox: f32, oz: f32, angle: f32, max: f32, body: Body) -> (HitClass, f32, Option<u32>) {
         let dx = libm::cosf(angle);
         let dz = libm::sinf(angle);
-        let mut best = (HitClass::Wall, boundary_distance(ox, oz, dx, dz));
-        let mut consider = |class: HitClass, t: Option<f32>| {
+        let mut best = (HitClass::Wall, boundary_distance(ox, oz, dx, dz), None);
+        let mut consider = |class: HitClass, t: Option<f32>, id: Option<u32>| {
             if let Some(t) = t {
                 if t < best.1 {
-                    best = (class, t);
+                    best = (class, t, id);
                 }
             }
         };
         for o in &self.objects {
+            let id = Some(o.id);
             match o.kind {
-                // A closed door looks like a wall (a door sense comes with Phase 2); an open one is gone.
-                ObjectKind::Wall | ObjectKind::Door if o.solid() => {
-                    consider(HitClass::Wall, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF));
-                }
-                ObjectKind::Wall | ObjectKind::Door => {}
-                ObjectKind::Spooky => consider(HitClass::Spooky, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF)),
-                ObjectKind::HomePad => consider(HitClass::HomePad, ray_rect(ox, oz, dx, dz, o.x, o.z, PAD_HALF)),
+                ObjectKind::Wall => consider(HitClass::Wall, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF), id),
+                // An open door is gone.
+                ObjectKind::Door if o.open => {}
+                ObjectKind::Door => consider(HitClass::Door, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF), id),
+                ObjectKind::Spooky => consider(HitClass::Spooky, ray_rect(ox, oz, dx, dz, o.x, o.z, BLOCK_HALF), id),
+                ObjectKind::HomePad => consider(HitClass::HomePad, ray_rect(ox, oz, dx, dz, o.x, o.z, PAD_HALF), id),
                 ObjectKind::Ball => {
                     if Some(o.id) != self.brainling.holding {
-                        consider(HitClass::Ball, ray_circle(ox, oz, dx, dz, o.x, o.z, BALL_RADIUS));
+                        consider(HitClass::Ball, ray_circle(ox, oz, dx, dz, o.x, o.z, BALL_RADIUS), id);
                     }
                 }
             }
@@ -530,10 +540,11 @@ impl World {
             consider(
                 HitClass::Avatar,
                 ray_circle(ox, oz, dx, dz, self.avatar.x, self.avatar.z, BODY_RADIUS),
+                None,
             );
         }
         if best.1 > max {
-            (HitClass::None, max)
+            (HitClass::None, max, None)
         } else {
             best
         }
@@ -1683,10 +1694,11 @@ mod tests {
         .unwrap();
         let id = w.objects[0].id;
         assert!(!w.objects[0].open);
-        // Closed: solid, and rays see a wall.
+        // Closed: solid, and rays see a door.
         assert!(w.blocked(12.5, 9.5, BODY_RADIUS, Body::Brainling));
         let (class, d) = w.cast(10.0, 9.5, 0.0, 8.0, Body::Brainling);
-        assert_eq!(class, HitClass::Wall);
+        assert_eq!(class, HitClass::Door);
+        assert_eq!(w.cast_object(10.0, 9.5, 0.0, 8.0, Body::Brainling).2, Some(id));
         assert!((d - 2.0).abs() < 1e-4);
         assert!(!w.ball_spot_free(12.5, 9.5, 0));
         assert!(crate::course::blocked_cells(&w)[12][9]);
