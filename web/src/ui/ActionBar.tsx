@@ -1,6 +1,7 @@
 import type { ObjectKind } from '../sim/types';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from './IconButton';
+import { PracticePanel } from './PracticePanel';
 import { TryTimer } from './TryTimer';
 
 const PALETTE: { kind: ObjectKind; icon: string; label: string; tip: string }[] = [
@@ -40,6 +41,7 @@ export function ActionBar() {
       </div>
     );
   }
+  if (mode === 'practice') return <PracticePanel />;
   if (mode === 'teach') {
     return (
       <div className="flex items-center gap-2">

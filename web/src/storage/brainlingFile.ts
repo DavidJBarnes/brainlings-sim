@@ -15,6 +15,7 @@ export const SlotSchema = z.object({
   createdAt: z.string(),
   teaches: z.number().int().nonnegative().default(0),
   stars: z.number().int().nonnegative().default(0),
+  practiced: z.number().int().nonnegative().default(0),
 });
 /** One Brainling: name, color, brain and dataset. */
 export type Slot = z.infer<typeof SlotSchema>;
@@ -67,6 +68,7 @@ export function importSlot(text: string): { ok: true; slot: Slot } | { ok: false
       createdAt: f.createdAt,
       teaches: 0,
       stars: 0,
+      practiced: 0,
     },
   };
 }
