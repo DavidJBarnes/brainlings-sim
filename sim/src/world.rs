@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::avatar::Avatar;
 use crate::brainling::Brainling;
+use crate::goal::Goal;
 use crate::rng::Pcg32;
 
 /// Side length of the square arena in world units.
@@ -289,6 +290,12 @@ pub struct World {
     pub avatar: Avatar,
     /// Next object identifier to hand out.
     pub next_id: u32,
+    /// The course's goal; `None` means the default fetch goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<Goal>,
+    /// How many of the goal's rules have fired so far.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub progress: usize,
 }
 
 impl Default for World {
@@ -298,6 +305,8 @@ impl Default for World {
             brainling: Brainling::new(10.0, 10.0, 0.0),
             avatar: Avatar::new(3.0, 17.0, 0.0),
             next_id: 1,
+            goal: None,
+            progress: 0,
         }
     }
 }
@@ -359,6 +368,11 @@ impl World {
         if !self.avatar.shape().inside_arena() || !self.avatar.heading.is_finite() {
             return Err("avatar is outside the arena".into());
         }
+        let goal = self.goal_or_default();
+        goal.validate(self)?;
+        if self.progress > goal.rules.len() {
+            return Err("goal progress is beyond the last rule".into());
+        }
         if let Some(id) = self.brainling.holding {
             if !self.objects.iter().any(|o| o.id == id && o.kind == ObjectKind::Ball) {
                 return Err("brainling holds an unknown ball".into());
@@ -377,6 +391,26 @@ impl World {
     #[must_use]
     pub fn home_pad(&self) -> Option<&Object> {
         self.objects.iter().find(|o| o.kind == ObjectKind::HomePad)
+    }
+
+    /// The course's goal, or the default fetch goal when none is set.
+    #[must_use]
+    pub fn goal_or_default(&self) -> Goal {
+        self.goal.clone().unwrap_or_else(Goal::fetch)
+    }
+
+    /// True when every rule of the goal has fired.
+    #[must_use]
+    pub fn complete(&self) -> bool {
+        self.progress >= self.goal_or_default().rules.len()
+    }
+
+    /// Starts the goal over: no rules fired and every door closed.
+    pub fn reset_goal(&mut self) {
+        self.progress = 0;
+        for o in &mut self.objects {
+            o.open = false;
+        }
     }
 
     /// Opens the door with identifier `id`. Returns false when there is no such closed door.
@@ -620,6 +654,11 @@ impl World {
             return Err("nothing to remove".into());
         };
         let removed = self.objects.remove(index);
+        // A goal that opens a door that is gone no longer makes sense; the kid sets a new one.
+        if self.goal.as_ref().is_some_and(|g| g.opens(removed.id)) {
+            self.goal = None;
+            self.reset_goal();
+        }
         if self.brainling.holding == Some(removed.id) {
             self.brainling.holding = None;
         }
