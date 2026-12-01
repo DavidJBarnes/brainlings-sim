@@ -46,7 +46,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: sim
-      - run: cargo test --release --manifest-path sim/Cargo.toml --test expert_learning --test course_set -- --nocapture
+      - run: cargo test --release --manifest-path sim/Cargo.toml --test expert_learning --test course_set --test phase2_gate -- --nocapture
 
   web:
     name: Web (lint, typecheck, 100% coverage, build, Playwright)
