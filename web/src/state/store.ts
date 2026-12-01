@@ -107,6 +107,8 @@ export interface UiState {
   /** The active Brainling is practising. */
   practicing: boolean;
   /** Practice chunks completed this session (newest last). */
+  /** Moves the kid steered during this training session (corrections). */
+  trainHelp: number;
   /** Live training attempts watched this session, and how many reached the goal. */
   liveAttempts: { attempts: number; wins: number };
   practiceChunks: PracticeChunk[];
@@ -156,6 +158,7 @@ export function createAppStore(
     notice: null,
     practicing: false,
     liveAttempts: { attempts: 0, wins: 0 },
+    trainHelp: 0,
     practiceChunks: [],
     ...init,
   }));

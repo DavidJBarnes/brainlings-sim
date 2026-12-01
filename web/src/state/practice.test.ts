@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, seedGoal, until } from '../test/harness';
-import { ATTEMPT_TICKS } from './game';
+import { ATTEMPT_TICKS, WHEEL_TICKS } from './game';
 
 const TRAP_WORLD = JSON.stringify({
   objects: [
@@ -125,6 +125,63 @@ describe('Train mode', () => {
     expect(store.getState().world).toEqual(JSON.parse(JSON.stringify(store.getState().world)));
     expect(store.getState().layout).toBe(game['d'].session.world_json());
   }, 60_000);
+});
+
+describe('Corrections during training', () => {
+  it('records what the kid steers, adds it to the lessons, and sends them with the next batch', async () => {
+    const h = await makeHandle({ practiceChunk: 8 });
+    seedGoal(h);
+    const { game, store, controls } = h;
+    const play = vi.spyOn(h.sfx, 'play');
+    game.setMode('practice');
+    game.tick();
+    // Take the wheel: a few steered moves, a pause, then hands off.
+    controls.press('brainling', 'left');
+    game.tick();
+    game.tick();
+    controls.release('brainling', 'left');
+    expect(store.getState().wheel).toBe(true);
+    expect(play).toHaveBeenCalledWith('take-wheel');
+    for (let i = 0; i < WHEEL_TICKS + 1; i++) game.tick();
+    expect(store.getState().wheel).toBe(false);
+    expect(store.getState().trainHelp).toBe(2);
+    expect(play).toHaveBeenCalledWith('learn-done');
+    const dataset = store.getState().slots[0]?.dataset ?? '';
+    expect(dataset.length).toBeGreaterThan(0);
+    expect(h.log.all().find((e) => e.type === 'train_correction')?.data).toEqual({ moves: 2 });
+    // The next batch carries the new lessons.
+    await until(
+      () =>
+        h.env.worker.posted.some(
+          (m) =>
+            (m as { type: string; dataset?: string }).type === 'practice' &&
+            (m as { dataset?: string }).dataset === dataset,
+        ),
+      30_000,
+    );
+    // Letting go without steering adds nothing; stopping mid-correction keeps what was steered.
+    controls.press('brainling', 'forward');
+    game.tick();
+    controls.release('brainling', 'forward');
+    game.setMode('build');
+    expect(store.getState().wheel).toBe(false);
+    expect(store.getState().trainHelp).toBe(3);
+    await new Promise((r) => setTimeout(r, 300));
+  }, 60_000);
+
+  it('hands back at the end of an attempt, and a wheel with no moves adds nothing', async () => {
+    const h = await makeHandle({ practiceChunk: 8 });
+    seedGoal(h);
+    const { game, store } = h;
+    game.setMode('practice');
+    game.tick();
+    store.setState({ wheel: true });
+    const g = game as unknown as { endAttempt(win: boolean, ghost: boolean): void };
+    g.endAttempt(false, false);
+    expect(store.getState()).toMatchObject({ wheel: false, trainHelp: 0 });
+    game.setMode('build');
+    await new Promise((r) => setTimeout(r, 300));
+  });
 });
 
 describe('Traps in Try', () => {
