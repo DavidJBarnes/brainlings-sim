@@ -200,6 +200,8 @@ pub struct Session {
     rng: Pcg32,
     /// World before the current Try's shuffle.
     before_try: Option<World>,
+    /// Consecutive Waits the Brainling chose on its own (for the boredom rule).
+    wait_streak: u32,
 }
 
 #[wasm_bindgen]
@@ -215,6 +217,7 @@ impl Session {
             brain,
             rng,
             before_try: None,
+            wait_streak: 0,
         }
     }
 
@@ -261,8 +264,19 @@ impl Session {
         let (obs, hits) = sensors::observe(&self.world);
         let (action, policy) = match kid {
             Some(a) => (a, false),
-            None if mode == MODE_TRY => (crate::policy::sample(&self.brain, &obs, &mut self.rng), true),
+            None if mode == MODE_TRY => {
+                let allow_wait = self.wait_streak < crate::policy::BOREDOM_TICKS;
+                (
+                    crate::policy::sample(&self.brain, &obs, &mut self.rng, allow_wait),
+                    true,
+                )
+            }
             None => (Action::Wait, false),
+        };
+        self.wait_streak = if policy && action == Action::Wait {
+            self.wait_streak + 1
+        } else {
+            0
         };
         let influence = if mode == MODE_TRY {
             saliency::influence(&self.brain, &obs, usize::from(action.index()))
@@ -302,6 +316,7 @@ impl Session {
             self.before_try = Some(self.world.clone());
         }
         self.world.brainling.last_action = Action::Wait;
+        self.wait_streak = 0;
         self.world.shuffle(&mut self.rng);
     }
 

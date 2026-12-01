@@ -4,7 +4,7 @@ mod common;
 
 use brainlings_sim::sensors::OBS_SIZE;
 use brainlings_sim::{dataset_append, Session, Trainer, MODE_TRY};
-use common::{expert, fetch_rate, path_expert, FETCH_ARENA, WALLED_ARENA};
+use common::{expert, fetch_rate, path_expert, pausing_expert, FETCH_ARENA, WALLED_ARENA};
 
 const DEMOS: u32 = 10;
 const TRIES: u32 = 50;
@@ -84,4 +84,17 @@ fn scripted_expert_walled_fetch() {
     println!("walled fetch success: {ok}/{TRIES}");
     assert_eq!(failed_demos, 0, "the path-following expert must deliver every demo");
     assert!(ok * 2 >= TRIES, "walled fetch {ok}/{TRIES} fell below 50%");
+}
+
+/// Demos with human-like pauses (recorded as Wait) must not leave the Brainling sitting still:
+/// the boredom rule (#49) ends its own Wait streaks after 1 s.
+#[test]
+fn scripted_expert_pausing_fetch() {
+    let seed: u32 = std::env::var("BRAINLINGS_SEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(7);
+    let (ok, _) = fetch_rate(FETCH_ARENA, pausing_expert, DEMOS, TRIES, seed);
+    println!("pausing-demo fetch success: {ok}/{TRIES}");
+    assert!(ok * 10 >= TRIES * 9, "pausing-demo fetch {ok}/{TRIES} fell below 90%");
 }

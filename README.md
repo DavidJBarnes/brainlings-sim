@@ -66,6 +66,8 @@ The touch pads live in a footer that is hidden by default. Tap **🎮 Show contr
 
 Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
 
+**Boredom:** after about 1 s of its own waiting, the Brainling must do something else (#49). Pauses in demos are recorded as Wait, and without this rule a single Wait could snowball into sitting still for good.
+
 **Home catches the ball:** carrying a ball onto the home pad sets it down there automatically (#44). Learned Brainlings almost never chose Drop once they were standing on the pad, so they spun; **Space** still drops a ball anywhere else.
 
 Movement slides along walls: a step that would clip a wall or block keeps whatever part of the movement is free, so the Brainling and your avatar glide past corners instead of stopping dead (#41; the original spec rejected the whole step).
