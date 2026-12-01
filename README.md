@@ -68,6 +68,8 @@ Every button has a popover saying what it does. With a mouse it appears on hover
 
 **Boredom:** after about 1 s of its own waiting, the Brainling must do something else (#49). Pauses in demos are recorded as Wait, and without this rule a single Wait could snowball into sitting still for good.
 
+**Walking over a ball picks it up:** when the empty-handed Brainling's body passes over a loose ball, it picks it up automatically (#51). Learned Brainlings often circled over a ball without grabbing, because demos only grab a ball just in front. A ball already resting on the home pad stays put. **Space** still grabs a ball in front.
+
 **Home catches the ball:** carrying a ball onto the home pad sets it down there automatically (#44). Learned Brainlings almost never chose Drop once they were standing on the pad, so they spun; **Space** still drops a ball anywhere else.
 
 Movement slides along walls: a step that would clip a wall or block keeps whatever part of the movement is free, so the Brainling and your avatar glide past corners instead of stopping dead (#41; the original spec rejected the whole step).

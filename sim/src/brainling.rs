@@ -190,8 +190,36 @@ pub fn apply(world: &mut World, action: Action) -> Outcome {
     world.carry_held_ball();
     if home_catches(world) {
         outcome.dropped = true;
+    } else if walk_over_pickup(world) {
+        outcome.grabbed = true;
     }
     outcome
+}
+
+/// "Walking over a ball picks it up": when the empty-handed Brainling's body passes over a loose
+/// ball (centre within [`GRAB_UNDER`]), it is picked up. Demos only ever grab a ball that is just
+/// in front, so learned Brainlings circled over balls without grabbing. A ball resting on the
+/// home pad is left alone so a delivered ball stays delivered.
+pub fn walk_over_pickup(world: &mut World) -> bool {
+    let b = &world.brainling;
+    if b.holding.is_some() {
+        return false;
+    }
+    let pad = world.home_pad();
+    let on_pad = |x: f32, z: f32| {
+        pad.is_some_and(|p| (x - p.x).abs() <= crate::world::PAD_HALF && (z - p.z).abs() <= crate::world::PAD_HALF)
+    };
+    let found = world.objects.iter().find(|o| {
+        o.kind == crate::world::ObjectKind::Ball
+            && libm::sqrtf((o.x - b.x) * (o.x - b.x) + (o.z - b.z) * (o.z - b.z)) <= GRAB_UNDER
+            && !on_pad(o.x, o.z)
+    });
+    let Some(id) = found.map(|o| o.id) else {
+        return false;
+    };
+    world.brainling.holding = Some(id);
+    world.carry_held_ball();
+    true
 }
 
 /// "Home catches the ball": when the Brainling carries a ball onto the home pad (its centre over
@@ -383,6 +411,52 @@ mod tests {
         ghost.next_id = 2;
         ghost.brainling.holding = Some(7);
         assert!(home_catches(&mut ghost));
+    }
+
+    #[test]
+    fn walking_over_a_ball_picks_it_up_except_on_home() {
+        let mut w = World::default(); // at (10, 10) facing +x
+        w.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::Ball,
+            x: 11.0,
+            z: 10.0,
+        });
+        w.next_id = 2;
+        // Not under the body yet: nothing happens (Grab would still reach it).
+        assert!(!apply(&mut w, Action::Wait).grabbed);
+        let mut picked = false;
+        for _ in 0..5 {
+            picked |= apply(&mut w, Action::Forward).grabbed;
+        }
+        assert!(picked);
+        assert_eq!(w.brainling.holding, Some(1));
+        let (hx, hz) = w.brainling.hands();
+        assert!((w.objects[0].x - hx).abs() < 1e-6 && (w.objects[0].z - hz).abs() < 1e-6);
+        // Already holding: nothing more to pick up.
+        assert!(!walk_over_pickup(&mut w));
+
+        // A ball resting on the home pad stays there even under the Brainling.
+        let mut home = World::default();
+        home.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::HomePad,
+            x: 10.5,
+            z: 10.5,
+        });
+        home.objects.push(crate::world::Object {
+            id: 2,
+            kind: ObjectKind::Ball,
+            x: 10.2,
+            z: 10.0,
+        });
+        home.next_id = 3;
+        assert!(!apply(&mut home, Action::Wait).grabbed);
+        assert!(home.brainling.holding.is_none());
+        // With no pad at all, the same ball is picked up.
+        let mut no_pad = home.clone();
+        no_pad.objects.remove(0);
+        assert!(walk_over_pickup(&mut no_pad));
     }
 
     #[test]
