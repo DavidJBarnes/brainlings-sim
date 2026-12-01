@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Slot } from '../storage/brainlingFile';
+import type { Course } from '../storage/courses';
 
 /** How a finished Try went (shown in the result modal). */
 export interface TryResult {
@@ -69,6 +70,10 @@ export interface UiState {
   training: boolean;
   /** Teach recording is in progress. */
   recording: boolean;
+  /** Courses the kid saved. */
+  courses: Course[];
+  /** The course library is open. */
+  coursesOpen: boolean;
   /** The kid is demonstrating the course's goal (in Teach). */
   goalSetting: boolean;
   /** How many goal steps are done right now (Teach and Try). */
@@ -127,6 +132,8 @@ export function createAppStore(
     saveOk: true,
     training: false,
     recording: false,
+    courses: [],
+    coursesOpen: false,
     goalSetting: false,
     goalProgress: 0,
     needsGoal: false,

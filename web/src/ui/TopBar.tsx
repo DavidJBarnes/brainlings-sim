@@ -83,6 +83,16 @@ export function TopBar() {
           </span>
         )}
         <IconButton
+          label="Courses"
+          tip="Courses: save this course, or load a saved or starter one"
+          align="end"
+          onClick={() => {
+            store.setState({ coursesOpen: true });
+          }}
+        >
+          🗺️
+        </IconButton>
+        <IconButton
           label="Brainlings"
           tip="Your Brainlings: switch, hatch a new one, save or load"
           align="end"

@@ -14,6 +14,7 @@ import {
   type Mode,
 } from '../sim/types';
 import { exportSlot, type Slot } from '../storage/brainlingFile';
+import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
 import { courseGoal, goalPossible } from './goal';
 import { Reactions } from './reactions';
 import type { AppStore, TryResult } from './store';
@@ -486,6 +487,55 @@ export class Game {
     if (!this.s.goalReview) return;
     this.d.store.setState({ goalReview: null });
     this.log('goal_cancel');
+  }
+
+  /** Saves the current course (layout and goal) under `name`, replacing a saved one of that name. */
+  saveCourse(name: string): void {
+    const clean = name.trim().slice(0, MAX_COURSE_NAME);
+    if (!clean) return;
+    const same = this.s.courses.find((c) => c.name === clean);
+    const course: Course = {
+      id: same?.id ?? `${this.d.nowIso()}-${Math.floor(this.d.random() * 1e9)}`,
+      name: clean,
+      layout: this.s.layout,
+      savedAt: this.d.nowIso(),
+    };
+    const courses = same
+      ? this.s.courses.map((c) => (c.id === same.id ? course : c))
+      : [...this.s.courses, course];
+    this.d.store.setState({ courses });
+    this.log('course_save', { name: clean, replaced: Boolean(same) });
+  }
+
+  /** Makes a saved or starter course the current course (in Build). Returns false when unusable. */
+  loadCourse(id: string): boolean {
+    const course = [...STARTERS, ...this.s.courses].find((c) => c.id === id);
+    if (!course) return false;
+    this.setMode('build');
+    try {
+      this.d.session.load_world(course.layout);
+    } catch {
+      return false;
+    }
+    this.refreshWorld(true);
+    this.d.store.setState({ coursesOpen: false });
+    this.log('course_load', { name: course.name, starter: id.startsWith('starter-') });
+    return true;
+  }
+
+  /** Renames a saved course. */
+  renameCourse(id: string, name: string): void {
+    const clean = name.trim().slice(0, MAX_COURSE_NAME);
+    if (!clean || !this.s.courses.some((c) => c.id === id)) return;
+    this.d.store.setState({ courses: this.s.courses.map((c) => (c.id === id ? { ...c, name: clean } : c)) });
+    this.log('course_rename', { name: clean });
+  }
+
+  /** Deletes a saved course. */
+  deleteCourse(id: string): void {
+    if (!this.s.courses.some((c) => c.id === id)) return;
+    this.d.store.setState({ courses: this.s.courses.filter((c) => c.id !== id) });
+    this.log('course_delete');
   }
 
   /** Starts a Try: shuffle, then the Brainling acts on its own. A course lacking what its goal

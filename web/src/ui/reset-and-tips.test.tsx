@@ -98,6 +98,7 @@ describe('reset', () => {
         slots: [null, null, null],
         activeSlot: 0,
         world: '{}',
+        courses: [],
         settings: { muted: false, glow: true, pads: false, tryTicks: 600 },
       }),
     ).toBe(true);

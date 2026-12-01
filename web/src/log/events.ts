@@ -23,6 +23,10 @@ export const EVENT_TYPES = [
   'goal_cancel',
   'goal_missing',
   'goal_step',
+  'course_save',
+  'course_load',
+  'course_rename',
+  'course_delete',
   'export',
   'import',
 ] as const;
