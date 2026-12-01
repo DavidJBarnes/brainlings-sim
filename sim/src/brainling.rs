@@ -188,7 +188,30 @@ pub fn apply(world: &mut World, action: Action) -> Outcome {
     }
     world.brainling.last_action = action;
     world.carry_held_ball();
+    if home_catches(world) {
+        outcome.dropped = true;
+    }
     outcome
+}
+
+/// "Home catches the ball": when the Brainling carries a ball onto the home pad (its centre over
+/// the pad), the ball is set down right there and counts as delivered. Learned policies rarely
+/// chose Drop once on the pad (their demos only drop at the pad's edge), so they spun instead.
+pub fn home_catches(world: &mut World) -> bool {
+    let b = &world.brainling;
+    let (Some(id), Some(pad)) = (b.holding, world.home_pad()) else {
+        return false;
+    };
+    if (b.x - pad.x).abs() > crate::world::PAD_HALF || (b.z - pad.z).abs() > crate::world::PAD_HALF {
+        return false;
+    }
+    let (x, z) = (b.x, b.z);
+    if let Some(ball) = world.objects.iter_mut().find(|o| o.id == id) {
+        ball.x = x;
+        ball.z = z;
+    }
+    world.brainling.holding = None;
+    true
 }
 
 /// Returns the closest loose ball within grab range and angle.
@@ -309,6 +332,57 @@ mod tests {
         corner.brainling.heading = 225f32.to_radians();
         apply(&mut corner, Action::Forward);
         assert!((corner.brainling.x - 0.4).abs() < 1e-6 && (corner.brainling.z - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn home_catches_a_carried_ball() {
+        let mut w = World::default();
+        w.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::HomePad,
+            x: 12.5,
+            z: 10.5,
+        });
+        w.objects.push(crate::world::Object {
+            id: 2,
+            kind: ObjectKind::Ball,
+            x: 10.5,
+            z: 10.0,
+        });
+        w.next_id = 3;
+        w.brainling.z = 10.5;
+        w.brainling.holding = Some(2);
+        // Off the pad nothing happens.
+        assert!(!apply(&mut w, Action::Forward).dropped);
+        assert_eq!(w.brainling.holding, Some(2));
+        // Walk until the body is over the pad: the ball is set down there and delivered.
+        let mut caught = false;
+        for _ in 0..20 {
+            if apply(&mut w, Action::Forward).dropped {
+                caught = true;
+                break;
+            }
+        }
+        assert!(caught);
+        assert!(w.brainling.holding.is_none());
+        assert!(w.ball_on_home());
+        assert!((w.objects[1].x - w.brainling.x).abs() < 1e-6);
+        // Not holding, or no pad: nothing to catch.
+        assert!(!home_catches(&mut w));
+        let mut no_pad = World::default();
+        no_pad.brainling.holding = Some(9);
+        assert!(!home_catches(&mut no_pad));
+        // A missing ball still releases the hands.
+        let mut ghost = World::default();
+        ghost.objects.push(crate::world::Object {
+            id: 1,
+            kind: ObjectKind::HomePad,
+            x: 10.0,
+            z: 10.0,
+        });
+        ghost.next_id = 2;
+        ghost.brainling.holding = Some(7);
+        assert!(home_catches(&mut ghost));
     }
 
     #[test]

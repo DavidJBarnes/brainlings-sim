@@ -66,6 +66,8 @@ The touch pads live in a footer that is hidden by default. Tap **🎮 Show contr
 
 Every button has a popover saying what it does. With a mouse it appears on hover; on touch it appears for a moment after a tap. The drive pads show theirs on hover only.
 
+**Home catches the ball:** carrying a ball onto the home pad sets it down there automatically (#44). Learned Brainlings almost never chose Drop once they were standing on the pad, so they spun; **Space** still drops a ball anywhere else.
+
 Movement slides along walls: a step that would clip a wall or block keeps whatever part of the movement is free, so the Brainling and your avatar glide past corners instead of stopping dead (#41; the original spec rejected the whole step).
 
 In Build, tap a cell to place the selected object, tap an object to remove it, and drag the Brainling or the avatar to move them. The colored circle button opens the three Brainling slots. There you can hatch a new one (name up to 12 characters, 6 colors), switch between them, and export or import `.brainling` files. 👁️ toggles the brain glow: in Try, each of the 32 sensor rays glows with how much it influenced the chosen action, and a red line (to the nearest ball) and a yellow line (to home) brighten when its sense of direction mattered. 🔊 mutes everything: the sound effects, the soft background tune that plays during a Try, and the Brainling's own little noises. Those are a thud and "oof" when it bumps into something, quiet footsteps, a "hmph" when it grabs at nothing or has no room to drop, and a puzzled "hm?" when it has been going nowhere on its own for a few seconds. All audio is synthesized with Web Audio; there are no audio files.
