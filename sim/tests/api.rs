@@ -217,3 +217,37 @@ fn tick_reports_traps() {
     let trapped = (0..5).any(|_| s.step(Some(0), None, MODE_BUILD).unwrap().trapped());
     assert!(trapped);
 }
+
+#[test]
+fn goals_advance_while_playing_and_can_be_set() {
+    let on_pad = common::FETCH_ARENA.replace(r#""x":10.5,"z":5.5"#, r#""x":15.5,"z":14.5"#);
+    let mut s = Session::new(4);
+    s.load_world(&on_pad).unwrap();
+    assert_eq!(
+        s.goal_json(),
+        r#"{"rules":[{"when":[{"type":"ball_on_pad","colour":"red","symbol":"star"}],"then":{"type":"complete"}}]}"#
+    );
+    // Building never advances the goal; playing does, once.
+    let r = s.step(None, None, MODE_BUILD).unwrap();
+    assert!(r.goal_fired().is_empty() && r.goal_progress() == 0 && !r.goal_complete());
+    let r = s.step(None, None, MODE_TEACH).unwrap();
+    assert_eq!(r.goal_fired(), vec![0]);
+    assert!(r.goal_progress() == 1 && r.goal_complete());
+    let r = s.step(None, None, MODE_TEACH).unwrap();
+    assert!(r.goal_fired().is_empty() && r.goal_complete());
+    s.reset_goal();
+    assert!(!s.world_json().contains("progress"));
+
+    // A blue-ball goal isn't met by the red ball.
+    assert!(s.set_goal("{").unwrap_err().contains("invalid goal"));
+    assert!(s
+        .set_goal(r#"{"rules":[{"when":[{"type":"ball_on_pad","colour":"red","symbol":"star"}],"then":{"type":"open_door","door":3}}]}"#)
+        .is_err());
+    s.set_goal(
+        r#"{"rules":[{"when":[{"type":"ball_on_pad","colour":"blue","symbol":"star"}],"then":{"type":"complete"}}]}"#,
+    )
+    .unwrap();
+    assert!(s.world_json().contains(r#""colour":"blue""#));
+    let r = s.step(None, None, MODE_TRY).unwrap();
+    assert!(r.goal_fired().is_empty() && !r.goal_complete());
+}

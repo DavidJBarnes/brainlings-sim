@@ -9,6 +9,7 @@
 pub mod avatar;
 pub mod brainling;
 pub mod course;
+pub mod goal;
 pub mod mlp;
 pub mod objective;
 pub mod policy;
@@ -71,6 +72,12 @@ pub struct TickResult {
     delivered: bool,
     /// The Brainling is touching a trap (spooky block).
     trapped: bool,
+    /// Indices of the goal rules that fired this tick.
+    goal_fired: Vec<u32>,
+    /// How many goal rules have fired so far.
+    goal_progress: u32,
+    /// Every goal rule has fired: the course is complete.
+    goal_complete: bool,
     /// Per-ray saliency (Try mode; zeros otherwise).
     saliency: Vec<f32>,
     /// Ball and home-pad sense saliency, on the same scale as `saliency`.
@@ -173,6 +180,27 @@ impl TickResult {
     pub fn trapped(&self) -> bool {
         self.trapped
     }
+
+    /// Indices of the goal rules that fired this tick.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn goal_fired(&self) -> Vec<u32> {
+        self.goal_fired.clone()
+    }
+
+    /// How many goal rules have fired so far.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn goal_progress(&self) -> u32 {
+        self.goal_progress
+    }
+
+    /// True once every goal rule has fired.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn goal_complete(&self) -> bool {
+        self.goal_complete
+    }
     /// Ball and home-pad sense saliency in `[0, 1]`, on the same scale as the rays.
     #[wasm_bindgen(getter)]
     #[must_use]
@@ -250,6 +278,29 @@ impl Session {
         self.world.to_json()
     }
 
+    /// The course's goal as JSON (the default fetch goal when none is set).
+    #[must_use]
+    pub fn goal_json(&self) -> String {
+        serde_json::to_string(&self.world.goal_or_default()).unwrap_or_default()
+    }
+
+    /// Sets the course's goal from JSON and starts it over.
+    ///
+    /// # Errors
+    /// Returns a message when the JSON is malformed or the goal doesn't fit this course.
+    pub fn set_goal(&mut self, json: &str) -> Result<(), String> {
+        let goal: goal::Goal = serde_json::from_str(json).map_err(|e| format!("invalid goal: {e}"))?;
+        goal.validate(&self.world)?;
+        self.world.goal = Some(goal);
+        self.world.reset_goal();
+        Ok(())
+    }
+
+    /// Starts the goal over: no rules fired, every door closed.
+    pub fn reset_goal(&mut self) {
+        self.world.reset_goal();
+    }
+
     /// Applies a Build edit given as JSON.
     ///
     /// # Errors
@@ -313,6 +364,12 @@ impl Session {
         if let Some(a) = avatar_act {
             avatar::apply(&mut self.world, a);
         }
+        // Goals advance while someone is playing, never while the kid is building.
+        let fired = if mode == MODE_BUILD {
+            Vec::new()
+        } else {
+            goal::advance(&mut self.world)
+        };
         let w = &self.world;
         let balls: Vec<&world::Object> = w.objects.iter().filter(|o| o.kind == ObjectKind::Ball).collect();
         Ok(TickResult {
@@ -327,6 +384,9 @@ impl Session {
             dropped: outcome.dropped,
             delivered: w.ball_on_home(),
             trapped: objective::trapped(w),
+            goal_fired: fired.iter().map(|&i| u32::try_from(i).unwrap_or(u32::MAX)).collect(),
+            goal_progress: u32::try_from(w.progress).unwrap_or(u32::MAX),
+            goal_complete: w.complete(),
             saliency: influence.rays.to_vec(),
             sense_saliency: influence.senses.to_vec(),
             ray_distances: hits.iter().map(|h| h.distance).collect(),
