@@ -24,6 +24,12 @@ function copy(result: TryResult, name: string): { title: string; message: string
       message: `${name} did it with your help. It's learning from what you did.`,
     };
   }
+  if (result.trapped) {
+    return {
+      title: 'Ouch! A trap!',
+      message: `${name} touched a spooky block. Practice or teach it to steer clear.`,
+    };
+  }
   if (result.timeUp) {
     return {
       title: "Time's up!",
@@ -114,6 +120,16 @@ export function ResultModal() {
             }}
           >
             🎓 Teach more
+          </button>
+          <button
+            type="button"
+            disabled={learning}
+            className={LINK}
+            onClick={() => {
+              game.setMode('practice');
+            }}
+          >
+            🏋️ Practice
           </button>
         </div>
       </div>

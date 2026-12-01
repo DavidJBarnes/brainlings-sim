@@ -1,4 +1,4 @@
-import { ARENA, type Frame, type Pose } from '../sim/types';
+import { ARENA, type Frame, type Mode, type Pose } from '../sim/types';
 
 /** Converts sim (x, z) to three.js [x, z]; sim +z points away from the camera. */
 export function toThree(x: number, z: number): [number, number] {
@@ -38,7 +38,7 @@ export function argmax(values: readonly number[]): number {
 }
 
 /** Where the Brainling's eyes should look, as an angle relative to its heading. */
-export function gazeAngle(frame: Frame, mode: 'build' | 'teach' | 'try', prev: Frame): number {
+export function gazeAngle(frame: Frame, mode: Mode, prev: Frame): number {
   if (mode === 'try' && frame.saliency.some((v) => v > 0)) {
     return (2 * Math.PI * argmax(frame.saliency)) / frame.saliency.length;
   }

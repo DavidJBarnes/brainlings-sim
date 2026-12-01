@@ -32,10 +32,10 @@ export const WorldSchema = z.object({
 export type World = z.infer<typeof WorldSchema>;
 
 /** App modes in the order of the mode bar. */
-export type Mode = 'build' | 'teach' | 'try';
+export type Mode = 'build' | 'teach' | 'practice' | 'try';
 
-/** Numeric mode codes understood by `Session.step`. */
-export const MODE_CODE: Record<Mode, number> = { build: 0, teach: 1, try: 2 };
+/** Numeric mode codes understood by `Session.step` (Practice idles like Build in the arena). */
+export const MODE_CODE: Record<Mode, number> = { build: 0, teach: 1, practice: 0, try: 2 };
 
 /** Action indices, in network output order. */
 export const Action = { Forward: 0, TurnLeft: 1, TurnRight: 2, Grab: 3, Drop: 4, Wait: 5 } as const;

@@ -12,6 +12,7 @@ const slot: Slot = {
   createdAt: '2026-01-01T00:00:00Z',
   teaches: 2,
   stars: 4,
+  practiced: 0,
 };
 
 describe('.brainling files', () => {
@@ -19,7 +20,7 @@ describe('.brainling files', () => {
     const text = exportSlot(slot);
     expect(JSON.parse(text)).toMatchObject({ format: 'brainling', version: 1, name: 'Zip' });
     const back = importSlot(text);
-    expect(back).toEqual({ ok: true, slot: { ...slot, teaches: 0, stars: 0 } });
+    expect(back).toEqual({ ok: true, slot: { ...slot, teaches: 0, stars: 0, practiced: 0 } });
   });
 
   it('rejects junk', () => {

@@ -15,6 +15,18 @@ export interface TryResult {
   total: number;
   /** The Try clock ran out before a delivery. */
   timeUp: boolean;
+  /** The Brainling touched a trap. */
+  trapped: boolean;
+}
+
+/** How one practice chunk went. */
+export interface PracticeChunk {
+  /** Runs in the chunk. */
+  runs: number;
+  /** Share of runs that delivered the ball (0–1). */
+  success: number;
+  /** Share of runs that touched a trap (0–1). */
+  traps: number;
 }
 import type { Mode, ObjectKind, World } from '../sim/types';
 import { DEFAULT_VIEW, type View } from '../scene/view';
@@ -71,6 +83,10 @@ export interface UiState {
   parentOpen: boolean;
   /** Slot panel open. */
   slotsOpen: boolean;
+  /** The active Brainling is practising. */
+  practicing: boolean;
+  /** Practice chunks completed this session (newest last). */
+  practiceChunks: PracticeChunk[];
   /** A one-time message for the kid (e.g. after an upgrade), or null. */
   notice: string | null;
   /** Camera orbit and zoom chosen by the kid. */
@@ -107,6 +123,8 @@ export function createAppStore(
     slotsOpen: false,
     view: DEFAULT_VIEW,
     notice: null,
+    practicing: false,
+    practiceChunks: [],
     ...init,
   }));
 }

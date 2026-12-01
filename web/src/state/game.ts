@@ -1,7 +1,7 @@
 import type { Cue, Sfx } from '../audio/sfx';
 import type { Controls } from '../input/controls';
 import type { EventLog } from '../log/events';
-import type { Trained } from '../sim/protocol';
+import type { Practiced, Trained } from '../sim/protocol';
 import {
   Action,
   MODE_CODE,
@@ -21,6 +21,10 @@ export const TICK_MS = 100;
 export const TRY_TICKS = 600;
 /** The countdown ticks audibly during the last 5 seconds. */
 export const TICK_SOUND_FROM = 50;
+/** Practice runs per worker request (a chunk). */
+export const PRACTICE_CHUNK = 200;
+/** Practice stops by itself after this many runs in one session. */
+export const PRACTICE_SESSION_RUNS = 6000;
 /** Ticks without kid input before control returns to the Brainling (1.5 s). */
 export const WHEEL_TICKS = 15;
 /** Ticks the arena stays still after a delivery before the Try ends (1 s). */
@@ -41,6 +45,7 @@ export interface TickLike {
   readonly grabbed: boolean;
   readonly dropped: boolean;
   readonly delivered: boolean;
+  readonly trapped: boolean;
   readonly saliency: Float32Array;
   readonly sense_saliency: Float32Array;
   readonly ray_distances: Float32Array;
@@ -62,7 +67,12 @@ export interface SessionLike {
 /** Everything the game talks to. */
 export interface GameDeps {
   session: SessionLike;
-  trainer: { train(brain: string, dataset: string): Promise<Trained> };
+  trainer: {
+    train(brain: string, dataset: string): Promise<Trained>;
+    practice(brain: string, runs: number, seed: number, courseStart: number): Promise<Practiced>;
+  };
+  /** Runs per practice chunk (defaults to PRACTICE_CHUNK). */
+  practiceChunk?: number;
   datasetAppend: (dataset: string, obs: Float32Array, actions: Uint8Array, kind: number) => string;
   freshBrain: (seed: number) => string;
   datasetLen: (dataset: string) => number;
@@ -159,6 +169,8 @@ export class Game {
   /** Ticks left in the post-delivery pause (0 when not cheering). */
   private cheering = 0;
   private trainPending = false;
+  /** Practice runs done in the current practice session. */
+  private practiceRuns = 0;
 
   /** Creates the game around a session whose world is already loaded. */
   constructor(private readonly d: GameDeps) {
@@ -248,6 +260,7 @@ export class Game {
     if (r.grabbed) this.cue('grab');
     if (r.dropped) this.cue('drop');
     const madeIt = mode === 'try' && tryActive && this.cheering === 0 && r.dropped && r.delivered;
+    const trappedNow = mode === 'try' && tryActive && this.cheering === 0 && r.trapped && !madeIt;
     this.prev = this.curr;
     this.curr = toFrame(r);
     const autonomous = mode === 'try' && tryActive && this.cheering === 0 && !this.s.wheel;
@@ -264,6 +277,11 @@ export class Game {
       this.cheering = CHEER_TICKS;
       this.d.store.setState({ madeIt: true, wheel: false });
       this.cue('good-job');
+      return;
+    }
+    if (trappedNow) {
+      this.cue('bump');
+      this.stopTry(false, true);
       return;
     }
     if (mode === 'try' && tryActive && this.cheering === 0 && this.s.madeIt) this.stopTry();
@@ -285,10 +303,70 @@ export class Game {
     if (from === mode) return;
     if (from === 'teach') this.cancelTeach();
     if (from === 'try' && this.s.tryActive) this.stopTry();
+    if (from === 'practice') this.stopPractice();
     this.d.store.setState({ mode, result: null, retryAfterTraining: false });
     this.log('mode_change', { from, to: mode });
     if (mode === 'teach') this.newTeachRound();
     if (mode === 'try') this.startTry();
+    if (mode === 'practice') this.startPractice();
+  }
+
+  /** Starts practising: chunks of trial-and-error runs in the worker until stopped or capped. */
+  startPractice(): void {
+    if (this.s.practicing) return;
+    this.practiceRuns = 0;
+    this.d.store.setState({ practicing: true, practiceChunks: [] });
+    this.log('practice_start');
+    void this.practiceLoop();
+  }
+
+  /** Stops practising after the chunk in progress. */
+  stopPractice(): void {
+    if (!this.s.practicing) return;
+    this.d.store.setState({ practicing: false });
+    this.log('practice_end', { runs: this.practiceRuns });
+  }
+
+  /** Requests chunk after chunk, applying each improved brain as it arrives. */
+  private async practiceLoop(): Promise<void> {
+    const chunkSize = this.d.practiceChunk ?? PRACTICE_CHUNK;
+    while (this.s.practicing) {
+      if (this.s.training) {
+        // Let pending lessons finish first so practice starts from the newest brain.
+        await new Promise((r) => setTimeout(r, 50));
+        continue;
+      }
+      const index = this.s.activeSlot;
+      const slot = this.s.slots[index];
+      if (!slot || this.practiceRuns >= PRACTICE_SESSION_RUNS) {
+        this.stopPractice();
+        return;
+      }
+      let res: Practiced;
+      try {
+        res = await this.d.trainer.practice(
+          slot.brain,
+          chunkSize,
+          Math.floor(this.d.random() * 0xffffffff),
+          slot.practiced,
+        );
+      } catch (e) {
+        console.error('practice failed', e);
+        this.stopPractice();
+        return;
+      }
+      this.updateSlot((s) => ({ ...s, brain: res.brain, practiced: s.practiced + res.runs }), index);
+      if (index === this.s.activeSlot) this.d.session.brain_load(res.brain);
+      this.practiceRuns += res.runs;
+      const chunk = { runs: res.runs, success: res.delivered / res.runs, traps: res.trapped / res.runs };
+      this.d.store.setState({ practiceChunks: [...this.s.practiceChunks, chunk] });
+      this.d.log.log('practice_chunk', index, {
+        runs: res.runs,
+        delivered: res.delivered,
+        trapped: res.trapped,
+        ms: Math.round(res.ms),
+      });
+    }
   }
 
   /** Starts recording a demonstration (on the kid's first Brainling input). */
@@ -354,7 +432,7 @@ export class Game {
   }
 
   /** Stops the Try, restores the layout, and retrains if there were corrections. */
-  stopTry(timeUp = false): void {
+  stopTry(timeUp = false, trapped = false): void {
     if (!this.s.tryActive) return;
     this.d.session.end_try();
     this.refreshWorld(false);
@@ -371,6 +449,7 @@ export class Game {
       stars,
       total: this.activeSlot()?.stars ?? 0,
       timeUp: timeUp && !delivered,
+      trapped,
     };
     this.cheering = 0;
     // Every Try ends in the result modal, which holds all the next-step actions.
@@ -382,6 +461,7 @@ export class Game {
       delivered,
       stars,
       timeUp: result.timeUp,
+      trapped,
     });
     if (corrections > 0) {
       this.appendFrames(this.corrections, SampleKind.Correction);
@@ -520,6 +600,7 @@ export class Game {
       createdAt: this.d.nowIso(),
       teaches: 0,
       stars: 0,
+      practiced: 0,
     };
     this.d.store.setState({ slots });
     this.d.log.log('slot_created', index, { name, color });

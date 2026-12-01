@@ -168,6 +168,7 @@ describe('Game: try', () => {
       delivered: false,
       stars: 0,
       timeUp: false,
+      trapped: false,
     });
     expect(store.getState().world.objects[0]).toMatchObject({ x: 13.5, z: 10.5 });
     await until(() => !store.getState().training);
@@ -253,6 +254,7 @@ describe('Game: delivery and Good job rules', () => {
       stars: 2,
       total: 2,
       timeUp: false,
+      trapped: false,
     });
     expect(store.getState().slots[0]?.stars).toBe(2);
     // Good job! is not available after the kid helped.
@@ -294,6 +296,7 @@ describe('Game: Try results and stars', () => {
       stars: 3,
       total: 3,
       timeUp: false,
+      trapped: false,
     });
     game.startTry();
     expect(store.getState().result).toBeNull();
@@ -513,6 +516,7 @@ describe('toFrame', () => {
       grabbed: false,
       dropped: false,
       delivered: false,
+      trapped: false,
       saliency: new Float32Array(16),
       sense_saliency: new Float32Array(2),
       ray_distances: new Float32Array(16),

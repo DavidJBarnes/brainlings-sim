@@ -5,7 +5,7 @@ import { bootstrap, type AppHandle, type Env } from '../bootstrap';
 import { GameContext } from '../scene/GameContext';
 import { createTrainerHandler } from '../sim/trainerHandler';
 import type { WorkerLike } from '../sim/trainerClient';
-import { Trainer } from '../sim/wasm';
+import { Practice, Trainer } from '../sim/wasm';
 import type { KV } from '../storage/kv';
 
 /** In-memory KV with an optional failure switch. */
@@ -36,6 +36,10 @@ export class FakeWorker implements WorkerLike {
     train: (b, d, ms) => {
       const r = new Trainer(1).train(b, d, ms);
       return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
+    },
+    practice: (b, runs, seed, courseStart) => {
+      const r = new Practice(b, seed, courseStart).run(runs);
+      return { brain: r.brain, runs: r.runs, delivered: r.delivered, trapped: r.trapped };
     },
     now: () => performance.now(),
     post: (msg) => {

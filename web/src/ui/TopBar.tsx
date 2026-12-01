@@ -12,6 +12,12 @@ const MODES: { mode: Mode; icon: string; label: string; tip: string }[] = [
     tip: 'Build: tap the ground to add things, tap a thing to remove it',
   },
   { mode: 'teach', icon: '🎓', label: 'Teach', tip: 'Teach: drive your Brainling to show it a trick' },
+  {
+    mode: 'practice',
+    icon: '🏋️',
+    label: 'Practice',
+    tip: 'Practice: your Brainling trains itself on lots of new courses',
+  },
   { mode: 'try', icon: '🚀', label: 'Try', tip: 'Try: watch your Brainling do the trick on its own' },
 ];
 

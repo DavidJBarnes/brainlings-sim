@@ -14,6 +14,9 @@ export const EVENT_TYPES = [
   'try_end',
   'take_wheel',
   'good_job',
+  'practice_start',
+  'practice_chunk',
+  'practice_end',
   'export',
   'import',
 ] as const;

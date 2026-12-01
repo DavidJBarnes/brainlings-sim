@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { TRAIN_BUDGET_MS } from './protocol';
 import { createTrainerHandler } from './trainerHandler';
-import { Trainer, loadSim } from './wasm';
+import { Practice, Trainer, loadSim } from './wasm';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -12,6 +12,14 @@ void loadSim().then(() => {
       const r = trainer.train(brain, dataset, Math.min(budget, TRAIN_BUDGET_MS));
       const out = { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
       r.free();
+      return out;
+    },
+    practice: (brain, runs, seed, courseStart) => {
+      const p = new Practice(brain, seed, courseStart);
+      const r = p.run(runs);
+      const out = { brain: r.brain, runs: r.runs, delivered: r.delivered, trapped: r.trapped };
+      r.free();
+      p.free();
       return out;
     },
     now: () => performance.now(),
