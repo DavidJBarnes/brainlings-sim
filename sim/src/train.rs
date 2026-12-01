@@ -19,6 +19,10 @@ pub const DATASET_CAP: usize = 20_000;
 pub const BATCH_SIZE: usize = 64;
 /// Maximum epochs per training run.
 pub const MAX_EPOCHS: u32 = 200;
+/// Epochs for a lesson once the Brainling has practised: enough to learn it, not enough to erase
+/// practice. Measured on 3 seeds (#94): 3 epochs kept 91-95% of the practised course and raised
+/// the fit to the new lessons (0.47-0.67 -> 0.74-0.77); 200 epochs dropped it to 65-79%.
+pub const FINE_TUNE_EPOCHS: u32 = 3;
 /// Early-stop window in epochs.
 pub const EARLY_STOP_WINDOW: usize = 10;
 /// Minimum relative improvement over the window to keep training.
@@ -153,6 +157,18 @@ pub fn train(
     budget_ms: f64,
     now_ms: &mut dyn FnMut() -> f64,
 ) -> TrainReport {
+    train_for(net, data, rng, MAX_EPOCHS, budget_ms, now_ms)
+}
+
+/// Like [`train`], stopping after at most `max_epochs` epochs.
+pub fn train_for(
+    net: &mut Mlp,
+    data: &Dataset,
+    rng: &mut Pcg32,
+    max_epochs: u32,
+    budget_ms: f64,
+    now_ms: &mut dyn FnMut() -> f64,
+) -> TrainReport {
     let start = now_ms();
     let mut report = TrainReport {
         final_loss: 0.0,
@@ -167,7 +183,7 @@ pub fn train(
     let mut order: Vec<usize> = (0..data.len()).collect();
     let mut history: Vec<f32> = Vec::new();
     let mut dlogits = [0.0_f32; NUM_ACTIONS];
-    'epochs: for _ in 0..MAX_EPOCHS {
+    'epochs: for _ in 0..max_epochs {
         rng.shuffle(&mut order);
         let (mut loss_sum, mut weight_sum) = (0.0_f32, 0.0_f32);
         for batch in order.chunks(BATCH_SIZE) {

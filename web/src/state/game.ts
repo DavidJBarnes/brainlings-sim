@@ -1,7 +1,7 @@
 import type { Cue, Sfx } from '../audio/sfx';
 import type { Controls } from '../input/controls';
 import type { EventLog } from '../log/events';
-import type { Practiced, Trained } from '../sim/protocol';
+import { FINE_TUNE_EPOCHS, type Practiced, type Trained } from '../sim/protocol';
 import {
   Action,
   MODE_CODE,
@@ -80,7 +80,7 @@ export interface SessionLike {
 export interface GameDeps {
   session: SessionLike;
   trainer: {
-    train(brain: string, dataset: string): Promise<Trained>;
+    train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained>;
     practice(brain: string, runs: number, seed: number, courseStart: number): Promise<Practiced>;
   };
   /** Runs per practice chunk (defaults to PRACTICE_CHUNK). */
@@ -667,7 +667,9 @@ export class Game {
     }
     this.d.store.setState({ training: true });
     void this.d.trainer
-      .train(slot.brain, slot.dataset)
+      // Once the Brainling has practised, a lesson is a short fine-tune so it adds to practice
+      // instead of erasing it (#94).
+      .train(slot.brain, slot.dataset, slot.practiced > 0 ? FINE_TUNE_EPOCHS : undefined)
       .then((res) => {
         this.updateSlot((s) => ({ ...s, brain: res.brain }), index);
         if (index === this.s.activeSlot) this.d.session.brain_load(res.brain);

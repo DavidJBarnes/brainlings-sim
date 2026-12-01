@@ -51,8 +51,8 @@ export class TrainerClient {
   }
 
   /** Trains `brain` on `dataset` in the worker. */
-  train(brain: string, dataset: string): Promise<Trained> {
-    return this.request<Trained>({ type: 'train', brain, dataset, budgetMs: TRAIN_BUDGET_MS });
+  train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained> {
+    return this.request<Trained>({ type: 'train', brain, dataset, budgetMs: TRAIN_BUDGET_MS, maxEpochs });
   }
 
   /** Practises `brain` for `runs` runs on generated courses starting at `courseStart`. */

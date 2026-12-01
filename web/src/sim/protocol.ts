@@ -7,7 +7,13 @@ export const TrainRequestSchema = z.object({
   brain: z.string(),
   dataset: z.string(),
   budgetMs: z.number().positive(),
+  /** Stop after this many epochs (a short fine-tune once the Brainling has practised). */
+  maxEpochs: z.number().int().positive().optional(),
 });
+/** Epochs for a lesson once the Brainling has practised (the sim's FINE_TUNE_EPOCHS, #94): a
+ *  longer retrain erases what practice learned. */
+export const FINE_TUNE_EPOCHS = 3;
+
 /** A training request. */
 export type TrainRequest = z.infer<typeof TrainRequestSchema>;
 

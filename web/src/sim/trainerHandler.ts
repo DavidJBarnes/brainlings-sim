@@ -5,6 +5,7 @@ export type TrainFn = (
   brain: string,
   dataset: string,
   budgetMs: number,
+  maxEpochs?: number,
 ) => { brain: string; final_loss: number; epochs: number; samples: number };
 
 /** Practice on the kid's courses instead of generated ones. */
@@ -50,7 +51,7 @@ export function createTrainerHandler(deps: HandlerDeps): (data: unknown) => void
     const start = deps.now();
     try {
       if (req.type === 'train') {
-        const r = deps.train(req.brain, req.dataset, req.budgetMs);
+        const r = deps.train(req.brain, req.dataset, req.budgetMs, req.maxEpochs);
         deps.post({
           type: 'trained',
           id: req.id,
