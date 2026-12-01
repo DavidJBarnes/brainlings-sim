@@ -251,3 +251,63 @@ fn goals_advance_while_playing_and_can_be_set() {
     let r = s.step(None, None, MODE_TRY).unwrap();
     assert!(r.goal_fired().is_empty() && !r.goal_complete());
 }
+
+#[test]
+fn recording_a_goal_proposes_it_and_restores_the_course() {
+    let mut s = Session::new(5);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    let built = s.world_json();
+    assert!(!s.recording());
+    assert_eq!(s.stop_recording(), "", "not recording");
+    s.start_recording();
+    assert!(s.recording());
+    // Nothing achieved: nothing proposed, and the course is back as built.
+    s.step(Some(0), None, MODE_TEACH).unwrap();
+    assert_eq!(s.stop_recording(), "");
+    assert_eq!(s.world_json(), built);
+
+    // The ball lands on the pad during the demonstration.
+    s.start_recording();
+    let on_pad = s.world_json().replace(r#""x":10.5,"z":5.5"#, r#""x":15.5,"z":14.5"#);
+    s.load_world(&on_pad).unwrap();
+    assert_eq!(
+        s.step(None, None, MODE_BUILD).unwrap().opened_doors(),
+        Vec::<u32>::new()
+    );
+    let r = s.step(None, None, MODE_TEACH).unwrap();
+    assert!(r.goal_fired().is_empty(), "the goal doesn't advance while recording");
+    assert_eq!(r.opened_doors(), Vec::<u32>::new());
+    let proposal = s.stop_recording();
+    assert_eq!(
+        proposal,
+        r#"{"rules":[{"when":[{"type":"ball_on_pad","colour":"red","symbol":"star"}],"then":{"type":"complete"}}]}"#
+    );
+    assert_eq!(s.world_json(), built);
+    s.set_goal(&proposal).unwrap();
+}
+
+#[test]
+fn opened_doors_are_reported() {
+    let room = r#"{"objects":[
+     {"id":1,"kind":"ball","x":3.5,"z":3.5},
+     {"id":2,"kind":"home_pad","x":3.5,"z":3.5},
+     {"id":3,"kind":"door","x":8.5,"z":8.5},
+     {"id":4,"kind":"home_pad","x":15.5,"z":15.5,"symbol":"moon"},
+     {"id":5,"kind":"ball","x":12.5,"z":12.5,"colour":"blue"}],
+     "brainling":{"x":10.0,"z":10.0,"heading":0.0,"holding":null,"last_action":"wait"},
+     "avatar":{"x":2.5,"z":17.5,"heading":0.0},
+     "next_id":6,
+     "goal":{"rules":[
+       {"when":[{"type":"ball_on_pad","colour":"red","symbol":"star"}],"then":{"type":"open_door","door":3}},
+       {"when":[{"type":"ball_on_pad","colour":"blue","symbol":"moon"}],"then":{"type":"complete"}}]}}"#;
+    let mut s = Session::new(6);
+    s.load_world(room).unwrap();
+    let r = s.step(None, None, MODE_TRY).unwrap();
+    assert_eq!(r.goal_fired(), vec![0]);
+    assert_eq!(r.opened_doors(), vec![3]);
+    assert!(!r.goal_complete());
+    // Recording: the red ball resting on the star pad opens the nearest door on that room's edge.
+    s.start_recording();
+    let r = s.step(None, None, MODE_TEACH).unwrap();
+    assert_eq!(r.opened_doors(), vec![3]);
+}

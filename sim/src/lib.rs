@@ -14,6 +14,7 @@ pub mod mlp;
 pub mod objective;
 pub mod policy;
 pub mod practice;
+pub mod recorder;
 pub mod rng;
 pub mod saliency;
 pub mod sensors;
@@ -78,6 +79,8 @@ pub struct TickResult {
     goal_progress: u32,
     /// Every goal rule has fired: the course is complete.
     goal_complete: bool,
+    /// Doors that opened this tick.
+    opened_doors: Vec<u32>,
     /// Per-ray saliency (Try mode; zeros otherwise).
     saliency: Vec<f32>,
     /// Ball and home-pad sense saliency, on the same scale as `saliency`.
@@ -201,6 +204,13 @@ impl TickResult {
     pub fn goal_complete(&self) -> bool {
         self.goal_complete
     }
+
+    /// Doors that opened this tick.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn opened_doors(&self) -> Vec<u32> {
+        self.opened_doors.clone()
+    }
     /// Ball and home-pad sense saliency in `[0, 1]`, on the same scale as the rays.
     #[wasm_bindgen(getter)]
     #[must_use]
@@ -239,6 +249,8 @@ pub struct Session {
     rng: Pcg32,
     /// World before the current Try's shuffle.
     before_try: Option<World>,
+    /// Goal recorder and the course as built, while the kid demonstrates a goal.
+    recording: Option<(recorder::Recorder, World)>,
     /// Consecutive Waits the Brainling chose on its own (for the boredom rule).
     wait_streak: u32,
     /// Consecutive left/right alternations of the Brainling's own turns (for the no-dither rule).
@@ -258,6 +270,7 @@ impl Session {
             brain,
             rng,
             before_try: None,
+            recording: None,
             wait_streak: 0,
             flips: 0,
         }
@@ -294,6 +307,30 @@ impl Session {
         self.world.goal = Some(goal);
         self.world.reset_goal();
         Ok(())
+    }
+
+    /// Starts recording a goal: the kid now demonstrates it in Teach mode.
+    pub fn start_recording(&mut self) {
+        self.world.reset_goal();
+        self.recording = Some((recorder::Recorder::new(), self.world.clone()));
+    }
+
+    /// True while a goal is being recorded.
+    #[must_use]
+    pub fn recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    /// Stops recording, puts the course back as it was built, and returns the proposed goal as
+    /// JSON, or an empty string when the demonstration achieved nothing.
+    pub fn stop_recording(&mut self) -> String {
+        let Some((recorder, built)) = self.recording.take() else {
+            return String::new();
+        };
+        self.world = built;
+        recorder
+            .proposal()
+            .map_or_else(String::new, |g| serde_json::to_string(&g).unwrap_or_default())
     }
 
     /// Starts the goal over: no rules fired, every door closed.
@@ -364,12 +401,22 @@ impl Session {
         if let Some(a) = avatar_act {
             avatar::apply(&mut self.world, a);
         }
-        // Goals advance while someone is playing, never while the kid is building.
-        let fired = if mode == MODE_BUILD {
-            Vec::new()
-        } else {
-            goal::advance(&mut self.world)
+        // Goals advance while someone is playing, never while the kid is building. While the kid
+        // demonstrates a goal, the recorder watches instead (there is no goal yet).
+        let mut opened_doors = Vec::new();
+        let fired = match &mut self.recording {
+            _ if mode == MODE_BUILD => Vec::new(),
+            Some((recorder, _)) => {
+                opened_doors.extend(recorder.observe(&mut self.world));
+                Vec::new()
+            }
+            None => goal::advance(&mut self.world),
         };
+        let rules = self.world.goal_or_default().rules;
+        opened_doors.extend(fired.iter().filter_map(|&i| match rules.get(i).map(|r| r.then) {
+            Some(goal::Effect::OpenDoor { door }) => Some(door),
+            _ => None,
+        }));
         let w = &self.world;
         let balls: Vec<&world::Object> = w.objects.iter().filter(|o| o.kind == ObjectKind::Ball).collect();
         Ok(TickResult {
@@ -387,6 +434,7 @@ impl Session {
             goal_fired: fired.iter().map(|&i| u32::try_from(i).unwrap_or(u32::MAX)).collect(),
             goal_progress: u32::try_from(w.progress).unwrap_or(u32::MAX),
             goal_complete: w.complete(),
+            opened_doors,
             saliency: influence.rays.to_vec(),
             sense_saliency: influence.senses.to_vec(),
             ray_distances: hits.iter().map(|h| h.distance).collect(),
