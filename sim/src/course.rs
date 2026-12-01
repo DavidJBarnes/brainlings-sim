@@ -1,8 +1,9 @@
 //! Course geometry for objectives and practice: blocked grid cells, walking-distance fields, and a
 //! seeded generator of random, solvable courses.
 
+use crate::goal::{Condition, Effect, Goal, Rule};
 use crate::rng::Pcg32;
-use crate::world::{EditOp, ObjectKind, World};
+use crate::world::{Colour, EditOp, ObjectKind, Symbol, World};
 
 /// Cells per side of the placement grid.
 pub const GRID: usize = 20;
@@ -92,31 +93,7 @@ fn index(c: (i32, i32)) -> (usize, usize) {
 fn try_generate(rng: &mut Pcg32) -> Option<World> {
     let mut w = World::default();
     w.edit(&EditOp::MoveAvatar { x: 1.0, z: 19.0 }).ok()?;
-    for _ in 0..3 + rng.below(5) {
-        let (mut x, mut z) = random_cell(rng);
-        let (dx, dz) = if rng.next_f32() < 0.5 { (1, 0) } else { (0, 1) };
-        for _ in 0..2 + rng.below(5) {
-            let _ = w.edit(&EditOp::Place {
-                kind: ObjectKind::Wall,
-                x,
-                z,
-                colour: crate::world::Colour::Red,
-                symbol: crate::world::Symbol::Star,
-            });
-            x += dx;
-            z += dz;
-        }
-    }
-    for _ in 0..rng.below(4) {
-        let (x, z) = random_cell(rng);
-        let _ = w.edit(&EditOp::Place {
-            kind: ObjectKind::Spooky,
-            x,
-            z,
-            colour: crate::world::Colour::Red,
-            symbol: crate::world::Symbol::Star,
-        });
-    }
+    scatter_obstacles(&mut w, rng);
     let home = random_cell(rng);
     w.edit(&EditOp::Place {
         kind: ObjectKind::HomePad,
@@ -170,6 +147,168 @@ pub fn generate(seed: u64) -> World {
     }
 }
 
+/// First seed of the courses reserved for benchmarks ("unseen" courses): training never uses
+/// seeds from here on.
+pub const UNSEEN_START: u64 = 1_000_000_000;
+
+/// True when every condition of the current goal rule can be met: the Brainling can walk to a
+/// ball of the right colour, and from that ball to a pad with the right symbol.
+#[must_use]
+pub fn solvable(world: &World) -> bool {
+    let goal = world.goal_or_default();
+    let Some(rule) = goal.rules.get(world.progress) else {
+        return true;
+    };
+    let blocked = blocked_cells(world);
+    let here = cell_of(world.brainling.x, world.brainling.z);
+    rule.when.iter().all(|&Condition::BallOnPad { colour, symbol }| {
+        world
+            .objects
+            .iter()
+            .filter(|b| b.kind == ObjectKind::Ball && b.colour == colour)
+            .any(|b| {
+                let to_ball = distance_field(&blocked, cell_of(b.x, b.z));
+                let reach_ball = to_ball[here.0][here.1] < UNREACHABLE || world.brainling.holding == Some(b.id);
+                reach_ball
+                    && world
+                        .objects
+                        .iter()
+                        .filter(|p| p.kind == ObjectKind::HomePad && p.symbol == symbol)
+                        .any(|p| {
+                            let from = cell_of(b.x, b.z);
+                            distance_field(&blocked, cell_of(p.x, p.z))[from.0][from.1] < UNREACHABLE
+                        })
+            })
+    })
+}
+
+/// Picks `n` distinct items from `all`.
+fn pick<T: Copy>(all: &[T], n: usize, rng: &mut Pcg32) -> Vec<T> {
+    let mut pool = all.to_vec();
+    let mut out = Vec::new();
+    for _ in 0..n.min(pool.len()) {
+        out.push(pool.remove(rng.below(u32::try_from(pool.len()).unwrap_or(1)) as usize));
+    }
+    out
+}
+
+/// Places walls (3-7 straight segments) and 0-3 spooky blocks.
+fn scatter_obstacles(w: &mut World, rng: &mut Pcg32) {
+    for _ in 0..3 + rng.below(5) {
+        let (mut x, mut z) = random_cell(rng);
+        let (dx, dz) = if rng.next_f32() < 0.5 { (1, 0) } else { (0, 1) };
+        for _ in 0..2 + rng.below(5) {
+            let _ = w.edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x,
+                z,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+            });
+            x += dx;
+            z += dz;
+        }
+    }
+    for _ in 0..rng.below(4) {
+        let (x, z) = random_cell(rng);
+        let _ = w.edit(&EditOp::Place {
+            kind: ObjectKind::Spooky,
+            x,
+            z,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
+        });
+    }
+}
+
+/// One attempt at a varied course; `None` when invalid or unsolvable.
+#[allow(clippy::cast_precision_loss)] // Cells are below 20.
+fn try_generate_varied(rng: &mut Pcg32) -> Option<World> {
+    let mut w = World::default();
+    w.edit(&EditOp::MoveAvatar { x: 1.0, z: 19.0 }).ok()?;
+    scatter_obstacles(&mut w, rng);
+    let two = rng.next_f32() < 0.35;
+    let decoy_ball = rng.next_f32() < 0.4;
+    let pads = (usize::from(two) + 1 + rng.below(2) as usize).min(3);
+    let colours = pick(
+        &[Colour::Red, Colour::Blue, Colour::Green, Colour::Yellow],
+        2 + usize::from(decoy_ball),
+        rng,
+    );
+    let symbols = pick(&[Symbol::Star, Symbol::Moon, Symbol::Heart, Symbol::Sun], pads, rng);
+    let mut pad_cells = Vec::new();
+    for &symbol in &symbols {
+        let c = random_cell(rng);
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::HomePad,
+            x: c.0,
+            z: c.1,
+            colour: Colour::Red,
+            symbol,
+        })
+        .ok()?;
+        pad_cells.push(c);
+    }
+    let goal_balls = 1 + usize::from(two);
+    let mut when = Vec::new();
+    let mut ball_cells = Vec::new();
+    for (i, &colour) in colours.iter().enumerate().take(goal_balls + usize::from(decoy_ball)) {
+        let c = random_cell(rng);
+        w.edit(&EditOp::Place {
+            kind: ObjectKind::Ball,
+            x: c.0,
+            z: c.1,
+            colour,
+            symbol: Symbol::Star,
+        })
+        .ok()?;
+        if i < goal_balls {
+            // Each goal ball has its own pad, at least 5 cells away.
+            if manhattan(c, *pad_cells.get(i)?) < 5 {
+                return None;
+            }
+            when.push(Condition::BallOnPad {
+                colour,
+                symbol: *symbols.get(i)?,
+            });
+            ball_cells.push(c);
+        }
+    }
+    let start = random_cell(rng);
+    if ball_cells.iter().any(|&b| manhattan(start, b) < 4) {
+        return None;
+    }
+    w.edit(&EditOp::MoveBrainling {
+        x: start.0 as f32 + 0.5,
+        z: start.1 as f32 + 0.5,
+    })
+    .ok()?;
+    w.brainling.heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+    w.goal = Some(Goal {
+        rules: vec![Rule {
+            when,
+            then: Effect::Complete,
+        }],
+    });
+    (w.validate().is_ok() && solvable(&w)).then_some(w)
+}
+
+/// A random, solvable course with a varied goal for `seed`: walls and spooky blocks as in
+/// [`generate`], 1-3 home pads with different symbols, one or two goal balls of different colours
+/// (each needing its own pad), and sometimes a decoy ball of a colour the goal doesn't want.
+/// Seeds from [`UNSEEN_START`] on are reserved for benchmarks.
+#[must_use]
+pub fn generate_varied(seed: u64) -> World {
+    let mut attempt = 0;
+    loop {
+        let mut rng = Pcg32::with_stream(seed, 5000 + attempt);
+        attempt += 1;
+        if let Some(w) = try_generate_varied(&mut rng) {
+            return w;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,5 +355,90 @@ mod tests {
         );
         assert!(d[5][3] >= UNREACHABLE);
         assert_eq!(cell_of(-3.0, 25.0), (0, 19));
+    }
+
+    #[test]
+    fn varied_courses_are_valid_solvable_and_varied() {
+        let (mut two, mut decoys, mut not_red, mut not_star) = (0, 0, 0, 0);
+        for seed in 0..500 {
+            let w = generate_varied(seed);
+            w.validate().unwrap();
+            assert!(solvable(&w), "seed {seed}");
+            let goal = w.goal.clone().unwrap();
+            assert_eq!(goal.rules.len(), 1);
+            let when = &goal.rules[0].when;
+            assert!((1..=2).contains(&when.len()));
+            two += usize::from(when.len() == 2);
+            decoys += usize::from(w.count(ObjectKind::Ball) > when.len());
+            for &Condition::BallOnPad { colour, symbol } in when {
+                not_red += usize::from(colour != Colour::Red);
+                not_star += usize::from(symbol != Symbol::Star);
+            }
+            // Goal balls never start on a pad.
+            assert!(!w.complete());
+        }
+        assert!((100..250).contains(&two), "two-ball goals: {two}");
+        assert!(decoys > 100, "decoy balls: {decoys}");
+        assert!(not_red > 300 && not_star > 300, "colours {not_red}, symbols {not_star}");
+        assert_eq!(generate_varied(3), generate_varied(3));
+        assert_ne!(generate_varied(3), generate_varied(4));
+    }
+
+    #[test]
+    fn solvable_checks_every_condition() {
+        let mut w = generate_varied(7);
+        assert!(solvable(&w));
+        // Remove the pads: nowhere to bring the balls.
+        w.objects.retain(|o| o.kind != ObjectKind::HomePad);
+        assert!(!solvable(&w));
+        // A finished goal is trivially solvable; a held ball counts as reached.
+        let mut done = generate_varied(8);
+        done.progress = 1;
+        assert!(solvable(&done));
+        let mut held = generate(9);
+        let ball = held.objects.iter().find(|o| o.kind == ObjectKind::Ball).unwrap().id;
+        held.brainling.holding = Some(ball);
+        held.carry_held_ball();
+        assert!(solvable(&held));
+        // Boxed in: the ball can't be reached.
+        let mut boxed = World::default();
+        boxed.brainling.x = 3.5;
+        boxed.brainling.z = 3.5;
+        for (x, z) in [(9, 9), (10, 9), (11, 9), (9, 10), (11, 10), (9, 11), (10, 11), (11, 11)] {
+            boxed
+                .edit(&EditOp::Place {
+                    kind: ObjectKind::Wall,
+                    x,
+                    z,
+                    colour: Colour::Red,
+                    symbol: Symbol::Star,
+                })
+                .unwrap();
+        }
+        boxed.objects.push(crate::world::Object {
+            id: 99,
+            kind: ObjectKind::Ball,
+            x: 10.5,
+            z: 10.5,
+            ..Default::default()
+        });
+        boxed.objects.push(crate::world::Object {
+            id: 98,
+            kind: ObjectKind::HomePad,
+            x: 15.5,
+            z: 15.5,
+            ..Default::default()
+        });
+        boxed.next_id = 100;
+        assert!(!solvable(&boxed));
+    }
+
+    #[test]
+    fn pick_takes_distinct_items() {
+        let mut rng = Pcg32::new(1);
+        let p = pick(&[1, 2, 3], 3, &mut rng);
+        assert_eq!(p.len(), 3);
+        assert!(p.contains(&1) && p.contains(&2) && p.contains(&3));
+        assert_eq!(pick(&[1, 2], 5, &mut rng).len(), 2);
     }
 }
