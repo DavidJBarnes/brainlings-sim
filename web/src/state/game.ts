@@ -293,10 +293,28 @@ export class Game {
         if (ticksLeft > 0 && ticksLeft <= TICK_SOUND_FROM && ticksLeft % 10 === 0) this.cue('tick');
       }
     } else if (mode === 'practice' && this.s.practicing) {
-      // Training: the Brainling makes live attempts on shaken-up copies of the course.
+      // Training: the Brainling makes live attempts on shaken-up copies of the course. The kid
+      // can take the wheel; what they steer becomes a correction training learns from.
       if (!this.attempting) this.beginAttempt();
       this.attemptTick += 1;
-      r = this.d.session.step(null, avatar, MODE_CODE.try);
+      if (kid !== null) {
+        if (!this.s.wheel) {
+          this.d.store.setState({ wheel: true });
+          this.log('take_wheel', { training: true });
+          this.cue('take-wheel');
+        }
+        this.lastKidTick = this.attemptTick;
+      } else if (this.s.wheel && this.attemptTick - this.lastKidTick >= WHEEL_TICKS) {
+        this.handBack();
+      }
+      const wheel = this.s.wheel;
+      r = this.d.session.step(wheel ? (kid ?? Action.Wait) : null, avatar, MODE_CODE.try);
+      if (wheel && kid === null) {
+        this.pendingWaits.push(r.observation, r.action);
+      } else if (wheel) {
+        this.corrections.take(this.pendingWaits);
+        this.corrections.push(r.observation, r.action);
+      }
     } else {
       r = this.d.session.step(kid, avatar, MODE_CODE.build);
     }
@@ -384,8 +402,22 @@ export class Game {
     this.attemptTick = 0;
   }
 
+  /** The kid lets go of the wheel during training: their steering joins the lessons that
+   *  training mixes in from the next batch on. */
+  private handBack(): void {
+    this.pendingWaits.clear();
+    this.d.store.setState({ wheel: false });
+    const moves = this.corrections.length;
+    if (moves === 0) return;
+    this.appendFrames(this.corrections, SampleKind.Correction);
+    this.d.store.setState({ trainHelp: this.s.trainHelp + moves });
+    this.cue('learn-done');
+    this.log('train_correction', { moves });
+  }
+
   /** Ends the live attempt (counting a win) and puts the course back. */
   private endAttempt(win: boolean, ghost: boolean): void {
+    if (this.s.wheel) this.handBack();
     if (win) this.cue('good-job');
     if (ghost) this.cue('bump');
     this.d.session.end_try();
@@ -405,7 +437,12 @@ export class Game {
       return;
     }
     this.practiceRuns = 0;
-    this.d.store.setState({ practicing: true, practiceChunks: [], liveAttempts: { attempts: 0, wins: 0 } });
+    this.d.store.setState({
+      practicing: true,
+      practiceChunks: [],
+      liveAttempts: { attempts: 0, wins: 0 },
+      trainHelp: 0,
+    });
     this.log('practice_start');
     void this.practiceLoop();
   }
@@ -414,6 +451,7 @@ export class Game {
   stopPractice(): void {
     if (!this.s.practicing) return;
     this.d.store.setState({ practicing: false });
+    if (this.s.wheel) this.handBack();
     if (this.attempting) {
       this.d.session.end_try();
       this.attempting = false;

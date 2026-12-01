@@ -54,6 +54,13 @@ describe('PracticePanel', () => {
     expect(screen.getByLabelText('Watched attempts').textContent).toBe(
       'Watching: reached the goal in 2 of 3 tries',
     );
+    expect(screen.getByText(/Steer with the arrows/)).toBeTruthy();
+    act(() => {
+      h.store.setState({ trainHelp: 12 });
+    });
+    expect(screen.getByLabelText('Learning from your help').textContent).toBe(
+      '🧠 Learning from your help: 12 moves',
+    );
     fireEvent.click(screen.getByRole('button', { name: '⏸ Stop training' }));
     expect(stop).toHaveBeenCalled();
     act(() => {

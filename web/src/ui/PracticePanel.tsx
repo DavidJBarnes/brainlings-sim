@@ -22,6 +22,7 @@ export function PracticePanel() {
   const practicing = useUi((s) => s.practicing);
   const chunks = useUi((s) => s.practiceChunks);
   const live = useUi((s) => s.liveAttempts);
+  const help = useUi((s) => s.trainHelp);
   const goal = useUi((s) => courseGoal(s.world));
   const layout = useUi((s) => s.layout);
   const courses = useUi((s) => s.courses);
@@ -57,6 +58,14 @@ export function PracticePanel() {
         </p>
       ) : (
         <p className="text-sm text-slate-500">{practicing ? 'Warming up…' : 'Ready to train.'}</p>
+      )}
+      {practicing && (
+        <p className="text-xs text-slate-500">Steer with the arrows to help it. It learns from you.</p>
+      )}
+      {help > 0 && (
+        <p className="text-sm font-bold text-emerald-700" aria-label="Learning from your help">
+          🧠 Learning from your help: {help} moves
+        </p>
       )}
       {live.attempts > 0 && (
         <p className="text-sm text-slate-700" aria-label="Watched attempts">
