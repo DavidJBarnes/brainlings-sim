@@ -7,6 +7,10 @@ use crate::sensors::{FEATURES_PER_RAY, NUM_RAYS};
 
 /// Policy sampling temperature.
 pub const TEMPERATURE: f32 = 0.7;
+/// "Boredom": after this many of its own Waits in a row (1 s), the Brainling must do something
+/// else. Pauses in kids' demos are recorded as Wait, and the last-action input lets one Wait
+/// snowball into sitting still for good.
+pub const BOREDOM_TICKS: u32 = 10;
 
 /// True when `action` cannot do anything: dropping with empty hands, or grabbing while holding.
 #[must_use]
@@ -21,13 +25,13 @@ pub fn holding(obs: &[f32]) -> bool {
 }
 
 /// Samples the Brainling's next action at the policy temperature, never choosing a no-op
-/// Grab or Drop. Without this, the last-action input lets a single empty Drop snowball into
-/// hundreds of them.
-pub fn sample(net: &Mlp, obs: &[f32], rng: &mut Pcg32) -> Action {
+/// Grab or Drop (without this, the last-action input lets a single empty Drop snowball into
+/// hundreds of them), and never Wait when `allow_wait` is false.
+pub fn sample(net: &Mlp, obs: &[f32], rng: &mut Pcg32, allow_wait: bool) -> Action {
     let held = holding(obs);
     let mut probs = softmax(&net.forward(obs), TEMPERATURE);
     for (p, a) in probs.iter_mut().zip(Action::ALL) {
-        if is_noop(a, held) {
+        if is_noop(a, held) || (a == Action::Wait && !allow_wait) {
             *p = 0.0;
         }
     }
@@ -81,14 +85,20 @@ mod tests {
         let mut rng = Pcg32::new(3);
         let drop_lover = biased(Action::Drop);
         for _ in 0..500 {
-            assert_ne!(sample(&drop_lover, &obs(false), &mut rng), Action::Drop);
+            assert_ne!(sample(&drop_lover, &obs(false), &mut rng, true), Action::Drop);
         }
         let grab_lover = biased(Action::Grab);
         for _ in 0..500 {
-            assert_ne!(sample(&grab_lover, &obs(true), &mut rng), Action::Grab);
+            assert_ne!(sample(&grab_lover, &obs(true), &mut rng, true), Action::Grab);
         }
+        // A bored Brainling never waits.
+        let wait_lover = biased(Action::Wait);
+        for _ in 0..500 {
+            assert_ne!(sample(&wait_lover, &obs(false), &mut rng, false), Action::Wait);
+        }
+        assert_eq!(sample(&wait_lover, &obs(false), &mut rng, true), Action::Wait);
         // When the move is useful it is still chosen.
-        assert_eq!(sample(&drop_lover, &obs(true), &mut rng), Action::Drop);
-        assert_eq!(sample(&grab_lover, &obs(false), &mut rng), Action::Grab);
+        assert_eq!(sample(&drop_lover, &obs(true), &mut rng, true), Action::Drop);
+        assert_eq!(sample(&grab_lover, &obs(false), &mut rng, true), Action::Grab);
     }
 }

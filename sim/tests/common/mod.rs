@@ -274,16 +274,23 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
         .unwrap()
         .brain();
     let mut successes = 0;
-    let (mut spin, mut pinned, mut other) = (0, 0, 0);
+    let (mut spin, mut pinned, mut other, mut stalls) = (0, 0, 0, 0);
     for t in 0..tries {
         let mut s = Session::new(5000 + t);
         s.load_world(arena).unwrap();
         s.brain_load(&brain).unwrap();
         s.begin_try();
         let (mut ok, mut spin_run, mut max_spin, mut blocked_fwd) = (false, 0, 0, 0);
+        let (mut wait_run, mut longest_wait) = (0u32, 0u32);
         let mut last = (f32::NAN, f32::NAN);
         for _ in 0..600 {
             let r = s.step(None, None, MODE_TRY).unwrap();
+            if r.policy() && r.action() == 5 {
+                wait_run += 1;
+                longest_wait = longest_wait.max(wait_run);
+            } else {
+                wait_run = 0;
+            }
             let pos = (r.brainling_x(), r.brainling_z());
             let w = World::from_json(&s.world_json()).unwrap();
             let near_ball = w.objects.iter().any(|o| {
@@ -306,6 +313,9 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
                 break;
             }
         }
+        if longest_wait >= 30 {
+            stalls += 1;
+        }
         if ok {
             successes += 1;
         } else if max_spin >= 24 {
@@ -317,7 +327,29 @@ pub fn fetch_rate(arena: &str, expert_fn: fn(&World) -> Action, demos: u32, trie
         }
     }
     if std::env::var("BRAINLINGS_FAILS").is_ok() {
-        println!("failures: spinning at ball {spin}, pinned on a wall {pinned}, other {other}");
+        println!("failures: spinning at ball {spin}, pinned on a wall {pinned}, other {other}; tries with a 3 s+ wait stall: {stalls}");
     }
     (successes, failed_demos)
+}
+
+thread_local! {
+    static PAUSE: std::cell::RefCell<(brainlings_sim::rng::Pcg32, u32)> =
+        std::cell::RefCell::new((brainlings_sim::rng::Pcg32::new(99), 0));
+}
+
+/// The open-course expert, but it pauses like a person: about every 2-3 s on average it stops
+/// for 0.3-1 s (recorded as Wait).
+pub fn pausing_expert(world: &World) -> Action {
+    PAUSE.with(|p| {
+        let (rng, left) = &mut *p.borrow_mut();
+        if *left > 0 {
+            *left -= 1;
+            return Action::Wait;
+        }
+        if rng.next_f32() < 0.04 {
+            *left = 3 + rng.below(8);
+            return Action::Wait;
+        }
+        expert(world)
+    })
 }
