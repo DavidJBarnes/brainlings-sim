@@ -25,8 +25,6 @@ export interface Env {
   uuid: () => string;
   random: () => number;
   reload: () => void;
-  /** Practice runs per worker request (tests use small chunks). */
-  practiceChunk?: number;
   timer?: Timer;
   wasm?: Parameters<typeof loadSim>[0];
 }
@@ -134,7 +132,6 @@ export async function bootstrap(env: Env): Promise<AppHandle> {
     store,
     random: env.random,
     nowIso: () => new Date().toISOString(),
-    practiceChunk: env.practiceChunk,
   });
   log.log('session_start', activeSlot, { userAgent: globalThis.navigator.userAgent });
 

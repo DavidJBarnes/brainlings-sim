@@ -24,15 +24,6 @@ export interface TryResult {
   totalSteps: number;
 }
 
-/** How one practice chunk went. */
-export interface PracticeChunk {
-  /** Runs in the chunk. */
-  runs: number;
-  /** Share of runs that delivered the ball (0–1). */
-  success: number;
-  /** Share of runs that touched a trap (0–1). */
-  traps: number;
-}
 import type { Colour, Goal, Mode, ObjectKind, PadSymbol, World } from '../sim/types';
 import { DEFAULT_VIEW, type View } from '../scene/view';
 
@@ -104,14 +95,6 @@ export interface UiState {
   parentOpen: boolean;
   /** Slot panel open. */
   slotsOpen: boolean;
-  /** The active Brainling is practising. */
-  practicing: boolean;
-  /** Practice chunks completed this session (newest last). */
-  /** Moves the kid steered during this training session (corrections). */
-  trainHelp: number;
-  /** Live training attempts watched this session, and how many reached the goal. */
-  liveAttempts: { attempts: number; wins: number };
-  practiceChunks: PracticeChunk[];
   /** A one-time message for the kid (e.g. after an upgrade), or null. */
   notice: string | null;
   /** Camera orbit and zoom chosen by the kid. */
@@ -156,10 +139,6 @@ export function createAppStore(
     slotsOpen: false,
     view: DEFAULT_VIEW,
     notice: null,
-    practicing: false,
-    liveAttempts: { attempts: 0, wins: 0 },
-    trainHelp: 0,
-    practiceChunks: [],
     ...init,
   }));
 }

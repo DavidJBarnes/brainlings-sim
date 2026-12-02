@@ -1,5 +1,4 @@
-import { TRAIN_BUDGET_MS, WorkerResponseSchema, type Practiced, type Trained } from './protocol';
-import type { CourseSet } from './trainerHandler';
+import { TRAIN_BUDGET_MS, WorkerResponseSchema, type Trained } from './protocol';
 
 /** The subset of `Worker` the client needs. */
 export interface WorkerLike {
@@ -12,10 +11,7 @@ export interface WorkerLike {
 /** Sends training jobs to the worker and resolves them by id. */
 export class TrainerClient {
   private nextId = 1;
-  private readonly pending = new Map<
-    number,
-    { resolve: (t: Trained | Practiced) => void; reject: (e: Error) => void }
-  >();
+  private readonly pending = new Map<number, { resolve: (t: Trained) => void; reject: (e: Error) => void }>();
 
   /** Wraps a worker and starts listening for responses. */
   constructor(private readonly worker: WorkerLike) {
@@ -37,7 +33,7 @@ export class TrainerClient {
   }
 
   /** Sends a request and resolves with the worker's reply. */
-  private request<T extends Trained | Practiced>(msg: Record<string, unknown>): Promise<T> {
+  private request<T extends Trained>(msg: Record<string, unknown>): Promise<T> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, {
@@ -53,17 +49,6 @@ export class TrainerClient {
   /** Trains `brain` on `dataset` in the worker. */
   train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained> {
     return this.request<Trained>({ type: 'train', brain, dataset, budgetMs: TRAIN_BUDGET_MS, maxEpochs });
-  }
-
-  /** Practises `brain` for `runs` runs on generated courses starting at `courseStart`. */
-  practice(
-    brain: string,
-    runs: number,
-    seed: number,
-    courseStart: number,
-    set?: CourseSet,
-  ): Promise<Practiced> {
-    return this.request<Practiced>({ type: 'practice', brain, runs, seed, courseStart, ...set });
   }
 }
 

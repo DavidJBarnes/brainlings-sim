@@ -13,9 +13,7 @@ const LINK = 'text-sm font-bold text-sky-700 underline';
 /** The course's goal at a glance, under the logo. */
 export function GoalChip() {
   const goal = useUi((s) => s.world.goal ?? DEFAULT_GOAL);
-  const mode = useUi((s) => s.mode);
   const progress = useUi((s) => s.goalProgress);
-  if (mode === 'practice') return null;
   return (
     <div
       className="pointer-events-none ml-3 mt-1 inline-block rounded-full bg-white/85 px-3 py-1 text-sm font-bold text-sky-900 shadow"

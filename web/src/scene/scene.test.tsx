@@ -149,7 +149,6 @@ describe('Brainling and Avatar', () => {
     h.game.tick();
     h.store.setState({ wheel: true, training: true, celebrate: 1, mode: 'try' });
     await r.advanceFrames(1, 0.5);
-    h.store.setState({ training: false, practicing: true });
     await r.advanceFrames(5, 0.5);
     h.store.setState({ wheel: false, training: false });
     vi.spyOn(Math, 'random').mockReturnValue(0);

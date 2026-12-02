@@ -1,4 +1,3 @@
-import { makeHandle } from '../test/harness';
 import { describe, expect, it, vi } from 'vitest';
 import { wasmBytes } from '../test/setup';
 import { TRAIN_BUDGET_MS, WorkerResponseSchema } from './protocol';
@@ -33,7 +32,6 @@ describe('trainer handler', () => {
   it('rejects invalid requests', () => {
     const post = vi.fn();
     createTrainerHandler({
-      practice: vi.fn(),
       train: vi.fn(),
       now: () => 0,
       post,
@@ -45,7 +43,6 @@ describe('trainer handler', () => {
     const post = vi.fn();
     let t = 10;
     const handle = createTrainerHandler({
-      practice: vi.fn(),
       train: () => ({ brain: 'b', final_loss: 0.5, epochs: 3, samples: 9 }),
       now: () => (t += 5),
       post,
@@ -66,7 +63,6 @@ describe('trainer handler', () => {
   it('reports training errors', () => {
     const post = vi.fn();
     createTrainerHandler({
-      practice: vi.fn(),
       train: () => {
         throw new Error('boom');
       },
@@ -74,89 +70,6 @@ describe('trainer handler', () => {
       post,
     })({ type: 'train', id: 2, brain: 'a', dataset: '', budgetMs: 10 });
     expect(post).toHaveBeenCalledWith({ type: 'error', id: 2, message: 'Error: boom' });
-  });
-});
-
-describe('practice handling', () => {
-  it('practises and reports', () => {
-    const post = vi.fn();
-    let t = 0;
-    createTrainerHandler({
-      train: vi.fn(),
-      practice: (brain, runs, seed, courseStart) => ({
-        brain: `${brain}+${seed}+${courseStart}`,
-        runs,
-        delivered: 3,
-        trapped: 1,
-      }),
-      now: () => (t += 10),
-      post,
-    })({ type: 'practice', id: 5, brain: 'b', runs: 8, seed: 2, courseStart: 40 });
-    expect(post).toHaveBeenCalledWith({
-      type: 'practiced',
-      id: 5,
-      brain: 'b+2+40',
-      runs: 8,
-      delivered: 3,
-      trapped: 1,
-      ms: 10,
-    });
-  });
-
-  it('passes a course set through to practice', () => {
-    const post = vi.fn();
-    const practice = vi.fn(() => ({ brain: 'b2', runs: 8, delivered: 1, trapped: 0 }));
-    const handle = createTrainerHandler({ train: vi.fn(), practice, now: () => 0, post });
-    handle({ type: 'practice', id: 1, brain: 'b', runs: 8, seed: 3, courseStart: 0, courses: ['{}'] });
-    expect(practice).toHaveBeenLastCalledWith('b', 8, 3, 0, { courses: ['{}'], dataset: '', shake: 2 });
-    handle({
-      type: 'practice',
-      id: 2,
-      brain: 'b',
-      runs: 8,
-      seed: 3,
-      courseStart: 0,
-      courses: ['{}'],
-      dataset: 'd',
-      shake: 1,
-    });
-    expect(practice).toHaveBeenLastCalledWith('b', 8, 3, 0, { courses: ['{}'], dataset: 'd', shake: 1 });
-    handle({ type: 'practice', id: 3, brain: 'b', runs: 8, seed: 3, courseStart: 0, courses: [] });
-    expect(post).toHaveBeenLastCalledWith({ type: 'error', id: -1, message: 'invalid request' });
-  });
-
-  it('practises on real courses through the harness worker', async () => {
-    const h = await makeHandle();
-    const course = h.store.getState().layout;
-    const client = (h.game as unknown as { d: { trainer: TrainerClient } }).d.trainer;
-    const r = await client.practice(h.store.getState().slots[0]?.brain ?? '', 8, 1, 0, {
-      courses: [
-        course
-          .replace(
-            '"objects":[]',
-            '"objects":[{"id":1,"kind":"ball","x":4.5,"z":4.5},{"id":2,"kind":"home_pad","x":15.5,"z":15.5}]',
-          )
-          .replace('"next_id":1', '"next_id":3'),
-      ],
-      dataset: '',
-      shake: 2,
-    });
-    expect(r.runs).toBe(8);
-  });
-
-  it('client resolves practice jobs', async () => {
-    const w = {
-      sent: [] as unknown[],
-      onmessage: null as ((e: MessageEvent) => void) | null,
-      postMessage(m: unknown) {
-        w.sent.push(m);
-      },
-    };
-    const client = new TrainerClient(w);
-    const job = client.practice('brain', 8, 1, 0);
-    expect(w.sent).toEqual([{ type: 'practice', brain: 'brain', runs: 8, seed: 1, courseStart: 0, id: 1 }]);
-    client.receive({ type: 'practiced', id: 1, brain: 'x', runs: 8, delivered: 2, trapped: 0, ms: 5 });
-    await expect(job).resolves.toMatchObject({ delivered: 2 });
   });
 });
 
@@ -207,7 +120,6 @@ describe('trainer client', () => {
     const brain = fresh_brain(3);
     const post = vi.fn();
     createTrainerHandler({
-      practice: vi.fn(),
       train: (b, d, ms) => {
         const r = new Trainer(1).train(b, d, ms);
         return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
