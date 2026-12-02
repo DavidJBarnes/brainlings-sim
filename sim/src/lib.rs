@@ -324,6 +324,9 @@ impl Session {
     pub fn start_recording(&mut self) {
         self.world.reset_goal();
         self.recording = Some((recorder::Recorder::new(), self.world.clone()));
+        // While demonstrating there is no goal yet: every pad catches every ball (the course and
+        // its old goal come back when recording stops).
+        self.world.goal = None;
     }
 
     /// True while a goal is being recorded.

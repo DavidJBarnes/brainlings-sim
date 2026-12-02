@@ -121,6 +121,28 @@ impl Goal {
     }
 }
 
+/// True when the course's goal wants a ball of `colour` on a pad with `symbol` (in any of its
+/// rules). Without a goal set (the default, or while a goal is being demonstrated) every pad
+/// welcomes every ball, as on the original one-pad fetch courses.
+#[must_use]
+pub fn welcome(world: &World, colour: crate::world::Colour, symbol: crate::world::Symbol) -> bool {
+    world.goal.as_ref().is_none_or(|g| {
+        g.rules
+            .iter()
+            .flat_map(|r| &r.when)
+            .any(|&Condition::BallOnPad { colour: c, symbol: s }| c == colour && s == symbol)
+    })
+}
+
+/// True when a loose ball rests on a pad where the goal wants it: such a ball stays put.
+#[must_use]
+pub fn placed(world: &World, ball: &crate::world::Object) -> bool {
+    Some(ball.id) != world.brainling.holding
+        && world
+            .pad_at(ball.x, ball.z)
+            .is_some_and(|p| welcome(world, ball.colour, p.symbol))
+}
+
 /// What the current goal step needs right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Wanted {
