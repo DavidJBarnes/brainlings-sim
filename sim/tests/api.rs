@@ -370,3 +370,18 @@ fn training_attempts_shake_the_course_and_restore_it() {
     );
     s.end_try();
 }
+
+#[test]
+fn demonstrating_a_new_goal_ignores_the_old_one() {
+    let mut s = Session::new(8);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    s.set_goal(
+        r#"{"rules":[{"when":[{"type":"ball_on_pad","colour":"blue","symbol":"moon"}],"then":{"type":"complete"}}]}"#,
+    )
+    .unwrap();
+    s.start_recording();
+    // While demonstrating, there is no goal: any pad catches any ball.
+    assert!(!s.world_json().contains("\"goal\""));
+    s.stop_recording();
+    assert!(s.world_json().contains("\"goal\""), "the course keeps its goal");
+}

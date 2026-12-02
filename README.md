@@ -75,10 +75,10 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 
 ## Controls
 
-| Who       | Keyboard                                   | Touch                                |
-| --------- | ------------------------------------------ | ------------------------------------ |
+| Who       | Keyboard                                   | Touch                               |
+| --------- | ------------------------------------------ | ----------------------------------- |
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
-| Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
+| Avatar    | **W** forward, **A** / **D** turn          | left pad                            |
 
 The touch pads live in a footer that is hidden by default. Tap **🎮 Show controls ▲** at the bottom of the screen to open it, and **Hide controls ▼** to close it. The app remembers your choice. Keyboard controls work either way.
 
@@ -92,9 +92,9 @@ Every button has a popover saying what it does. With a mouse it appears on hover
 
 **Boredom:** after about 1 s of its own waiting, the Brainling must do something else (#49). Pauses in demos are recorded as Wait, and without this rule a single Wait could snowball into sitting still for good.
 
-**Walking over a ball picks it up:** when the empty-handed Brainling's body passes over a loose ball, it picks it up automatically (#51). Learned Brainlings often circled over a ball without grabbing, because demos only grab a ball just in front. A ball already resting on a home pad stays put. **Space** still grabs a ball in front.
+**Walking over a ball picks it up:** when the empty-handed Brainling's body passes over a loose ball, it picks it up automatically (#51). On a course with a goal set, a ball already where the goal wants it stays put, and a ball on the wrong pad can be picked up again and moved (#114). Learned Brainlings often circled over a ball without grabbing, because demos only grab a ball just in front. A ball already resting on a home pad stays put. **Space** still grabs a ball in front.
 
-**Home catches the ball:** carrying a ball onto any home pad sets it down there automatically (#44). Learned Brainlings almost never chose Drop once they were standing on the pad, so they spun; **Space** still drops a ball anywhere else.
+**Home catches the ball:** carrying a ball onto a home pad sets it down there automatically (#44); on a course with a goal set, only a pad the goal wants that ball on catches it, so a wrong pad lets it pass (#114). Without a goal (and while demonstrating one) every pad catches every ball. Learned Brainlings almost never chose Drop once they were standing on the pad, so they spun; **Space** still drops a ball anywhere else.
 
 Movement slides along walls: a step that would clip a wall or block keeps whatever part of the movement is free, so the Brainling and your avatar glide past corners instead of stopping dead (#41; the original spec rejected the whole step).
 

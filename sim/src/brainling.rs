@@ -198,18 +198,18 @@ pub fn apply(world: &mut World, action: Action) -> Outcome {
 
 /// "Walking over a ball picks it up": when the empty-handed Brainling's body passes over a loose
 /// ball (centre within [`GRAB_UNDER`]), it is picked up. Demos only ever grab a ball that is just
-/// in front, so learned Brainlings circled over balls without grabbing. A ball resting on the
-/// home pad is left alone so a delivered ball stays delivered.
+/// in front, so learned Brainlings circled over balls without grabbing. A ball resting where the
+/// goal wants it is left alone so a delivered ball stays delivered; a ball on a pad the goal
+/// doesn't want it on can be picked up and moved (#114).
 pub fn walk_over_pickup(world: &mut World) -> bool {
     let b = &world.brainling;
     if b.holding.is_some() {
         return false;
     }
-    let on_pad = |x: f32, z: f32| world.pad_at(x, z).is_some();
     let found = world.objects.iter().find(|o| {
         o.kind == crate::world::ObjectKind::Ball
             && libm::sqrtf((o.x - b.x) * (o.x - b.x) + (o.z - b.z) * (o.z - b.z)) <= GRAB_UNDER
-            && !on_pad(o.x, o.z)
+            && !crate::goal::placed(world, o)
     });
     let Some(id) = found.map(|o| o.id) else {
         return false;
@@ -220,13 +220,23 @@ pub fn walk_over_pickup(world: &mut World) -> bool {
 }
 
 /// "Home catches the ball": when the Brainling carries a ball onto a drop point (its centre over
-/// the pad), the ball is set down right there and counts as delivered. Learned policies rarely
-/// chose Drop once on the pad (their demos only drop at the pad's edge), so they spun instead.
+/// the pad) where the goal wants that ball, the ball is set down right there and counts as
+/// delivered. Learned policies rarely chose Drop once on the pad (their demos only drop at the
+/// pad's edge), so they spun instead. A pad the goal doesn't want the ball on lets it pass (#114);
+/// Drop still sets a ball down anywhere on purpose.
 pub fn home_catches(world: &mut World) -> bool {
     let b = &world.brainling;
-    let (Some(id), Some(_)) = (b.holding, world.pad_at(b.x, b.z)) else {
+    let (Some(id), Some(pad)) = (b.holding, world.pad_at(b.x, b.z)) else {
         return false;
     };
+    let colour = world
+        .objects
+        .iter()
+        .find(|o| o.id == id)
+        .map_or(crate::world::Colour::Red, |o| o.colour);
+    if !crate::goal::welcome(world, colour, pad.symbol) {
+        return false;
+    }
     let (x, z) = (b.x, b.z);
     if let Some(ball) = world.objects.iter_mut().find(|o| o.id == id) {
         ball.x = x;
@@ -603,5 +613,80 @@ mod tests {
         w.next_id = 4;
         apply(&mut w, Action::Grab);
         assert_eq!(w.brainling.holding, Some(2));
+    }
+
+    /// Two pads and two balls; the goal wants red on the star pad and blue on the moon pad.
+    fn two_pads() -> World {
+        use crate::goal::{Condition, Effect, Goal, Rule};
+        use crate::world::{Colour, Object, Symbol};
+        let mut w = World::default();
+        let pad = |id, x, symbol| Object {
+            id,
+            kind: ObjectKind::HomePad,
+            x,
+            z: 10.0,
+            symbol,
+            ..Default::default()
+        };
+        let ball = |id, x, colour| Object {
+            id,
+            kind: ObjectKind::Ball,
+            x,
+            z: 4.0,
+            colour,
+            ..Default::default()
+        };
+        w.objects = vec![
+            pad(1, 4.0, Symbol::Star),
+            pad(2, 16.0, Symbol::Moon),
+            ball(3, 8.0, Colour::Red),
+            ball(4, 12.0, Colour::Blue),
+        ];
+        w.next_id = 5;
+        let on = |colour, symbol| Condition::BallOnPad { colour, symbol };
+        w.goal = Some(Goal {
+            rules: vec![Rule {
+                when: vec![on(Colour::Red, Symbol::Star), on(Colour::Blue, Symbol::Moon)],
+                then: Effect::Complete,
+            }],
+        });
+        w
+    }
+
+    #[test]
+    fn a_wrong_pad_does_not_catch_the_ball() {
+        let mut w = two_pads();
+        w.brainling.holding = Some(3); // red
+        (w.brainling.x, w.brainling.z) = (16.0, 10.0); // over the moon pad
+        w.carry_held_ball();
+        assert!(!home_catches(&mut w));
+        assert_eq!(w.brainling.holding, Some(3));
+        (w.brainling.x, w.brainling.z) = (4.0, 10.0); // over the star pad
+        assert!(home_catches(&mut w));
+        assert_eq!(w.brainling.holding, None);
+    }
+
+    #[test]
+    fn a_misplaced_ball_can_be_picked_up_and_a_placed_one_stays() {
+        let mut w = two_pads();
+        // Red was left on the moon pad by mistake: walking over it picks it up.
+        let red = w.objects.iter_mut().find(|o| o.id == 3).unwrap();
+        (red.x, red.z) = (16.0, 10.0);
+        (w.brainling.x, w.brainling.z) = (16.0, 10.0);
+        assert!(walk_over_pickup(&mut w));
+        assert_eq!(w.brainling.holding, Some(3));
+        // Blue is where it belongs (moon): walking over it leaves it there.
+        let mut v = two_pads();
+        let blue = v.objects.iter_mut().find(|o| o.id == 4).unwrap();
+        (blue.x, blue.z) = (16.0, 10.0);
+        (v.brainling.x, v.brainling.z) = (16.0, 10.0);
+        assert!(!walk_over_pickup(&mut v));
+        assert!(crate::goal::placed(&v, &v.objects[3]));
+        // Without a goal set, every pad keeps its ball (the original fetch rule).
+        v.goal = None;
+        let red = v.objects.iter_mut().find(|o| o.id == 3).unwrap();
+        (red.x, red.z) = (4.0, 10.0);
+        (v.brainling.x, v.brainling.z) = (4.0, 10.0);
+        assert!(!walk_over_pickup(&mut v));
     }
 }

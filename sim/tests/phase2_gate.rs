@@ -106,16 +106,8 @@ fn unseen(net: &Mlp) -> u32 {
         .sum()
 }
 
-#[test]
-fn scripted_expert_phase2_gate() {
-    let seed: u64 = std::env::var("BRAINLINGS_SEED")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(7);
-    let runs: u32 = std::env::var("BRAINLINGS_PRACTICE")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(2000);
+/// Demonstrations alone, then after training on the kid courses: completions on 100 unseen courses.
+fn gate_run(seed: u64, runs: u32) -> (u32, u32) {
     let courses = kid_courses();
     // Two demonstrations per course, as a kid would show them.
     let mut lessons = Dataset::default();
@@ -134,12 +126,40 @@ fn scripted_expert_phase2_gate() {
         p.run(runs);
         net = p.net().clone();
     }
-    let trained = unseen(&net);
-    println!("phase 2 gate: unseen courses, demos alone {demos_only}%, after training on 5 kid courses {trained}%");
-    // Measured (#87), 2000 runs per course: seeds 1/3/7/11 went 31-39% -> 54-63%, +23 to +26
-    // points. With 800 runs it was erratic (+0 to +31), so training length matters.
+    (demos_only, unseen(&net))
+}
+
+/// One seed swings by 10+ points (training and evaluation are both stochastic), so the gate
+/// averages four seeds, run in parallel. Measured (#87, #114): mean gain +20 to +24 points,
+/// individual seeds +10 to +29.
+#[test]
+fn scripted_expert_phase2_gate() {
+    let runs: u32 = std::env::var("BRAINLINGS_PRACTICE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2000);
+    let seeds = [1_u64, 3, 7, 11];
+    let results: Vec<(u64, u32, u32)> = std::thread::scope(|s| {
+        let handles: Vec<_> = seeds
+            .iter()
+            .map(|&seed| {
+                s.spawn(move || {
+                    let (demos, trained) = gate_run(seed, runs);
+                    (seed, demos, trained)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (seed, demos, trained) in &results {
+        println!("phase 2 gate, seed {seed}: unseen courses, demos alone {demos}%, after training on 5 kid courses {trained}%");
+    }
+    let gains: Vec<i64> = results.iter().map(|&(_, d, t)| i64::from(t) - i64::from(d)).collect();
+    let mean = gains.iter().sum::<i64>() / i64::try_from(gains.len()).unwrap();
+    println!("phase 2 gate: mean gain {mean} points over seeds {seeds:?}");
     assert!(
-        trained >= demos_only + 15,
-        "training on kid courses must beat demos alone by 15+ points ({demos_only}% -> {trained}%)"
+        mean >= 15,
+        "training on kid courses must beat demos alone by 15+ points on average ({gains:?})"
     );
+    assert!(gains.iter().all(|&g| g > 0), "every seed must improve ({gains:?})");
 }
