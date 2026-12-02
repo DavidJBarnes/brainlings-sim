@@ -30,7 +30,7 @@ describe('Set goal controls', () => {
     expect(h.store.getState().mode).toBe('build');
   });
 
-  it('shows the course goal as a chip, except in Practice', async () => {
+  it('shows the course goal as a chip', async () => {
     const h = await makeHandle();
     render(withGame(h, <GoalChip />));
     expect(screen.getByLabelText('Course goal').textContent).toBe('🎯 🔴→⭐ 🏆');
@@ -38,10 +38,6 @@ describe('Set goal controls', () => {
       h.store.setState({ world: { ...h.store.getState().world, goal } });
     });
     expect(screen.getByLabelText('Course goal').textContent).toBe('🎯 🔴→⭐ 🚪 · 🔵→🌙 🏆');
-    act(() => {
-      h.store.setState({ mode: 'practice' });
-    });
-    expect(screen.queryByLabelText('Course goal')).toBeNull();
   });
 });
 

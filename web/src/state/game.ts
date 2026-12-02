@@ -1,7 +1,7 @@
 import type { Cue, Sfx } from '../audio/sfx';
 import type { Controls } from '../input/controls';
 import type { EventLog } from '../log/events';
-import { FINE_TUNE_EPOCHS, type Practiced, type Trained } from '../sim/protocol';
+import { FINE_TUNE_EPOCHS, type Trained } from '../sim/protocol';
 import {
   Action,
   MODE_CODE,
@@ -16,7 +16,6 @@ import {
 import { exportSlot, type Slot } from '../storage/brainlingFile';
 import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
 import { courseGoal, goalPossible } from './goal';
-import type { CourseSet } from '../sim/trainerHandler';
 import { Reactions } from './reactions';
 import type { AppStore, TryResult } from './store';
 
@@ -26,14 +25,6 @@ export const TICK_MS = 100;
 export const TRY_TICKS = 600;
 /** The countdown ticks audibly during the last 5 seconds. */
 export const TICK_SOUND_FROM = 50;
-/** Practice runs per worker request (a chunk). */
-export const PRACTICE_CHUNK = 200;
-/** Practice stops by itself after this many runs in one session. */
-export const PRACTICE_SESSION_RUNS = 6000;
-/** Ticks before a live training attempt gives up (40 s). */
-export const ATTEMPT_TICKS = 400;
-/** Shake-up level for training (2: mirrored or rotated, and jittered). */
-export const TRAIN_SHAKE = 2;
 /** Ticks without kid input before control returns to the Brainling (1.5 s). */
 export const WHEEL_TICKS = 15;
 /** Ticks the arena stays still after a delivery before the Try ends (1 s). */
@@ -74,7 +65,6 @@ export interface SessionLike {
   edit_world(op: string): void;
   step(b: number | null | undefined, a: number | null | undefined, mode: number): TickLike;
   begin_try(): void;
-  begin_attempt(shake: number): void;
   end_try(): void;
   brain_load(b64: string): void;
   start_recording(): void;
@@ -87,16 +77,7 @@ export interface GameDeps {
   session: SessionLike;
   trainer: {
     train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained>;
-    practice(
-      brain: string,
-      runs: number,
-      seed: number,
-      courseStart: number,
-      set?: CourseSet,
-    ): Promise<Practiced>;
   };
-  /** Runs per practice chunk (defaults to PRACTICE_CHUNK). */
-  practiceChunk?: number;
   datasetAppend: (dataset: string, obs: Float32Array, actions: Uint8Array, kind: number) => string;
   freshBrain: (seed: number) => string;
   datasetLen: (dataset: string) => number;
@@ -155,15 +136,6 @@ export function scoreTry(delivered: boolean, autonomous: number, corrections: nu
   return autonomous / (autonomous + corrections) >= 0.5 ? 2 : 1;
 }
 
-/** True when a saved course layout can be read and has what its goal needs. */
-export function layoutPossible(layout: string): boolean {
-  try {
-    return goalPossible(parseWorld(layout));
-  } catch {
-    return false;
-  }
-}
-
 /** Converts a tick result into a render frame. */
 export function toFrame(r: TickLike): Frame {
   const ids = Array.from(r.ball_ids);
@@ -203,12 +175,6 @@ export class Game {
   /** Ticks left in the post-delivery pause (0 when not cheering). */
   private cheering = 0;
   private trainPending = false;
-  /** Practice runs done in the current practice session. */
-  private practiceRuns = 0;
-  /** A live training attempt is on screen. */
-  private attempting = false;
-  /** Ticks into the live attempt. */
-  private attemptTick = 0;
 
   /** Creates the game around a session whose world is already loaded. */
   constructor(private readonly d: GameDeps) {
@@ -292,36 +258,9 @@ export class Game {
         this.d.store.setState({ praiseFrames: this.autonomous.length, ticksLeft });
         if (ticksLeft > 0 && ticksLeft <= TICK_SOUND_FROM && ticksLeft % 10 === 0) this.cue('tick');
       }
-    } else if (mode === 'practice' && this.s.practicing) {
-      // Training: the Brainling makes live attempts on shaken-up copies of the course. The kid
-      // can take the wheel; what they steer becomes a correction training learns from.
-      if (!this.attempting) this.beginAttempt();
-      this.attemptTick += 1;
-      if (kid !== null) {
-        if (!this.s.wheel) {
-          this.d.store.setState({ wheel: true });
-          this.log('take_wheel', { training: true });
-          this.cue('take-wheel');
-        }
-        this.lastKidTick = this.attemptTick;
-      } else if (this.s.wheel && this.attemptTick - this.lastKidTick >= WHEEL_TICKS) {
-        this.handBack();
-      }
-      const wheel = this.s.wheel;
-      r = this.d.session.step(wheel ? (kid ?? Action.Wait) : null, avatar, MODE_CODE.try);
-      if (wheel && kid === null) {
-        this.pendingWaits.push(r.observation, r.action);
-      } else if (wheel) {
-        this.corrections.take(this.pendingWaits);
-        this.corrections.push(r.observation, r.action);
-      }
     } else {
       r = this.d.session.step(kid, avatar, MODE_CODE.build);
     }
-    const attemptOver =
-      this.attempting && (r.goal_complete || r.trapped || this.attemptTick >= ATTEMPT_TICKS)
-        ? { win: r.goal_complete, ghost: r.trapped && !r.goal_complete }
-        : null;
     if (r.grabbed) this.cue('grab');
     if (r.dropped) this.cue('drop');
     if (r.opened_doors.length > 0) {
@@ -352,10 +291,6 @@ export class Game {
       this.cue(c);
     }
     r.free();
-    if (attemptOver) {
-      this.endAttempt(attemptOver.win, attemptOver.ghost);
-      return;
-    }
     if (madeIt) {
       this.cheering = CHEER_TICKS;
       this.d.store.setState({ madeIt: true, wheel: false });
@@ -390,123 +325,10 @@ export class Game {
     if (from === mode) return;
     if (from === 'teach') this.cancelTeach();
     if (from === 'try' && this.s.tryActive) this.stopTry();
-    if (from === 'practice') this.stopPractice();
     this.d.store.setState({ mode, result: null, retryAfterTraining: false });
     this.log('mode_change', { from, to: mode });
     if (mode === 'teach') this.newTeachRound();
     if (mode === 'try') this.startTry();
-    if (mode === 'practice') this.startPractice();
-  }
-
-  /** Starts a live training attempt on a shaken-up copy of the course. */
-  private beginAttempt(): void {
-    this.d.session.begin_attempt(TRAIN_SHAKE);
-    this.refreshWorld(false);
-    this.attempting = true;
-    this.attemptTick = 0;
-  }
-
-  /** The kid lets go of the wheel during training: their steering joins the lessons that
-   *  training mixes in from the next batch on. */
-  private handBack(): void {
-    this.pendingWaits.clear();
-    this.d.store.setState({ wheel: false });
-    const moves = this.corrections.length;
-    if (moves === 0) return;
-    this.appendFrames(this.corrections, SampleKind.Correction);
-    this.d.store.setState({ trainHelp: this.s.trainHelp + moves });
-    this.cue('learn-done');
-    this.log('train_correction', { moves });
-  }
-
-  /** Ends the live attempt (counting a win) and puts the course back. */
-  private endAttempt(win: boolean, ghost: boolean): void {
-    if (this.s.wheel) this.handBack();
-    if (win) this.cue('good-job');
-    if (ghost) this.cue('bump');
-    this.d.session.end_try();
-    this.attempting = false;
-    this.refreshWorld(false);
-    const { attempts, wins } = this.s.liveAttempts;
-    this.d.store.setState({ liveAttempts: { attempts: attempts + 1, wins: wins + Number(win) } });
-  }
-
-  /** Train: chunks of trial-and-error runs in the worker on this course (and saved courses,
-   *  replayed so nothing is forgotten), while live attempts play in the arena. */
-  startPractice(): void {
-    if (this.s.practicing) return;
-    if (!goalPossible(this.s.world)) {
-      this.d.store.setState({ needsGoal: true });
-      this.log('goal_missing');
-      return;
-    }
-    this.practiceRuns = 0;
-    this.d.store.setState({
-      practicing: true,
-      practiceChunks: [],
-      liveAttempts: { attempts: 0, wins: 0 },
-      trainHelp: 0,
-    });
-    this.log('practice_start');
-    void this.practiceLoop();
-  }
-
-  /** Stops practising after the chunk in progress. */
-  stopPractice(): void {
-    if (!this.s.practicing) return;
-    this.d.store.setState({ practicing: false });
-    if (this.s.wheel) this.handBack();
-    if (this.attempting) {
-      this.d.session.end_try();
-      this.attempting = false;
-      this.refreshWorld(false);
-    }
-    this.log('practice_end', { runs: this.practiceRuns });
-  }
-
-  /** Requests chunk after chunk, applying each improved brain as it arrives. */
-  private async practiceLoop(): Promise<void> {
-    const chunkSize = this.d.practiceChunk ?? PRACTICE_CHUNK;
-    while (this.s.practicing) {
-      if (this.s.training) {
-        // Let pending lessons finish first so practice starts from the newest brain.
-        await new Promise((r) => setTimeout(r, 50));
-        continue;
-      }
-      const index = this.s.activeSlot;
-      const slot = this.s.slots[index];
-      if (!slot || this.practiceRuns >= PRACTICE_SESSION_RUNS) {
-        this.stopPractice();
-        return;
-      }
-      const layout = this.s.layout;
-      const earlier = this.s.courses.map((c) => c.layout).filter((l) => l !== layout && layoutPossible(l));
-      let res: Practiced;
-      try {
-        res = await this.d.trainer.practice(
-          slot.brain,
-          chunkSize,
-          Math.floor(this.d.random() * 0xffffffff),
-          slot.practiced,
-          { courses: [layout, ...earlier], dataset: slot.dataset, shake: TRAIN_SHAKE },
-        );
-      } catch (e) {
-        console.error('practice failed', e);
-        this.stopPractice();
-        return;
-      }
-      this.updateSlot((s) => ({ ...s, brain: res.brain, practiced: s.practiced + res.runs }), index);
-      if (index === this.s.activeSlot) this.d.session.brain_load(res.brain);
-      this.practiceRuns += res.runs;
-      const chunk = { runs: res.runs, success: res.delivered / res.runs, traps: res.trapped / res.runs };
-      this.d.store.setState({ practiceChunks: [...this.s.practiceChunks, chunk] });
-      this.d.log.log('practice_chunk', index, {
-        runs: res.runs,
-        delivered: res.delivered,
-        trapped: res.trapped,
-        ms: Math.round(res.ms),
-      });
-    }
   }
 
   /** Starts recording a demonstration (on the kid's first Brainling input). */
@@ -780,8 +602,8 @@ export class Game {
     }
     this.d.store.setState({ training: true });
     void this.d.trainer
-      // Once the Brainling has practised, a lesson is a short fine-tune so it adds to practice
-      // instead of erasing it (#94).
+      // A Brainling that has practised (in the simulation's practice engine) only fine-tunes on a
+      // lesson, so the lesson adds to practice instead of erasing it (#94).
       .train(slot.brain, slot.dataset, slot.practiced > 0 ? FINE_TUNE_EPOCHS : undefined)
       .then((res) => {
         this.updateSlot((s) => ({ ...s, brain: res.brain }), index);

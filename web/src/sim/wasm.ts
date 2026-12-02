@@ -1,14 +1,6 @@
-import init, {
-  Practice,
-  Session,
-  Trainer,
-  dataset_append,
-  dataset_len,
-  fresh_brain,
-  type InitInput,
-} from '@sim';
+import init, { Session, Trainer, dataset_append, dataset_len, fresh_brain, type InitInput } from '@sim';
 
-export { Practice, Session, Trainer, dataset_append, dataset_len, fresh_brain };
+export { Session, Trainer, dataset_append, dataset_len, fresh_brain };
 
 let ready: Promise<void> | null = null;
 

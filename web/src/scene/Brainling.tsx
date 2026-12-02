@@ -90,7 +90,7 @@ export function Brainling() {
     eyes.current?.scale.set(1, eyeOpen, happy ? 1.3 : 1);
 
     const rel = gazeAngle(game.curr, s.mode, game.prev);
-    const thinking = s.training || s.practicing;
+    const thinking = s.training;
     const look = thinking ? t * 8 : rel;
     const px = thinking ? Math.cos(look) * 0.05 : 0;
     const pz = thinking ? Math.sin(look) * 0.05 : -Math.sin(rel) * 0.07;

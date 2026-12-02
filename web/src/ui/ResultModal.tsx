@@ -27,7 +27,7 @@ function copy(result: TryResult, name: string): { title: string; message: string
   if (result.trapped) {
     return {
       title: 'Ouch! A trap!',
-      message: `${name} touched a spooky block. Train or teach it to steer clear.`,
+      message: `${name} touched a spooky block. Teach it to steer clear.`,
     };
   }
   if (result.timeUp) {
@@ -125,16 +125,6 @@ export function ResultModal() {
             }}
           >
             🎓 Teach more
-          </button>
-          <button
-            type="button"
-            disabled={learning}
-            className={LINK}
-            onClick={() => {
-              game.setMode('practice');
-            }}
-          >
-            🏋️ Train
           </button>
         </div>
       </div>

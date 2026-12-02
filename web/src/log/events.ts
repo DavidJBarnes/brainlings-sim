@@ -14,6 +14,7 @@ export const EVENT_TYPES = [
   'try_end',
   'take_wheel',
   'good_job',
+  // Train mode was removed (#112); its event names stay so older saved logs still load.
   'practice_start',
   'practice_chunk',
   'practice_end',
