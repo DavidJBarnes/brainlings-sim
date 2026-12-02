@@ -74,6 +74,29 @@ describe('AccountApi', () => {
     expect(await offline.unlock('p1', [1, 2, 3])).toEqual({ ok: false, why: 'offline' });
     expect(await api(204).api.lock()).toEqual({ ok: true, value: null });
     expect(await offline.lock()).toEqual({ ok: false, why: 'offline' });
-    expect(Object.keys(FAILURE_TEXT)).toHaveLength(7);
+    expect(Object.keys(FAILURE_TEXT)).toHaveLength(8);
+  });
+
+  it("downloads and deletes the family's data", async () => {
+    const download = api(200, { parent_email: 'mum@example.com' });
+    expect(await download.api.exportFamily()).toEqual({
+      ok: true,
+      value: '{"parent_email":"mum@example.com"}',
+    });
+    expect(download.fetcher).toHaveBeenCalledWith(
+      '/api/family/export',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(await api(401).api.exportFamily()).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.exportFamily()).toEqual({ ok: false, why: 'offline' });
+    const del = api(204);
+    expect(await del.api.deleteFamily('mum@example.com')).toEqual({ ok: true, value: null });
+    expect(del.fetcher).toHaveBeenCalledWith(
+      '/api/family/delete',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ email: 'mum@example.com' }) }),
+    );
+    expect(await api(400).api.deleteFamily('dad@example.com')).toEqual({ ok: false, why: 'wrong-email' });
+    expect(await api(500).api.deleteFamily('mum@example.com')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.deleteFamily('mum@example.com')).toEqual({ ok: false, why: 'offline' });
   });
 });

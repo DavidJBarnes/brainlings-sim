@@ -116,12 +116,12 @@ fn cookie(
     c.build()
 }
 
-fn removal(name: &'static str) -> Cookie<'static> {
+pub(crate) fn removal(name: &'static str) -> Cookie<'static> {
     Cookie::build((name, "")).path("/").build()
 }
 
 /// The signed-in device's token and family, or 401.
-async fn signed_in(state: &AppState, jar: &CookieJar) -> ApiResult<(String, Uuid)> {
+pub(crate) async fn signed_in(state: &AppState, jar: &CookieJar) -> ApiResult<(String, Uuid)> {
     let device = jar
         .get(DEVICE_COOKIE)
         .map(|c| c.value().to_owned())
@@ -348,6 +348,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .route("/profiles/{id}/unlock", post(unlock))
         .route("/dev/mail", get(dev_mail))
         .merge(crate::play::routes())
+        .merge(crate::privacy::routes())
         .fallback(api_not_found);
     let web = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     Router::new()

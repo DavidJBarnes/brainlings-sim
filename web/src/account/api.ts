@@ -24,6 +24,7 @@ export type Failure =
   | 'taken'
   | 'wrong-code'
   | 'not-found'
+  | 'wrong-email'
   | 'offline';
 
 /** A result: the value, or why it failed. */
@@ -131,6 +132,21 @@ export class AccountApi {
     return r.ok ? ok(null) : fail('offline');
   }
 
+  /** Everything stored about the family, as JSON text (for the parent to download). */
+  async exportFamily(): Promise<Result<string>> {
+    const r = await this.call('GET', '/family/export');
+    if (!r?.ok) return fail('offline');
+    return ok(await r.text());
+  }
+
+  /** Permanently deletes the family and everything in it; `email` must be the family's. */
+  async deleteFamily(email: string): Promise<Result<null>> {
+    const r = await this.call('POST', '/family/delete', { email });
+    if (!r) return fail('offline');
+    if (r.status === 400) return fail('wrong-email');
+    return r.ok ? ok(null) : fail('offline');
+  }
+
   /** The kid stops playing (back to the picker). */
   async lock(): Promise<Result<null>> {
     const r = await this.call('POST', '/profiles/lock');
@@ -146,5 +162,6 @@ export const FAILURE_TEXT: Record<Failure, string> = {
   taken: 'That name is already in your family.',
   'wrong-code': "That's not the right picture code. Try again!",
   'not-found': 'That profile is gone.',
+  'wrong-email': "That isn't the email this family signed in with.",
   offline: "Can't reach Brainlings right now. Check the connection and try again.",
 };
