@@ -332,8 +332,12 @@ export class Game {
     const madeIt = mode === 'try' && tryActive && this.cheering === 0 && !this.s.madeIt && r.goal_complete;
     if (r.goal_progress !== this.s.goalProgress) {
       this.d.store.setState({ goalProgress: r.goal_progress });
-      if (r.goal_fired.length > 0)
+      if (r.goal_fired.length > 0) {
         this.log('goal_step', { progress: r.goal_progress, complete: r.goal_complete });
+        // Each step done rings the till; the whole goal gets applause (in a Try, when it's won).
+        if (!r.goal_complete) this.cue('goal-step');
+        else if (mode !== 'try') this.cue('goal-complete');
+      }
     }
     const trappedNow = mode === 'try' && tryActive && this.cheering === 0 && r.trapped && !madeIt;
     this.prev = this.curr;
@@ -355,7 +359,7 @@ export class Game {
     if (madeIt) {
       this.cheering = CHEER_TICKS;
       this.d.store.setState({ madeIt: true, wheel: false });
-      this.cue('good-job');
+      this.cue('goal-complete');
       return;
     }
     if (trappedNow) {

@@ -71,6 +71,8 @@ describe('Try uses the course goal', () => {
     expect(h.store.getState().goalProgress).toBe(1);
     expect(h.store.getState().madeIt).toBe(false);
     expect(play).toHaveBeenCalledWith('door');
+    expect(play).toHaveBeenCalledWith('goal-step');
+    expect(play).not.toHaveBeenCalledWith('goal-complete');
     expect(h.log.all().filter((e) => e.type === 'goal_step')).toHaveLength(1);
     // Stopping now reports one of two steps, and the course is back to how it was built.
     h.game.stopTry(true);
@@ -86,6 +88,17 @@ describe('Try uses the course goal', () => {
     session(h).load_world(room([3.5, 3.5], [15.5, 15.5]));
     h.game.tick();
     expect(h.store.getState()).toMatchObject({ goalProgress: 2, madeIt: true });
-    expect(play).toHaveBeenCalledWith('good-job');
+    expect(play).toHaveBeenCalledWith('goal-complete');
+  });
+
+  it('applauds when the goal is completed in Teach', async () => {
+    const h = await makeHandle();
+    const play = vi.spyOn(h.sfx, 'play');
+    reload(h, room([6.5, 14.5], [14.5, 6.5]));
+    h.game.setMode('teach');
+    session(h).load_world(room([3.5, 3.5], [15.5, 15.5]));
+    h.game.tick();
+    expect(play).toHaveBeenCalledWith('goal-complete');
+    expect(play).not.toHaveBeenCalledWith('goal-step');
   });
 });
