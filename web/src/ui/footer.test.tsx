@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { makeHandle, testEnv, until, withGame } from '../test/harness';
-import { bootstrap } from '../bootstrap';
+import { makeHandle, withGame } from '../test/harness';
 import { ControlsFooter } from './ControlsFooter';
 
 describe('ControlsFooter', () => {
@@ -30,21 +29,12 @@ describe('ControlsFooter', () => {
     expect(screen.getByText('Brainling · ← ↑ → Space')).toBeTruthy();
   });
 
-  it('remembers the footer state, and old saves without it load closed', async () => {
+  it('remembers the footer state in the account', async () => {
     const h = await makeHandle();
     h.store.setState({ padsOpen: true });
-    await until(() => h.env.kv.data.has('brainlings-state-v1'));
-    expect(h.env.kv.data.get('brainlings-state-v1')).toMatchObject({ settings: { pads: true } });
-    const again = await bootstrap({ ...testEnv(), kv: h.env.kv });
+    await h.saved();
+    expect(h.env.play.settings.pads).toBe(true);
+    const again = await makeHandle({ play: h.env.play });
     expect(again.store.getState().padsOpen).toBe(true);
-
-    const old = testEnv();
-    old.kv.data.set('brainlings-state-v1', {
-      slots: [null, null, null],
-      activeSlot: 0,
-      world: '{}',
-      settings: { muted: false, glow: true },
-    });
-    expect((await bootstrap(old)).store.getState().padsOpen).toBe(false);
   });
 });

@@ -73,7 +73,7 @@ export interface EventLogOptions {
   onPersist?: (ok: boolean) => void;
 }
 
-/** Structured event log persisted to IndexedDB. */
+/** Structured event log, kept in memory (nothing is stored on the device). */
 export class EventLog {
   private events: LogEvent[] = [];
   private queue: Promise<void> = Promise.resolve();

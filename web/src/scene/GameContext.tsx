@@ -15,7 +15,7 @@ export interface GameHandle {
   log: EventLog;
   /** Keyboard and touch input. */
   controls: Controls;
-  /** Wipes every Brainling, the world, settings and the log, then reloads. */
+  /** Erases the kid's Brainlings, courses and settings from their account, then reloads. */
   reset: () => Promise<void>;
 }
 

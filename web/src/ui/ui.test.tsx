@@ -36,11 +36,15 @@ describe('TopBar', () => {
     expect(h.store.getState().view.zoom).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Brainlings' }));
     expect(h.store.getState().slotsOpen).toBe(true);
-    expect(screen.queryByText('not saved')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
     act(() => {
-      h.store.setState({ saveOk: false });
+      h.store.setState({ saveTrouble: 'offline' });
     });
-    expect(screen.getByText('not saved')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('📡 Not saved yet: trying again…');
+    act(() => {
+      h.store.setState({ saveTrouble: 'refused' });
+    });
+    expect(screen.getByRole('status').textContent).toBe("⚠️ Something couldn't be saved");
   });
 
   it('opens the parent panel after a 2 s long-press only', async () => {

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { makeHandle } from './test/harness';
+import { makeHandle, testEnv } from './test/harness';
+import { Playing } from './Playing';
 import { App } from './App';
 import { SceneCanvas } from './ui/SceneCanvas';
 
@@ -21,5 +22,49 @@ describe('App', () => {
     expect(h.controls.brainlingAction(false)).toBe(0);
     unmount();
     render(<SceneCanvas handle={h} hooks={{}} />);
+  });
+});
+
+describe('Playing', () => {
+  it("loads the kid's things, starts saving, and stops when the kid stops playing", async () => {
+    const env = testEnv();
+    const onReady = vi.fn();
+    const { unmount } = render(<Playing env={env} hooks={{}} onReady={onReady} />);
+    expect(screen.getByRole('region', { name: 'Loading' }).textContent).toContain('Fetching your Brainlings');
+    await screen.findByRole('navigation', { name: 'Modes' });
+    expect(onReady).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(env.play.brainlings.size).toBe(1);
+    });
+    unmount();
+    expect(env.worker.terminated).toBe(true);
+  });
+
+  it('offers to try again when the account cannot be reached', async () => {
+    const env = testEnv();
+    env.play.failWith = 'offline';
+    env.play.failures = 1;
+    render(<Playing env={env} hooks={{}} />);
+    expect((await screen.findByRole('alert')).textContent).toContain("Can't reach your Brainlings");
+    fireEvent.click(screen.getByRole('button', { name: '🔄 Try again' }));
+    await screen.findByRole('navigation', { name: 'Modes' });
+  });
+
+  it('goes back to the gate when signed out, and drops a load that finishes after leaving', async () => {
+    const env = testEnv();
+    env.play.failWith = 'signed-out';
+    render(<Playing env={env} hooks={{}} />);
+    await waitFor(() => {
+      expect(env.reload).toHaveBeenCalledOnce();
+    });
+    const late = testEnv();
+    const { unmount } = render(<Playing env={late} hooks={{}} />);
+    unmount();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(late.play.calls.map(([n]) => n)).toEqual(['load']);
+    const lateFail = testEnv();
+    lateFail.play.failWith = 'offline';
+    render(<Playing env={lateFail} hooks={{}} />).unmount();
+    await new Promise((r) => setTimeout(r, 50));
   });
 });

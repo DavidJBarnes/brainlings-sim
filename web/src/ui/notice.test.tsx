@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { testEnv, withGame } from '../test/harness';
-import { UPGRADE_NOTICE, bootstrap } from '../bootstrap';
+import { makeHandle, testEnv, withGame } from '../test/harness';
+import { UPGRADE_NOTICE } from '../bootstrap';
 import { fresh_brain } from '../sim/wasm';
 import { Notice } from './Notice';
 
@@ -20,18 +20,10 @@ describe('eyesight upgrade migration', () => {
       teaches: 9,
       stars: 5,
     };
-    env.kv.data.set('brainlings-state-v1', {
-      slots: [
-        { ...old, name: 'Blip', brain: OLD_BRAIN },
-        null,
-        { ...old, name: 'Ok', brain: fresh_brain(1), dataset: '' },
-      ],
-      activeSlot: 0,
-      world: '{}',
-      settings: { muted: false, glow: true },
-    });
-    const h = await bootstrap(env);
-    const [blip, , ok] = h.store.getState().slots;
+    env.play.brainlings.set('b-1', { ...old, name: 'Blip', brain: OLD_BRAIN, practiced: 0 });
+    env.play.brainlings.set('b-2', { ...old, name: 'Ok', brain: fresh_brain(1), dataset: '', practiced: 0 });
+    const h = await makeHandle({ play: env.play });
+    const [blip, ok] = h.store.getState().slots;
     expect(blip).toMatchObject({ name: 'Blip', color: '#a77bff', stars: 5, teaches: 0, dataset: '' });
     expect(blip?.brain).not.toBe(OLD_BRAIN);
     expect(ok?.brain).toBe(fresh_brain(1)); // compatible slots are untouched
@@ -47,7 +39,7 @@ describe('eyesight upgrade migration', () => {
   });
 
   it('shows no notice when nothing needed upgrading', async () => {
-    const h = await bootstrap(testEnv());
+    const h = await makeHandle();
     expect(h.store.getState().notice).toBeNull();
   });
 });

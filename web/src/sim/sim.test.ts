@@ -81,6 +81,7 @@ describe('trainer client', () => {
       postMessage(m: unknown) {
         w.sent.push(m);
       },
+      terminate: () => undefined,
     };
     return w;
   };

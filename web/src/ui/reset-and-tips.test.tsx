@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { MemoryKV, makeHandle, until, withGame } from '../test/harness';
+import { makeHandle, until, withGame } from '../test/harness';
+import { MemoryKV } from '../storage/kv';
 import { EventLog } from '../log/events';
-import { clearState, saveState } from '../storage/persist';
 import { ParentPanel } from './ParentPanel';
 import { TOUCH_TIP_MS, Tip } from './Tip';
 
@@ -65,12 +65,12 @@ describe('Tip', () => {
 });
 
 describe('reset', () => {
-  it('clears saved state and the log, then reloads', async () => {
+  it("erases the kid's Brainlings, courses and settings, then reloads", async () => {
     const h = await makeHandle();
     h.store.setState({ glow: false });
-    await until(() => h.env.kv.data.has('brainlings-state-v1'));
-    await h.log.flush();
-    expect(h.env.kv.data.has('brainlings-log-v1')).toBe(true);
+    h.game.saveCourse('Maze');
+    await h.saved();
+    expect(h.env.play.courses.size).toBe(1);
     render(withGame(h, <ParentPanel />));
     act(() => {
       h.store.setState({ parentOpen: true });
@@ -82,34 +82,23 @@ describe('reset', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, reset' }));
     expect(screen.getByRole('button', { name: 'Yes, reset' })).toHaveProperty('disabled', true);
     await until(() => (h.env.reload as ReturnType<typeof vi.fn>).mock.calls.length === 1);
-    expect(h.env.kv.data.has('brainlings-state-v1')).toBe(false);
-    expect(h.env.kv.data.has('brainlings-log-v1')).toBe(false);
+    const play = h.env.play;
+    expect([play.brainlings.size, play.courses.size, play.settings.glow]).toEqual([0, 0, true]);
+    expect(play.current?.layout).not.toContain('"kind":"wall"');
     // Nothing is written back afterwards.
+    const calls = play.calls.length;
     h.store.setState({ muted: true });
-    h.log.log('mode_change', 0);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(h.env.kv.data.size).toBe(0);
+    await h.saved();
+    expect(play.calls).toHaveLength(calls);
   });
 
-  it('tolerates storage failures', async () => {
+  it('a log whose storage fails says so', async () => {
     const kv = new MemoryKV();
-    expect(
-      await saveState(kv, {
-        slots: [null, null, null],
-        activeSlot: 0,
-        world: '{}',
-        courses: [],
-        settings: { muted: false, glow: true, pads: false, tryTicks: 600 },
-      }),
-    ).toBe(true);
-    expect(await clearState(kv)).toBe(true);
     const failing = {
-      ...kv,
       get: kv.get.bind(kv),
       set: kv.set.bind(kv),
       del: () => Promise.reject(new Error('del')),
     };
-    expect(await clearState(failing)).toBe(false);
     const onPersist = vi.fn();
     await new EventLog(failing, { sessionId: 's', mirror: false, onPersist }).destroy();
     expect(onPersist).toHaveBeenCalledWith(false);
