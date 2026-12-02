@@ -39,11 +39,20 @@ mod tempdir {
     pub struct Dir(pub std::path::PathBuf);
     impl Dir {
         pub fn new() -> Self {
-            let p = std::env::temp_dir().join(format!("brainlings-web-{}", std::process::id()));
+            // One directory per test: tests run in parallel, and sharing one let a test read
+            // app.js while another was rewriting it (#123).
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!("brainlings-web-{}-{n}", std::process::id()));
             std::fs::create_dir_all(&p).unwrap();
             std::fs::write(p.join("index.html"), "<html>brainlings</html>").unwrap();
             std::fs::write(p.join("app.js"), "console.log(1)").unwrap();
             Dir(p)
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 }
