@@ -142,7 +142,8 @@ Imports are validated with zod and by decoding the brain and dataset. Exported b
 - **rust**: fmt, clippy (pedantic, `-D warnings`), tests, `cargo llvm-cov` with a 100% line gate, `wasm-pack test --node`.
 - **falsification**: the scripted-expert fetch test (≥ 80% of 50 shuffled Tries after 10 demonstrations). It runs as its own job so its result is visible on its own.
 - **web**: lint (ESLint strict-type-checked + Prettier), typecheck, Vitest with a 100% line gate, build, and the Playwright smoke test in Chromium.
-- **server**: fmt, clippy (pedantic), tests against Postgres with a 100% line gate, and an image build.
+- **server**: fmt, clippy (pedantic), tests against Postgres with a 100% line gate.
+- **image**: builds the production image for linux/arm64 on a native ARM runner, so platform-only breaks show before merge.
 - **deploy**: on pushes to `main`, once every other job passes: builds the arm64 image on a native ARM runner, pushes it to ECR, and runs `deploy/host.sh` on the EC2 instance through SSM, then checks https://brainlings.davidjbarnes.com/api/health. A run on `main` is never cancelled by a newer push, and deploys queue one at a time.
 
 Repository variables (not secrets): `AWS_DEPLOY_ROLE` (the IAM role GitHub assumes by OIDC, allowed only for `main`) and `EC2_INSTANCE_ID`.

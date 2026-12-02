@@ -39,7 +39,7 @@ jobs:
       - run: wasm-pack test --node
 
   server:
-    name: Server (fmt, clippy, tests vs Postgres, 100% coverage, image)
+    name: Server (fmt, clippy, tests vs Postgres, 100% coverage)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -73,9 +73,15 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings -W clippy::pedantic
       # The simulation has its own coverage gate; main.rs is startup wiring.
       - run: cargo llvm-cov --ignore-filename-regex '(tests/|main\.rs|/sim/)' --show-missing-lines --fail-under-lines 100
-      # The deploy (#106) builds linux/arm64; here we prove the image builds at all.
+
+  image:
+    name: Image (linux/arm64, as deployed)
+    # Production is a Graviton instance: build the real arm64 image on every push, so a
+    # platform-only break (e.g. a prebuilt tool needing a newer glibc) shows before merge.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
       - run: docker build -t brainlings:ci .
-        working-directory: .
 
   falsification:
     name: Scripted-expert fetch ≥ 80% (falsification test)
@@ -147,7 +153,7 @@ jobs:
   deploy:
     name: Deploy to AWS (brainlings.davidjbarnes.com)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [rust, server, falsification, web]
+    needs: [rust, server, image, falsification, web]
     # Native arm64 runner: the image is built for the Graviton instance without emulation.
     runs-on: ubuntu-24.04-arm
     concurrency:
