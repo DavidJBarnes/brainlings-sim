@@ -1,7 +1,7 @@
 //! The parent's control over the family's data (#107): download everything, or delete it all.
 //!
 //! Both need the parent's signed-in device. Deleting also needs the parent to type the family's
-//! email, so a kid holding the device can't do it by accident.
+//! email: it can't be undone, so it shouldn't be one slip of a finger.
 
 use axum::extract::State;
 use axum::http::{header, StatusCode};

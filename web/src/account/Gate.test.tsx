@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountApi, Family, Profile, Result, Who } from './api';
-import { AccountGate, HOLD_MS, PRIVACY_URL, useAccount } from './Gate';
+import { AccountGate, PRIVACY_URL, useAccount } from './Gate';
 import { downloadText } from '../ui/download';
 
 vi.mock('../ui/download', () => ({ downloadText: vi.fn() }));
@@ -153,7 +153,6 @@ describe('AccountGate', () => {
   });
 
   it('lets a grown-up add, rename, recode and remove kids, and sign out', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api, fake } = fakeApi();
     fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [] }));
     render(
@@ -161,19 +160,10 @@ describe('AccountGate', () => {
         <Game />
       </AccountGate>,
     );
-    await screen.findByText('No players yet. A grown-up can add you.');
-    const hold = screen.getByRole('button', { name: 'Grown-ups (hold)' });
-    // A quick tap doesn't open it; a hold does.
-    fireEvent.pointerDown(hold);
-    fireEvent.pointerUp(hold);
-    act(() => {
-      vi.advanceTimersByTime(HOLD_MS);
-    });
-    expect(screen.queryByRole('region', { name: 'Grown-ups' })).toBeNull();
-    fireEvent.pointerDown(hold);
-    act(() => {
-      vi.advanceTimersByTime(HOLD_MS);
-    });
+    await screen.findByText('No players yet. Add one to start playing.');
+    // A new family goes straight to adding a player (no Grown-ups link until there are players).
+    expect(screen.queryByRole('button', { name: 'Grown-ups' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '➕ Add a player' }));
     await screen.findByRole('region', { name: 'Grown-ups' });
     expect(screen.getByText('Signed in as mum@example.com')).toBeTruthy();
     // Add Ava with a colour and a code.
@@ -225,43 +215,28 @@ describe('AccountGate', () => {
     fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [ava] }));
     tap('🔄 Try again');
     await screen.findByRole('region', { name: "Who's playing?" });
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
-    act(() => {
-      vi.advanceTimersByTime(HOLD_MS);
-    });
+    tap('Grown-ups');
     await screen.findByRole('region', { name: 'Grown-ups' });
     tap('Done');
     await screen.findByRole('region', { name: "Who's playing?" });
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
-    fireEvent.pointerLeave(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
-    act(() => {
-      vi.advanceTimersByTime(HOLD_MS);
-    });
+    tap('Grown-ups');
     await screen.findByRole('region', { name: 'Grown-ups' });
     tap('Sign this device out');
     await screen.findByRole('region', { name: 'Grown-ups: sign in' });
     expect(fake.signOut).toHaveBeenCalled();
-    vi.useRealTimers();
   });
 });
 
 describe("The family's data", () => {
   const openGrownUps = async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api, fake } = fakeApi();
     render(
       <AccountGate api={api} place={place()}>
         <Game />
       </AccountGate>,
     );
-    const hold = await screen.findByRole('button', { name: 'Grown-ups (hold)' });
-    fireEvent.pointerDown(hold);
-    act(() => {
-      vi.advanceTimersByTime(HOLD_MS);
-    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Grown-ups' }));
     await screen.findByRole('region', { name: 'Grown-ups' });
-    vi.useRealTimers();
     return fake;
   };
 

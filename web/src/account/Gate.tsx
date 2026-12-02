@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { FAILURE_TEXT, type AccountApi, type Failure, type Family, type Profile } from './api';
 import { CODE_LENGTH, PICTURES, PROFILE_COLOURS } from './pictures';
 import { downloadText } from '../ui/download';
@@ -18,9 +18,6 @@ export const AccountContext = createContext<Account | null>(null);
 export function useAccount(): Account | null {
   return useContext(AccountContext);
 }
-
-/** How long a grown-up holds the button to open the grown-ups area (kids tap; grown-ups hold). */
-export const HOLD_MS = 1500;
 
 type Screen =
   | { at: 'loading' }
@@ -176,29 +173,6 @@ function CodePad({ label, onCode }: { label: string; onCode: (code: number[]) =>
   );
 }
 
-/** A button a grown-up holds (kids just tap past it). */
-function HoldButton({ label, onHold }: { label: string; onHold: () => void }) {
-  const timer = useRef<number | undefined>(undefined);
-  const cancel = () => {
-    window.clearTimeout(timer.current);
-  };
-  return (
-    <button
-      type="button"
-      className={LINK}
-      title="Hold to open"
-      onPointerDown={() => {
-        cancel();
-        timer.current = window.setTimeout(onHold, HOLD_MS);
-      }}
-      onPointerUp={cancel}
-      onPointerLeave={cancel}
-    >
-      {label}
-    </button>
-  );
-}
-
 /** "Who's playing?": the family's kids; tap yours and enter your picture code. */
 function Picker({
   api,
@@ -239,7 +213,12 @@ function Picker({
           </button>
         </>
       ) : family.profiles.length === 0 ? (
-        <p className="mb-4 text-slate-700">No players yet. A grown-up can add you.</p>
+        <>
+          <p className="mb-4 text-slate-700">No players yet. Add one to start playing.</p>
+          <button type="button" className={`${BIG} mb-4`} onClick={onGrownUps}>
+            ➕ Add a player
+          </button>
+        </>
       ) : (
         <div className="mb-4 grid grid-cols-2 gap-3">
           {family.profiles.map((p) => (
@@ -257,7 +236,11 @@ function Picker({
           ))}
         </div>
       )}
-      {!picked && <HoldButton label="Grown-ups (hold)" onHold={onGrownUps} />}
+      {!picked && family.profiles.length > 0 && (
+        <button type="button" className={LINK} onClick={onGrownUps}>
+          Grown-ups
+        </button>
+      )}
     </Shell>
   );
 }
