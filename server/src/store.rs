@@ -450,19 +450,21 @@ pub struct StoredBrainling {
     pub practiced: u32,
 }
 
-fn brain_bytes(brain: &Mlp) -> Vec<u8> {
+pub(crate) fn brain_bytes(brain: &Mlp) -> Vec<u8> {
     STANDARD.decode(brain_to_b64(brain)).unwrap_or_default()
 }
 
-async fn write_lessons(
+pub(crate) async fn write_lessons(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
     lessons: &Dataset,
+    first_seq: i32,
 ) -> StoreResult<()> {
-    for (seq, s) in lessons.samples.iter().enumerate() {
+    for (i, s) in lessons.samples.iter().enumerate() {
+        let seq = first_seq.saturating_add(i32::try_from(i).unwrap_or(i32::MAX));
         sqlx::query("INSERT INTO lesson_samples (brainling_id, seq, action, weight, observation) VALUES ($1, $2, $3, $4, $5)")
             .bind(id)
-            .bind(i32::try_from(seq).unwrap_or(i32::MAX)) // lessons are capped at 20,000
+            .bind(seq) // lessons are capped at 20,000
             .bind(i16::from(s.action))
             .bind(s.weight)
             .bind(&s.obs)
@@ -491,7 +493,7 @@ pub async fn save_brainling(db: &PgPool, profile: Uuid, b: &StoredBrainling) -> 
     .bind(to_i32(b.practiced)?)
     .fetch_one(&mut *tx)
     .await?;
-    write_lessons(&mut tx, id, &b.lessons).await?;
+    write_lessons(&mut tx, id, &b.lessons, 0).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -523,7 +525,7 @@ pub async fn update_brainling(db: &PgPool, id: Uuid, b: &StoredBrainling) -> Sto
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    write_lessons(&mut tx, id, &b.lessons).await?;
+    write_lessons(&mut tx, id, &b.lessons, 0).await?;
     tx.commit().await?;
     Ok(true)
 }
