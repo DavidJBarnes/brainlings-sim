@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MemoryKV } from '../test/harness';
+import { MemoryKV } from '../storage/kv';
 import { EVENT_TYPES, EventLog, summarize } from './events';
 
 describe('EventLog', () => {

@@ -6,6 +6,8 @@ export interface WorkerLike {
   postMessage(msg: unknown): void;
   /** Receives worker messages. */
   onmessage: ((e: MessageEvent) => void) | null;
+  /** Stops the worker. */
+  terminate(): void;
 }
 
 /** Sends training jobs to the worker and resolves them by id. */
@@ -44,6 +46,11 @@ export class TrainerClient {
       });
       this.worker.postMessage({ ...msg, id });
     });
+  }
+
+  /** Stops the worker (the kid stopped playing here). */
+  dispose(): void {
+    this.worker.terminate();
   }
 
   /** Trains `brain` on `dataset` in the worker. */

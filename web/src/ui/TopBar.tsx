@@ -51,7 +51,7 @@ export function TopBar() {
   const mode = useUi((s) => s.mode);
   const muted = useUi((s) => s.muted);
   const glow = useUi((s) => s.glow);
-  const saveOk = useUi((s) => s.saveOk);
+  const saveTrouble = useUi((s) => s.saveTrouble);
   const slot = useUi((s) => s.slots[s.activeSlot]);
   const account = useAccount();
   return (
@@ -88,9 +88,9 @@ export function TopBar() {
             </span>
           </IconButton>
         )}
-        {!saveOk && (
-          <span title="Not saved" className="rounded-full bg-red-500 px-2 py-1 text-xs font-bold text-white">
-            not saved
+        {saveTrouble && (
+          <span role="status" className="rounded-full bg-red-500 px-2 py-1 text-xs font-bold text-white">
+            {saveTrouble === 'offline' ? '📡 Not saved yet: trying again…' : "⚠️ Something couldn't be saved"}
           </span>
         )}
         <IconButton

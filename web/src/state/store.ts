@@ -55,8 +55,8 @@ export interface UiState {
   tryLimit: number;
   /** Ticks left on the Try clock (paused while the kid has the wheel). */
   ticksLeft: number;
-  /** False after a failed save. */
-  saveOk: boolean;
+  /** Why saving to the account is failing right now (null: everything is saved or on its way). */
+  saveTrouble: 'offline' | 'refused' | null;
   /** A training run is in progress. */
   training: boolean;
   /** Teach recording is in progress. */
@@ -116,7 +116,7 @@ export function createAppStore(
     palette: 'ball',
     ballColour: 'red',
     padSymbol: 'star',
-    saveOk: true,
+    saveTrouble: null,
     training: false,
     recording: false,
     courses: [],

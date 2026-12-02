@@ -6,26 +6,127 @@ import { GameContext } from '../scene/GameContext';
 import { createTrainerHandler } from '../sim/trainerHandler';
 import type { WorkerLike } from '../sim/trainerClient';
 import { Trainer } from '../sim/wasm';
-import type { KV } from '../storage/kv';
+import type {
+  BrainlingChange,
+  CourseData,
+  Loaded,
+  PlayBackend,
+  PlayFailure,
+  PlayResult,
+  PlaySettings,
+} from '../cloud/backend';
+import type { Slot } from '../storage/brainlingFile';
 
-/** In-memory KV with an optional failure switch. */
-export class MemoryKV implements KV {
-  data = new Map<string, unknown>();
-  fail = false;
-  get(key: string): Promise<unknown> {
-    return this.fail
-      ? Promise.reject(new Error('get'))
-      : Promise.resolve(structuredClone(this.data.get(key)));
+/** A kid's account kept in memory, with switches to make calls fail. */
+export class MemoryPlay implements PlayBackend {
+  brainlings = new Map<string, Slot>();
+  courses = new Map<string, CourseData>();
+  settings: PlaySettings = { muted: false, glow: true, pads: false, activeBrainling: null };
+  current: CourseData | null = null;
+  /** Every call, in order (method name and first argument). */
+  calls: [string, unknown][] = [];
+  /** Make calls fail this way (null: succeed). */
+  failWith: PlayFailure | null = null;
+  /** Fail only this many calls, then succeed again (Infinity: keep failing). */
+  failures = Infinity;
+  private next = 0;
+
+  private result<T>(name: string, arg: unknown, value: () => T): Promise<PlayResult<T>> {
+    this.calls.push([name, arg]);
+    if (this.failWith && this.failures > 0) {
+      this.failures -= 1;
+      return Promise.resolve({ ok: false, why: this.failWith });
+    }
+    return Promise.resolve({ ok: true, value: value() });
   }
-  set(key: string, value: unknown): Promise<void> {
-    if (this.fail) return Promise.reject(new Error('set'));
-    this.data.set(key, structuredClone(value));
-    return Promise.resolve();
+
+  private id(prefix: string): string {
+    this.next += 1;
+    return `${prefix}-${this.next}`;
   }
-  del(key: string): Promise<void> {
-    this.data.delete(key);
-    return Promise.resolve();
+
+  load(): Promise<PlayResult<Loaded>> {
+    return this.result('load', null, () => ({
+      brainlings: [...this.brainlings].map(([id, slot]) => ({ id, slot: { ...slot, createdAt: '' } })),
+      courses: [...this.courses].map(([id, c]) => ({ id, name: c.name, layout: c.layout, savedAt: '' })),
+      settings: { ...this.settings },
+      current: this.current ? { layout: this.current.layout, tryTicks: this.current.tryTicks } : null,
+    }));
   }
+  createBrainling(slot: Slot): Promise<PlayResult<string>> {
+    return this.result('createBrainling', slot.name, () => {
+      const id = this.id('b');
+      this.brainlings.set(id, { ...slot });
+      return id;
+    });
+  }
+  changeBrainling(id: string, change: BrainlingChange): Promise<PlayResult<null>> {
+    return this.result('changeBrainling', change, () => {
+      const b = this.brainlings.get(id);
+      if (b) this.brainlings.set(id, { ...b, ...change });
+      return null;
+    });
+  }
+  writeLessons(id: string, lessons: string, replace: boolean): Promise<PlayResult<null>> {
+    return this.result(replace ? 'replaceLessons' : 'appendLessons', lessons, () => {
+      const b = this.brainlings.get(id);
+      if (b)
+        this.brainlings.set(id, { ...b, dataset: replace ? lessons : appendLessons(b.dataset, lessons) });
+      return null;
+    });
+  }
+  deleteBrainling(id: string): Promise<PlayResult<null>> {
+    return this.result('deleteBrainling', id, () => {
+      this.brainlings.delete(id);
+      if (this.settings.activeBrainling === id) this.settings.activeBrainling = null;
+      return null;
+    });
+  }
+  createCourse(course: CourseData): Promise<PlayResult<string>> {
+    return this.result('createCourse', course.name, () => {
+      const id = this.id('c');
+      this.courses.set(id, course);
+      return id;
+    });
+  }
+  updateCourse(id: string, course: CourseData): Promise<PlayResult<null>> {
+    return this.result('updateCourse', course.name, () => {
+      this.courses.set(id, course);
+      return null;
+    });
+  }
+  deleteCourse(id: string): Promise<PlayResult<null>> {
+    return this.result('deleteCourse', id, () => {
+      this.courses.delete(id);
+      return null;
+    });
+  }
+  putSettings(settings: PlaySettings): Promise<PlayResult<null>> {
+    return this.result('putSettings', settings, () => {
+      this.settings = { ...settings };
+      return null;
+    });
+  }
+  putCurrentCourse(course: CourseData): Promise<PlayResult<null>> {
+    return this.result('putCurrentCourse', course.name, () => {
+      this.current = course;
+      return null;
+    });
+  }
+}
+
+/** Appends a lessons delta (header + new samples) to a dataset, as the server does. */
+export function appendLessons(dataset: string, delta: string): string {
+  if (!dataset) return delta;
+  const raw = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+  const a = raw(dataset);
+  const d = raw(delta);
+  const out = new Uint8Array(a.length + d.length - 12);
+  out.set(a);
+  out.set(d.subarray(12), a.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(8, view.getUint32(8, true) + new DataView(d.buffer).getUint32(8, true), true);
+  return btoa(String.fromCharCode(...out));
 }
 
 /** A worker stand-in that trains with the real WASM trainer asynchronously. */
@@ -43,6 +144,10 @@ export class FakeWorker implements WorkerLike {
       setTimeout(() => this.onmessage?.({ data: msg } as MessageEvent), 0);
     },
   });
+  terminated = false;
+  terminate(): void {
+    this.terminated = true;
+  }
   postMessage(msg: unknown): void {
     this.posted.push(msg);
     this.handle(msg);
@@ -80,30 +185,33 @@ export function fakeAudio(): AudioLike & { oscillators: number } {
 }
 
 /** Builds a test environment. */
-export function testEnv(overrides: Partial<Env> = {}): Env & { kv: MemoryKV; worker: FakeWorker } {
+export function testEnv(overrides: Partial<Env> = {}): Env & { play: MemoryPlay; worker: FakeWorker } {
   const worker = new FakeWorker();
   let n = 0;
   return {
-    kv: new MemoryKV(),
+    play: new MemoryPlay(),
     makeWorker: () => worker,
     audio: fakeAudio,
     dev: false,
     uuid: () => `session-${++n}`,
     random: () => 0.25,
     reload: vi.fn(),
+    wait: () => new Promise((r) => setTimeout(r, 0)),
     timer: { every: () => 1, cancel: () => undefined },
     worker,
     ...overrides,
-  } as Env & { kv: MemoryKV; worker: FakeWorker };
+  } as Env & { play: MemoryPlay; worker: FakeWorker };
 }
 
-/** Boots a full app handle against fakes. */
+/** Boots a full app handle against fakes, saving to an in-memory account. */
 export async function makeHandle(
   overrides: Partial<Env> = {},
 ): Promise<AppHandle & { env: ReturnType<typeof testEnv> }> {
   const env = testEnv(overrides);
-  const handle = await bootstrap(env);
-  return { ...handle, env };
+  const r = await bootstrap(env);
+  if (!r.ok) throw new Error(`bootstrap failed: ${r.why}`);
+  r.handle.start();
+  return { ...r.handle, env };
 }
 
 /** Wraps children in the game context. */

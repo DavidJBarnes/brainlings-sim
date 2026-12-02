@@ -56,9 +56,9 @@ describe('Course library', () => {
     expect(h.store.getState().mode).toBe('build');
     expect(parseWorld(h.store.getState().layout).objects.some((o) => o.kind === 'wall')).toBe(true);
     expect(h.game.loadCourse('nope')).toBe(false);
-    // Saved courses survive a reload.
-    await new Promise((r) => setTimeout(r, 20));
-    const again = await makeHandle({ kv: h.env.kv });
+    // Saved courses are in the account.
+    await h.saved();
+    const again = await makeHandle({ play: h.env.play });
     expect(again.store.getState().courses.map((c) => c.name)).toEqual(['Big maze', 'A'.repeat(24)]);
     // Delete (ignoring unknown ids).
     h.game.deleteCourse('nope');

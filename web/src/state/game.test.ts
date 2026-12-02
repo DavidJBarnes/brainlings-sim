@@ -390,8 +390,8 @@ describe('Game: Try clock', () => {
     const h = await makeHandle();
     expect(h.store.getState().tryLimit).toBe(TRY_TICKS);
     h.store.setState({ tryLimit: 300 });
-    await until(() => h.env.kv.data.has('brainlings-state-v1'));
-    expect(h.env.kv.data.get('brainlings-state-v1')).toMatchObject({ settings: { tryTicks: 300 } });
+    await h.saved();
+    expect(h.env.play.current?.tryTicks).toBe(300);
   });
 });
 
