@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Brainlings database backup
+
+[Timer]
+# 10:00 UTC is 2-3 am Pacific.
+OnCalendar=*-*-* 10:00:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

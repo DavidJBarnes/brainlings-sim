@@ -6,7 +6,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run on main: it may be deploying.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   rust:
@@ -144,24 +145,64 @@ jobs:
           path: web/dist
 
   deploy:
-    name: Deploy to Cloudflare Pages
+    name: Deploy to AWS (brainlings.davidjbarnes.com)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [rust, web]
-    runs-on: ubuntu-latest
+    needs: [rust, server, falsification, web]
+    # Native arm64 runner: the image is built for the Graviton instance without emulation.
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: us-west-2
+      INSTANCE: ${{ vars.EC2_INSTANCE_ID }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
-          name: web-dist
-          path: dist
-      - name: Ensure the Pages project exists
-        uses: cloudflare/wrangler-action@v3
-        continue-on-error: true
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages project create brainlings-poc --production-branch=main
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=brainlings-poc --branch=main
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: us-west-2
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the image
+        id: image
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/brainlings:${{ github.sha }}
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+      # The host does the work in deploy/host.sh (versioned, testable shell), so the SSM command
+      # is only: unpack the deploy files, run the script.
+      - name: Deploy on the instance
+        id: ssm
+        run: |
+          TAR=$(tar -czf - -C deploy . | base64 -w0)
+          ID=$(aws ssm send-command --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
+            --timeout-seconds 900 --comment "deploy ${GITHUB_SHA::7}" \
+            --parameters "$(jq -nc --arg tar "$TAR" --arg image "${{ steps.image.outputs.image }}" '{commands: [
+              "set -e",
+              "rm -rf /opt/brainlings/release && mkdir -p /opt/brainlings/release",
+              "echo \($tar | @sh) | base64 -d | tar -xz -C /opt/brainlings/release",
+              "bash /opt/brainlings/release/host.sh \($image | @sh)"
+            ]}')" --query Command.CommandId --output text)
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+      - name: Wait for the deploy
+        run: |
+          ID=${{ steps.ssm.outputs.id }}
+          for _ in $(seq 1 180); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCE" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in
+              Pending|InProgress|Delayed) sleep 5 ;;
+              *)
+                aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCE" --query StandardOutputContent --output text
+                aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCE" --query StandardErrorContent --output text
+                [ "$STATUS" = Success ] && exit 0
+                echo "deploy $STATUS"; exit 1 ;;
+            esac
+          done
+          echo "timed out waiting for the deploy"; exit 1
+      - name: Check the live site
+        run: curl -fsS https://brainlings.davidjbarnes.com/api/health

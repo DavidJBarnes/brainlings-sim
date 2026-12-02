@@ -126,6 +126,7 @@ pub async fn request_link(
     let link = format!("{}/sign-in?token={raw}", public_url.trim_end_matches('/'));
     mailer
         .send_sign_in(&email, &link)
+        .await
         .map_err(StoreError::Corrupt)?;
     Ok(Ok(()))
 }

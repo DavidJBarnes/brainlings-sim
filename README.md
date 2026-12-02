@@ -79,10 +79,10 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 
 ## Controls
 
-| Who       | Keyboard                                   | Touch                                |
-| --------- | ------------------------------------------ | ------------------------------------ |
+| Who       | Keyboard                                   | Touch                               |
+| --------- | ------------------------------------------ | ----------------------------------- |
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
-| Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
+| Avatar    | **W** forward, **A** / **D** turn          | left pad                            |
 
 The touch pads live in a footer that is hidden by default. Tap **🎮 Show controls ▲** at the bottom of the screen to open it, and **Hide controls ▼** to close it. The app remembers your choice. Keyboard controls work either way.
 
@@ -142,6 +142,15 @@ Imports are validated with zod and by decoding the brain and dataset. Exported b
 - **rust**: fmt, clippy (pedantic, `-D warnings`), tests, `cargo llvm-cov` with a 100% line gate, `wasm-pack test --node`.
 - **falsification**: the scripted-expert fetch test (≥ 80% of 50 shuffled Tries after 10 demonstrations). It runs as its own job so its result is visible on its own.
 - **web**: lint (ESLint strict-type-checked + Prettier), typecheck, Vitest with a 100% line gate, build, and the Playwright smoke test in Chromium.
-- **deploy**: on pushes to `main` only, `web/dist` goes to Cloudflare Pages (project `brainlings-poc`).
+- **server**: fmt, clippy (pedantic), tests against Postgres with a 100% line gate, and an image build.
+- **deploy**: on pushes to `main`, once every other job passes: builds the arm64 image on a native ARM runner, pushes it to ECR, and runs `deploy/host.sh` on the EC2 instance through SSM, then checks https://brainlings.davidjbarnes.com/api/health. A run on `main` is never cancelled by a newer push, and deploys queue one at a time.
 
-Required repository secrets: `CLOUDFLARE_API_TOKEN` (with Cloudflare Pages edit permission) and `CLOUDFLARE_ACCOUNT_ID`.
+Repository variables (not secrets): `AWS_DEPLOY_ROLE` (the IAM role GitHub assumes by OIDC, allowed only for `main`) and `EC2_INSTANCE_ID`.
+
+### Production (#106)
+
+One ARM EC2 instance (t4g.small, Amazon Linux 2023, us-west-2) runs `deploy/docker-compose.prod.yml`: Caddy (HTTPS from Let's Encrypt), the app, and Postgres 16. Only ports 80 and 443 are open; there is no SSH (use SSM Session Manager). Postgres is never published; its data is on the instance's encrypted EBS volume, and its password is the SecureString parameter `/brainlings/db-password`. Sign-in emails go through Amazon SES from `hello@brainlings.davidjbarnes.com` (DKIM and DMARC records in Route 53; bounces and complaints go on SES's suppression list), using the instance role: no AWS keys are stored anywhere.
+
+- **Deploy**: `deploy/host.sh <image>` (what CI runs): non-destructive steps first, then `docker compose up`; if the new app fails its health check it rolls back to the previous image.
+- **Backups**: a systemd timer runs `/opt/brainlings/backup.sh` nightly at 10:00 UTC: `pg_dump` to the private, encrypted bucket `brainlings-backups-<account>-usw2`, kept 14 days. `/opt/brainlings/restore.sh --check` restores the newest backup into a scratch database and counts rows (production untouched); `restore.sh [key]` restores for real.
+- **Moving domains**: change the site address in `deploy/Caddyfile` and `PUBLIC_URL`/`MAIL_FROM` in `deploy/docker-compose.prod.yml`, add the DNS record, and verify the new domain in SES.
