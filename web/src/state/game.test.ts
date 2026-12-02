@@ -236,7 +236,7 @@ describe('Game: delivery and Good job rules', () => {
     controls.grab(); // holding, so this drops onto the pad (and takes the wheel)
     game.tick();
     expect(store.getState()).toMatchObject({ madeIt: true, helped: true, wheel: false, tryActive: true });
-    expect(play).toHaveBeenCalledWith('good-job');
+    expect(play).toHaveBeenCalledWith('goal-complete');
     const pose = { ...game.curr.brainling };
     controls.press('brainling', 'forward');
     ticks(game, CHEER_TICKS - 1);
