@@ -323,7 +323,7 @@ async fn dev_mail(State(state): State<AppState>, Query(q): Query<MailQuery>) -> 
             .mailer
             .last_link(&q.to)
             .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
-        Mailer::Log => Err(ApiError::Status(StatusCode::NOT_FOUND)),
+        Mailer::Log | Mailer::Ses { .. } => Err(ApiError::Status(StatusCode::NOT_FOUND)),
     }
 }
 

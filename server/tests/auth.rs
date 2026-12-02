@@ -564,11 +564,26 @@ async fn the_dev_mailbox_and_cookies_follow_the_setup() {
         .status,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(Mailer::from_setting("log").unwrap().last_link("x"), None);
-    assert!(Mailer::from_setting("capture").is_ok());
-    assert!(Mailer::from_setting("pigeon")
+    assert_eq!(
+        Mailer::from_setting("log", None)
+            .await
+            .unwrap()
+            .last_link("x"),
+        None
+    );
+    assert!(Mailer::from_setting("capture", None).await.is_ok());
+    assert!(Mailer::from_setting("pigeon", None)
+        .await
         .unwrap_err()
         .contains("MAILER"));
+    assert!(matches!(
+        Mailer::from_setting("ses", Some("hello@brainlings.davidjbarnes.com")).await,
+        Ok(Mailer::Ses { .. })
+    ));
+    assert!(Mailer::from_setting("ses", None)
+        .await
+        .unwrap_err()
+        .contains("MAIL_FROM"));
     // Over https the cookies are Secure.
     let secure = app_with("https://brainlings.davidjbarnes.com", Mailer::capture()).await;
     let e3 = email();

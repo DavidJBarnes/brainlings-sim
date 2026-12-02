@@ -1,0 +1,6 @@
+[Unit]
+Description=Brainlings database backup to S3
+
+[Service]
+Type=oneshot
+ExecStart=/opt/brainlings/backup.sh

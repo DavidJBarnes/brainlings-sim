@@ -1,0 +1,44 @@
+# Production on the EC2 instance (#106): Caddy (HTTPS) in front of the app, Postgres beside it.
+# deploy/host.sh writes .env next to this file (IMAGE, DB_PASSWORD) and runs it.
+name: brainlings
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: brainlings
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: brainlings
+    volumes: [db:/var/lib/postgresql/data]
+    # Never published: only the app reaches it, on the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brainlings"]
+      interval: 2s
+      retries: 30
+  app:
+    image: ${IMAGE:?}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://brainlings:${DB_PASSWORD}@db:5432/brainlings
+      PUBLIC_URL: https://brainlings.davidjbarnes.com
+      MAILER: ses
+      MAIL_FROM: Brainlings <hello@brainlings.davidjbarnes.com>
+      AWS_REGION: us-west-2
+      RUST_LOG: info
+    # Published on the loopback only, for the deploy's health check.
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+volumes:
+  db:
+  caddy_data:
+  caddy_config:
