@@ -10,7 +10,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let config = Config::from_env(|k| std::env::var(k).ok())?;
     let db = connect(&config.database_url).await?;
-    let app = router(AppState { db }, &config.web_dir);
+    let mailer = brainlings_server::mail::Mailer::from_setting(&config.mailer)?;
+    let app = router(
+        AppState {
+            db,
+            mailer,
+            public_url: config.public_url.clone(),
+        },
+        &config.web_dir,
+    );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await?;
     tracing::info!(port = config.port, web_dir = %config.web_dir.display(), "brainlings server listening");
     axum::serve(listener, app)
