@@ -347,6 +347,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .route("/profiles/{id}", patch(edit_profile).delete(remove_profile))
         .route("/profiles/{id}/unlock", post(unlock))
         .route("/dev/mail", get(dev_mail))
+        .merge(crate::play::routes())
         .fallback(api_not_found);
     let web = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     Router::new()
