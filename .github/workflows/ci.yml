@@ -90,6 +90,21 @@ jobs:
   web:
     name: Web (lint, typecheck, 100% coverage, build, Playwright)
     runs-on: ubuntu-latest
+    # Playwright runs against the real stack: the Rust server (serving the built game) and Postgres.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: brainlings
+          POSTGRES_PASSWORD: brainlings
+          POSTGRES_DB: brainlings
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U brainlings"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://brainlings:brainlings@localhost:5432/brainlings
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -97,7 +112,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: sim
+          workspaces: |
+            sim
+            server
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
@@ -112,6 +129,8 @@ jobs:
       - run: pnpm --filter web typecheck
       - run: pnpm --filter web test
       - run: pnpm --filter web build
+      # Build the server before Playwright starts it, so its startup timeout isn't spent compiling.
+      - run: cargo build --release --manifest-path server/Cargo.toml
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm --filter web e2e
       - uses: actions/upload-artifact@v4

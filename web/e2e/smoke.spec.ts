@@ -1,3 +1,4 @@
+import { startPlaying } from './account';
 import { expect, test, type Page } from '@playwright/test';
 
 interface Hooks {
@@ -30,8 +31,7 @@ const hold = async (page: Page, key: string, ms: number) => {
 };
 
 test('build, teach, train, try', async ({ page }) => {
-  await page.goto('/');
-  await page.waitForFunction(() => Boolean((window as unknown as Hooks).__brainlings?.hooks.cellToScreen));
+  await startPlaying(page);
 
   // Build: a ball ahead of the Brainling and a home pad further on.
   await page.getByRole('button', { name: 'Ball', exact: true }).click();

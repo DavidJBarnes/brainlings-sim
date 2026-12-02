@@ -1,0 +1,56 @@
+import { expect, type Page } from '@playwright/test';
+
+/** A fresh family email for one test. */
+export const newEmail = () => `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+
+/** Signs this browser in to `email`'s family through the emailed link (read from the test mailer). */
+export async function signIn(page: Page, email: string): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Email').fill(email);
+  await page.getByRole('button', { name: '✉️ Email me a link' }).click();
+  await expect(page.getByRole('region', { name: 'Check your email' })).toBeVisible();
+  const link = await (await page.request.get(`/api/dev/mail?to=${encodeURIComponent(email)}`)).text();
+  await page.goto(new URL(link).pathname + new URL(link).search);
+  await page.getByRole('button', { name: '✅ Sign in' }).click();
+  await expect(page.getByRole('region', { name: "Who's playing?" })).toBeVisible();
+}
+
+/** Taps the three pictures of a code. */
+export async function enterCode(page: Page, code: string[]): Promise<void> {
+  for (const p of code) await page.getByRole('button', { name: p, exact: true }).click();
+}
+
+/** Opens the grown-ups area (a long press) and adds a player with a picture code. */
+export async function addPlayer(page: Page, name: string, code: string[]): Promise<void> {
+  const hold = page.getByRole('button', { name: 'Grown-ups (hold)' });
+  await hold.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1700);
+  await page.mouse.up();
+  await expect(page.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
+  await page.getByLabel("New player's name").fill(name);
+  await page.getByRole('button', { name: '➕ Add player' }).click();
+  await enterCode(page, code);
+  await expect(page.getByLabel(`Name for ${name}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('region', { name: "Who's playing?" })).toBeVisible();
+}
+
+/** Picks a player on the "Who's playing?" screen and waits for the game. */
+export async function play(page: Page, name: string, code: string[]): Promise<void> {
+  await page.getByRole('button', { name, exact: true }).click();
+  await enterCode(page, code);
+  await page.waitForFunction(() =>
+    Boolean(
+      (window as unknown as { __brainlings?: { hooks: { cellToScreen?: unknown } } }).__brainlings?.hooks
+        .cellToScreen,
+    ),
+  );
+}
+
+/** A new family with one player, signed in and playing: where every game test starts. */
+export async function startPlaying(page: Page): Promise<void> {
+  await signIn(page, newEmail());
+  await addPlayer(page, 'Tester', ['Dog', 'Cat', 'Fox']);
+  await play(page, 'Tester', ['Dog', 'Cat', 'Fox']);
+}

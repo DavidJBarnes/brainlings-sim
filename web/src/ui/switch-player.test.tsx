@@ -1,0 +1,29 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { AccountContext } from '../account/Gate';
+import { makeHandle, withGame } from '../test/harness';
+import { TopBar } from './TopBar';
+
+describe('Switch player', () => {
+  it('shows who is playing and hands the device over', async () => {
+    const h = await makeHandle();
+    const switchPlayer = vi.fn();
+    render(
+      <AccountContext.Provider
+        value={{ profile: { id: 'p1', name: 'ava', colour: '#3fa7ff' }, switchPlayer }}
+      >
+        {withGame(h, <TopBar />)}
+      </AccountContext.Provider>,
+    );
+    const button = screen.getByRole('button', { name: 'Switch player (ava)' });
+    expect(button.textContent).toContain('A');
+    fireEvent.click(button);
+    expect(switchPlayer).toHaveBeenCalled();
+  });
+
+  it('is absent outside an account (e.g. tests of game parts)', async () => {
+    const h = await makeHandle();
+    render(withGame(h, <TopBar />));
+    expect(screen.queryByRole('button', { name: /Switch player/ })).toBeNull();
+  });
+});

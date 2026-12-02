@@ -1,5 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AccountApi } from './account/api';
+import { AccountGate } from './account/Gate';
 import { App } from './App';
 import { browserAudio } from './audio/sfx';
 import { bootstrap } from './bootstrap';
@@ -30,7 +32,9 @@ void bootstrap({
   };
   root.render(
     <StrictMode>
-      <App handle={handle} hooks={hooks} />
+      <AccountGate api={new AccountApi((url, init) => fetch(url, init))}>
+        <App handle={handle} hooks={hooks} />
+      </AccountGate>
     </StrictMode>,
   );
 });

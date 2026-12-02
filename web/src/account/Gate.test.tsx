@@ -1,0 +1,259 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { AccountApi, Family, Profile, Result, Who } from './api';
+import { AccountGate, HOLD_MS, useAccount } from './Gate';
+
+const ava: Profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff' };
+const leo: Profile = { id: 'p2', name: 'Leo', colour: '#ff4f6d' };
+const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
+
+/** A fake API with sensible answers, each overridable. */
+function fakeApi() {
+  let family: Family = { email: 'mum@example.com', profiles: [ava, leo] };
+  const api = {
+    me: vi.fn(() => Promise.resolve(ok<Who>({ signedIn: true, email: family.email, profile: null }))),
+    family: vi.fn(() => Promise.resolve(ok(family))),
+    requestLink: vi.fn(() => Promise.resolve(ok(null))),
+    verify: vi.fn(() => Promise.resolve(ok(null))),
+    signOut: vi.fn(() => Promise.resolve(ok(null))),
+    addProfile: vi.fn((name: string, colour: string) => {
+      const p = { id: 'p3', name, colour };
+      family = { ...family, profiles: [...family.profiles, p] };
+      return Promise.resolve(ok(p));
+    }),
+    editProfile: vi.fn(() => Promise.resolve(ok(null))),
+    removeProfile: vi.fn(() => Promise.resolve(ok(null))),
+    unlock: vi.fn(() => Promise.resolve(ok(null))),
+    lock: vi.fn(() => Promise.resolve(ok(null))),
+  };
+  return { api: api as unknown as AccountApi, fake: api };
+}
+
+const place = (pathname = '/', search = '') => ({ pathname, search, replace: vi.fn() });
+
+function Game() {
+  const account = useAccount();
+  return (
+    <div>
+      <p>Playing as {account?.profile.name}</p>
+      <button type="button" onClick={account?.switchPlayer}>
+        switch
+      </button>
+    </div>
+  );
+}
+
+const tap = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name }));
+};
+
+describe('AccountGate', () => {
+  it('signs a parent in by email', async () => {
+    const { api, fake } = fakeApi();
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: false }));
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    expect(screen.getByRole('region', { name: 'Loading…' })).toBeTruthy();
+    await screen.findByRole('region', { name: 'Grown-ups: sign in' });
+    expect(screen.getByRole('button', { name: '✉️ Email me a link' })).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ' mum@example.com ' } });
+    fake.requestLink.mockResolvedValueOnce({ ok: false, why: 'too-many' });
+    tap('✉️ Email me a link');
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Too many'),
+    );
+    tap('✉️ Email me a link');
+    await screen.findByRole('region', { name: 'Check your email' });
+    expect(screen.getByText('mum@example.com')).toBeTruthy();
+  });
+
+  it('confirms a sign-in link, then a kid picks their profile and plays', async () => {
+    const { api, fake } = fakeApi();
+    const at = place('/sign-in', '?token=abc');
+    render(
+      <AccountGate api={api} place={at}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByRole('region', { name: 'Sign in on this device?' });
+    expect(fake.me).not.toHaveBeenCalled();
+    fake.verify.mockResolvedValueOnce({ ok: false, why: 'bad-link' });
+    tap('✅ Sign in');
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      expect.stringContaining('expired'),
+    );
+    tap('✅ Sign in');
+    await screen.findByRole('region', { name: "Who's playing?" });
+    expect(fake.verify).toHaveBeenLastCalledWith('abc');
+    expect(at.replace).toHaveBeenCalledWith('/');
+    // Ava taps her tile, gets her code wrong, changes her mind, then gets it right.
+    tap('Ava');
+    expect(screen.getByRole('region', { name: 'Hi Ava! Your picture code:' })).toBeTruthy();
+    fake.unlock.mockResolvedValueOnce({ ok: false, why: 'wrong-code' });
+    tap('Dog');
+    expect(screen.getByLabelText('Picture code: 1 of 3').textContent).toContain('🐶');
+    tap('Cat');
+    tap('Fox');
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      expect.stringContaining('picture code'),
+    );
+    tap('Not me');
+    tap('Ava');
+    for (const p of ['Frog', 'Frog', 'Lion']) tap(p);
+    await screen.findByText('Playing as Ava');
+    expect(fake.unlock).toHaveBeenLastCalledWith('p1', [3, 3, 8]);
+    // Handing over: back to the picker.
+    tap('switch');
+    await screen.findByRole('region', { name: "Who's playing?" });
+    expect(fake.lock).toHaveBeenCalled();
+  });
+
+  it('goes straight to the game when a kid is already playing, and says when offline', async () => {
+    const { api, fake } = fakeApi();
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: 'm@x.y', profile: leo }));
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByText('Playing as Leo');
+    const { api: down, fake: downFake } = fakeApi();
+    downFake.me.mockResolvedValueOnce({ ok: false, why: 'offline' });
+    render(
+      <AccountGate api={down} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByRole('region', { name: "Can't connect" });
+    downFake.me.mockResolvedValueOnce(ok<Who>({ signedIn: false }));
+    tap('🔄 Try again');
+    await screen.findByRole('region', { name: 'Grown-ups: sign in' });
+    // A failing family read is "can't connect" too.
+    const { api: half, fake: halfFake } = fakeApi();
+    halfFake.family.mockResolvedValue({ ok: false, why: 'offline' });
+    render(
+      <AccountGate api={half} place={place('/sign-in')}>
+        <Game />
+      </AccountGate>,
+    );
+    await waitFor(() => {
+      expect(screen.getAllByRole('region', { name: "Can't connect" })).toHaveLength(1);
+    });
+  });
+
+  it('lets a grown-up add, rename, recode and remove kids, and sign out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { api, fake } = fakeApi();
+    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [] }));
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByText('No players yet. A grown-up can add you.');
+    const hold = screen.getByRole('button', { name: 'Grown-ups (hold)' });
+    // A quick tap doesn't open it; a hold does.
+    fireEvent.pointerDown(hold);
+    fireEvent.pointerUp(hold);
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    expect(screen.queryByRole('region', { name: 'Grown-ups' })).toBeNull();
+    fireEvent.pointerDown(hold);
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    expect(screen.getByText('Signed in as mum@example.com')).toBeTruthy();
+    // Add Ava with a colour and a code.
+    fireEvent.change(screen.getByLabelText("New player's name"), { target: { value: 'Ava' } });
+    fireEvent.click(screen.getByRole('radio', { name: '#3ecf6e' }));
+    tap('➕ Add player');
+    await screen.findByRole('region', { name: "Pick Ava's picture code" });
+    tap('Cancel');
+    tap('➕ Add player');
+    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [ava] }));
+    for (const p of ['Dog', 'Cat', 'Fox']) tap(p);
+    await waitFor(() => {
+      expect(fake.addProfile).toHaveBeenCalledWith('Ava', '#3ecf6e', [0, 1, 2]);
+    });
+    await screen.findByLabelText('Name for Ava');
+    // Rename on blur (unchanged or blank names are left alone); a taken name is reported.
+    const nameBox = screen.getByLabelText('Name for Ava');
+    fireEvent.blur(nameBox);
+    fireEvent.change(nameBox, { target: { value: '  ' } });
+    fireEvent.blur(nameBox);
+    expect(fake.editProfile).not.toHaveBeenCalled();
+    fake.editProfile.mockResolvedValueOnce({ ok: false, why: 'taken' });
+    fireEvent.change(nameBox, { target: { value: 'Leo' } });
+    fireEvent.blur(nameBox);
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      expect.stringContaining('already'),
+    );
+    // A new picture code.
+    tap('New code');
+    await screen.findByRole('region', { name: 'New picture code for Ava' });
+    for (const p of ['Lion', 'Lion', 'Lion']) tap(p);
+    await waitFor(() => {
+      expect(fake.editProfile).toHaveBeenLastCalledWith('p1', { code: [8, 8, 8] });
+    });
+    // Remove only after confirming.
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await screen.findByRole('button', { name: 'Remove Ava' });
+    tap('Remove Ava');
+    expect(fake.removeProfile).not.toHaveBeenCalled();
+    // After removing, the family is re-read; if that fails, it's "can't connect".
+    fake.family.mockResolvedValueOnce({ ok: false, why: 'offline' });
+    tap('Remove Ava');
+    await waitFor(() => {
+      expect(fake.removeProfile).toHaveBeenCalledWith('p1');
+    });
+    confirm.mockRestore();
+    await screen.findByRole('region', { name: "Can't connect" });
+    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [ava] }));
+    tap('🔄 Try again');
+    await screen.findByRole('region', { name: "Who's playing?" });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    tap('Done');
+    await screen.findByRole('region', { name: "Who's playing?" });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
+    fireEvent.pointerLeave(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Grown-ups (hold)' }));
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    tap('Sign this device out');
+    await screen.findByRole('region', { name: 'Grown-ups: sign in' });
+    expect(fake.signOut).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
+
+describe('AccountGate in the browser', () => {
+  it('reads the sign-in link from the address bar and tidies it', async () => {
+    window.history.replaceState(null, '', '/sign-in?token=from-the-email');
+    const { api, fake } = fakeApi();
+    render(
+      <AccountGate api={api}>
+        <Game />
+      </AccountGate>,
+    );
+    tap('✅ Sign in');
+    await screen.findByRole('region', { name: "Who's playing?" });
+    expect(fake.verify).toHaveBeenCalledWith('from-the-email');
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+  });
+});

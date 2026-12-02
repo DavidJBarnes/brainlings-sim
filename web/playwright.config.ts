@@ -14,10 +14,20 @@ export default defineConfig({
       },
     },
   ],
+  // The real stack: the Rust server serves the built game and the API, with the test mailer so
+  // tests can read sign-in links. It needs a Postgres at DATABASE_URL (CI: a service container;
+  // locally e.g. `docker run -p 55432:5432 ... postgres:16-alpine`).
   webServer: {
-    command: 'pnpm preview',
-    url: 'http://localhost:4173',
+    command: 'cargo run --release --manifest-path ../server/Cargo.toml',
+    url: 'http://localhost:4173/api/health',
+    env: {
+      PORT: '4173',
+      WEB_DIR: 'dist',
+      MAILER: 'capture',
+      PUBLIC_URL: 'http://localhost:4173',
+      DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://brainlings:brainlings@localhost:55432/brainlings',
+    },
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    timeout: 600_000,
   },
 });

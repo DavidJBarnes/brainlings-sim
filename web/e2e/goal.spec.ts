@@ -1,3 +1,4 @@
+import { startPlaying } from './account';
 import { expect, test, type Page } from '@playwright/test';
 
 interface Hooks {
@@ -51,8 +52,7 @@ const driveTo = async (page: Page, tx: number, tz: number, near: number) => {
 
 test('set a goal by demonstrating it', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
-  await page.waitForFunction(() => Boolean((window as unknown as Hooks).__brainlings?.hooks.cellToScreen));
+  await startPlaying(page);
   const tool = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await tool('Ball');
   await tool('Blue ball');

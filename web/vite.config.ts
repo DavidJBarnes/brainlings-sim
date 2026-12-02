@@ -6,7 +6,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { '@sim': fileURLToPath(new URL('../sim/pkg/brainlings_sim.js', import.meta.url)) } },
-  server: { fs: { allow: ['..'] } },
+  // The Rust server (`docker compose up`, or cargo run) answers /api.
+  server: { fs: { allow: ['..'] }, proxy: { '/api': 'http://localhost:8080' } },
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   test: {
