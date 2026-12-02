@@ -14,6 +14,8 @@ pub struct Config {
     /// Public address of the site, used in sign-in links (`PUBLIC_URL`, default
     /// `http://localhost:8080`). The only place the domain lives, so moving domains is one change.
     pub public_url: String,
+    /// How sign-in emails are sent (`MAILER`: `log` by default, `capture` for tests).
+    pub mailer: String,
 }
 
 impl Config {
@@ -34,6 +36,7 @@ impl Config {
             port,
             web_dir: PathBuf::from(get("WEB_DIR").unwrap_or_else(|| "web/dist".into())),
             public_url: get("PUBLIC_URL").unwrap_or_else(|| "http://localhost:8080".into()),
+            mailer: get("MAILER").unwrap_or_else(|| "log".into()),
         })
     }
 }
@@ -57,6 +60,7 @@ mod tests {
         assert_eq!(c.port, 8080);
         assert_eq!(c.web_dir, PathBuf::from("web/dist"));
         assert_eq!(c.public_url, "http://localhost:8080");
+        assert_eq!(c.mailer, "log");
         let c = Config::from_env(env(&[
             ("DATABASE_URL", "postgres://x"),
             ("PORT", "9000"),

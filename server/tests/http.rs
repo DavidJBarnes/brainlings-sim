@@ -10,7 +10,14 @@ use tower::ServiceExt;
 async fn app(web_dir: &std::path::Path) -> axum::Router {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a test Postgres");
     let db = connect(&url).await.expect("connect and migrate");
-    router(AppState { db }, web_dir)
+    router(
+        AppState {
+            db,
+            mailer: brainlings_server::mail::Mailer::capture(),
+            public_url: "http://localhost:8080".into(),
+        },
+        web_dir,
+    )
 }
 
 async fn get(app: axum::Router, path: &str) -> (StatusCode, String) {
@@ -58,7 +65,18 @@ async fn health_says_when_the_database_is_gone() {
     let url = std::env::var("DATABASE_URL").unwrap();
     let db = connect(&url).await.unwrap();
     db.close().await;
-    let (status, body) = get(router(AppState { db }, &dir.0), "/api/health").await;
+    let (status, body) = get(
+        router(
+            AppState {
+                db,
+                mailer: brainlings_server::mail::Mailer::capture(),
+                public_url: "http://localhost:8080".into(),
+            },
+            &dir.0,
+        ),
+        "/api/health",
+    )
+    .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(body.contains("unreachable"));
 }

@@ -3,7 +3,9 @@
 //! It runs the same Rust simulation as the tablets (the `brainlings-sim` crate), so anything the
 //! server decides — a race result, an IQ score — is exactly what a tablet would compute.
 
+pub mod auth;
 pub mod config;
+pub mod mail;
 pub mod routes;
 pub mod store;
 
@@ -14,6 +16,10 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 pub struct AppState {
     /// Database connection pool.
     pub db: PgPool,
+    /// Sends sign-in emails.
+    pub mailer: mail::Mailer,
+    /// Public address of the site (sign-in links point here; https means secure cookies).
+    pub public_url: String,
 }
 
 /// Connects to Postgres and applies any pending migrations.
