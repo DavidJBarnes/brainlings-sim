@@ -1,0 +1,24 @@
+# Local development: the app and Postgres. `docker compose up --build`, then http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: brainlings
+      POSTGRES_PASSWORD: brainlings
+      POSTGRES_DB: brainlings
+    ports: ["5432:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brainlings"]
+      interval: 2s
+      retries: 20
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgres://brainlings:brainlings@db:5432/brainlings
+      PUBLIC_URL: http://localhost:8080
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  db:

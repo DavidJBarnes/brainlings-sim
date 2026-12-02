@@ -39,6 +39,12 @@ On a tablet (iPad portrait), open the **🎮 Show controls** footer; its pads dr
 
 <img src="docs/screenshots/ipad.png" alt="iPad portrait" width="360">
 
+## Backend
+
+The `server/` crate is the Brainlings backend (Phase 3, epic #100): a Rust (axum + Postgres) server that serves the web app and the API, and runs the same simulation crate as the tablets, so anything it decides matches what a tablet would compute. It reads `DATABASE_URL`, `PORT` (8080), `WEB_DIR` (`web/dist`) and `PUBLIC_URL` (the site's address; the only place the domain lives) from the environment, and applies database migrations (`server/migrations/`) on start. `GET /api/health` reports the database and the simulation's brain input size.
+
+Run everything locally with Docker: `docker compose up --build`, then open http://localhost:8080. The one `Dockerfile` builds the simulation to WebAssembly, the web app, and the server. Server tests need a Postgres: `docker run -d -p 55432:5432 -e POSTGRES_USER=brainlings -e POSTGRES_PASSWORD=brainlings -e POSTGRES_DB=brainlings postgres:16-alpine`, then `DATABASE_URL=postgres://brainlings:brainlings@localhost:55432/brainlings cargo test --manifest-path server/Cargo.toml`.
+
 ## Layout
 
 | Path   | What                                                                                                                             |

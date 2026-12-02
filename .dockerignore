@@ -1,0 +1,8 @@
+.git
+**/node_modules
+**/target
+sim/pkg
+web/dist
+web/test-results
+web/playwright-report
+web/coverage
