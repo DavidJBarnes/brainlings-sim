@@ -18,7 +18,14 @@ export type Who = { signedIn: false } | ({ signedIn: true } & Me);
 
 /** Why an account call failed, in words the screens can show. */
 export type Failure =
-  'bad-email' | 'too-many' | 'bad-link' | 'taken' | 'wrong-code' | 'not-found' | 'wrong-email' | 'offline';
+  | 'bad-email'
+  | 'too-many'
+  | 'bad-link'
+  | 'taken'
+  | 'wrong-code'
+  | 'not-found'
+  | 'wrong-email'
+  | 'offline';
 
 /** A result: the value, or why it failed. */
 export type Result<T> = { ok: true; value: T } | { ok: false; why: Failure };
