@@ -7,11 +7,7 @@ test("a parent reads the privacy page, downloads the family's data, and deletes 
   await signIn(page, email);
   await addPlayer(page, 'Ava', ['Dog', 'Cat', 'Fox']);
   // Open the grown-ups area again (addPlayer closes it).
-  const hold = page.getByRole('button', { name: 'Grown-ups (hold)' });
-  await hold.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(1700);
-  await page.mouse.up();
+  await page.getByRole('button', { name: /^(Grown-ups|➕ Add a player)$/ }).click();
   await expect(page.getByRole('region', { name: "Your family's data" })).toBeVisible();
 
   // Download: a JSON file with the family in it.

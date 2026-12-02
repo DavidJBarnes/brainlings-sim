@@ -20,13 +20,9 @@ export async function enterCode(page: Page, code: string[]): Promise<void> {
   for (const p of code) await page.getByRole('button', { name: p, exact: true }).click();
 }
 
-/** Opens the grown-ups area (a long press) and adds a player with a picture code. */
+/** Opens the grown-ups area and adds a player with a picture code. */
 export async function addPlayer(page: Page, name: string, code: string[]): Promise<void> {
-  const hold = page.getByRole('button', { name: 'Grown-ups (hold)' });
-  await hold.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(1700);
-  await page.mouse.up();
+  await page.getByRole('button', { name: /^(Grown-ups|➕ Add a player)$/ }).click();
   await expect(page.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
   await page.getByLabel("New player's name").fill(name);
   await page.getByRole('button', { name: '➕ Add player' }).click();
