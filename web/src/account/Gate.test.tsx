@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountApi, Family, Profile, Result, Who } from './api';
-import { AccountGate, HOLD_MS, useAccount } from './Gate';
+import { AccountGate, HOLD_MS, PRIVACY_URL, useAccount } from './Gate';
+import { downloadText } from '../ui/download';
+
+vi.mock('../ui/download', () => ({ downloadText: vi.fn() }));
 
 const ava: Profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff' };
 const leo: Profile = { id: 'p2', name: 'Leo', colour: '#ff4f6d' };
@@ -25,6 +28,8 @@ function fakeApi() {
     removeProfile: vi.fn(() => Promise.resolve(ok(null))),
     unlock: vi.fn(() => Promise.resolve(ok(null))),
     lock: vi.fn(() => Promise.resolve(ok(null))),
+    exportFamily: vi.fn(() => Promise.resolve(ok('{"parent_email":"mum@example.com"}'))),
+    deleteFamily: vi.fn(() => Promise.resolve(ok(null))),
   };
   return { api: api as unknown as AccountApi, fake: api };
 }
@@ -238,6 +243,66 @@ describe('AccountGate', () => {
     await screen.findByRole('region', { name: 'Grown-ups: sign in' });
     expect(fake.signOut).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+describe("The family's data", () => {
+  const openGrownUps = async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { api, fake } = fakeApi();
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    const hold = await screen.findByRole('button', { name: 'Grown-ups (hold)' });
+    fireEvent.pointerDown(hold);
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    vi.useRealTimers();
+    return fake;
+  };
+
+  it('links the privacy page and downloads everything', async () => {
+    const fake = await openGrownUps();
+    expect(screen.getByRole('link', { name: 'How we handle it' }).getAttribute('href')).toBe(PRIVACY_URL);
+    fireEvent.click(screen.getByRole('button', { name: '⬇️ Download everything' }));
+    await waitFor(() => {
+      expect(downloadText).toHaveBeenCalledWith(
+        'brainlings-family-data.json',
+        '{"parent_email":"mum@example.com"}',
+      );
+    });
+    fake.exportFamily.mockResolvedValue({ ok: false, why: 'offline' });
+    fireEvent.click(screen.getByRole('button', { name: '⬇️ Download everything' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("Can't reach Brainlings");
+  });
+
+  it('deletes the family only after the email is typed, then signs out', async () => {
+    const fake = await openGrownUps();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete our family…' }));
+    const confirm = screen.getByLabelText("Type the family's email to confirm");
+    expect(screen.getByRole('button', { name: 'Delete forever' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep everything' }));
+    expect(screen.queryByRole('form', { name: 'Delete the family' })).toBeNull();
+    expect(confirm.isConnected).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete our family…' }));
+    fake.deleteFamily.mockResolvedValueOnce({ ok: false, why: 'wrong-email' });
+    fireEvent.change(screen.getByLabelText("Type the family's email to confirm"), {
+      target: { value: 'dad@example.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("isn't the email");
+    fireEvent.change(screen.getByLabelText("Type the family's email to confirm"), {
+      target: { value: 'mum@example.com' },
+    });
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
+    expect(fake.deleteFamily).toHaveBeenLastCalledWith('mum@example.com');
+    await screen.findByRole('region', { name: 'Grown-ups: sign in' });
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe(PRIVACY_URL);
   });
 });
 

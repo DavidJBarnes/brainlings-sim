@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FAILURE_TEXT, type AccountApi, type Failure, type Family, type Profile } from './api';
 import { CODE_LENGTH, PICTURES, PROFILE_COLOURS } from './pictures';
+import { downloadText } from '../ui/download';
 
 /** The kid playing, and a way to hand the device to someone else. */
 export interface Account {
@@ -93,6 +94,12 @@ function SignIn({ api, onSent }: { api: AccountApi; onSent: (email: string) => v
           ✉️ Email me a link
         </button>
       </form>
+      <p className="mt-4 text-sm text-slate-600">
+        We keep as little as we can: your email and your kids' nicknames.{' '}
+        <a className={LINK} href={PRIVACY_URL} target="_blank" rel="noreferrer">
+          Privacy
+        </a>
+      </p>
     </Shell>
   );
 }
@@ -400,7 +407,104 @@ function GrownUps({
           Sign this device out
         </button>
       </div>
+      <FamilyData api={api} email={family.email} onDeleted={onSignedOut} />
     </Shell>
+  );
+}
+
+/** Where to read how Brainlings handles a family's data. */
+export const PRIVACY_URL = '/privacy.html';
+
+/** The family's data: read how it's handled, download it all, or delete it all for good. */
+function FamilyData({ api, email, onDeleted }: { api: AccountApi; email: string; onDeleted: () => void }) {
+  const [why, setWhy] = useState<Failure | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <section aria-label="Your family's data" className="mt-5 border-t-2 border-sky-100 pt-3 text-left">
+      <h3 className="mb-2 font-bold text-sky-900">Your family's data</h3>
+      <Problem why={why} />
+      <div className="flex flex-wrap gap-3">
+        <a className={LINK} href={PRIVACY_URL} target="_blank" rel="noreferrer">
+          How we handle it
+        </a>
+        <button
+          type="button"
+          className={LINK}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void api.exportFamily().then((r) => {
+              setBusy(false);
+              if (r.ok) downloadText('brainlings-family-data.json', r.value);
+              else setWhy(r.why);
+            });
+          }}
+        >
+          ⬇️ Download everything
+        </button>
+        <button
+          type="button"
+          className="text-sm font-bold text-red-700 underline"
+          onClick={() => {
+            setDeleting(true);
+          }}
+        >
+          Delete our family…
+        </button>
+      </div>
+      {deleting && (
+        <form
+          aria-label="Delete the family"
+          className="mt-3 flex flex-col gap-2 rounded-2xl bg-red-50 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setBusy(true);
+            void api.deleteFamily(typed).then((r) => {
+              setBusy(false);
+              if (r.ok) onDeleted();
+              else setWhy(r.why);
+            });
+          }}
+        >
+          <p className="text-sm font-bold text-red-800">
+            This deletes every player, Brainling, lesson and course in this family, on every device, right
+            now. It can't be undone. Backups are gone within 14 days.
+          </p>
+          <input
+            type="email"
+            aria-label="Type the family's email to confirm"
+            placeholder={email}
+            className="rounded-xl border-2 border-red-300 px-3 py-2"
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+            }}
+          />
+          <div className="flex justify-between">
+            <button
+              type="button"
+              className={LINK}
+              onClick={() => {
+                setDeleting(false);
+                setTyped('');
+                setWhy(null);
+              }}
+            >
+              Keep everything
+            </button>
+            <button
+              type="submit"
+              className="rounded-xl bg-red-600 px-3 py-2 font-bold text-white disabled:opacity-50"
+              disabled={busy || !typed.trim()}
+            >
+              Delete forever
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 

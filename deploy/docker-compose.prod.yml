@@ -1,9 +1,16 @@
 # Production on the EC2 instance (#106): Caddy (HTTPS) in front of the app, Postgres beside it.
 # deploy/host.sh writes .env next to this file (IMAGE, DB_PASSWORD) and runs it.
 name: brainlings
+# Container logs rotate (Docker's default keeps them forever). They hold no personal data: the app
+# logs at info level (startup and storage errors), Caddy keeps no access log, and Postgres doesn't
+# log query parameters (#107).
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
 services:
   db:
     image: postgres:16-alpine
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_USER: brainlings
@@ -17,6 +24,7 @@ services:
       retries: 30
   app:
     image: ${IMAGE:?}
+    logging: *logging
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://brainlings:${DB_PASSWORD}@db:5432/brainlings
@@ -31,6 +39,7 @@ services:
       db: { condition: service_healthy }
   caddy:
     image: caddy:2.8-alpine
+    logging: *logging
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
