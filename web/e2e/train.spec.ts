@@ -1,3 +1,4 @@
+import { startPlaying } from './account';
 import { expect, test } from '@playwright/test';
 
 interface Hooks {
@@ -12,8 +13,7 @@ const count = (page: import('@playwright/test').Page, type: string) =>
 
 test('train on a course, watch attempts, help it, and stop', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
-  await page.waitForFunction(() => Boolean((window as unknown as Hooks).__brainlings?.hooks.cellToScreen));
+  await startPlaying(page);
   await page.getByRole('button', { name: 'Courses', exact: true }).click();
   await page.getByRole('button', { name: 'Load Fetch' }).click();
   await page.getByRole('button', { name: 'Train', exact: true }).click();

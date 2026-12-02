@@ -47,6 +47,8 @@ The `server/` crate is the Brainlings backend (Phase 3, epic #100): a Rust (axum
 
 **Sign-in** (#104): a parent requests a one-time link (`POST /api/auth/request {email}`, 5 per hour per email, valid 15 minutes). The link opens the web app's `/sign-in?token=…` page, which confirms with `POST /api/auth/verify {token}` (a page rather than a direct link, so email scanners can't use the link up). That signs the device in to the family (an HttpOnly `bl_device` cookie for 400 days; the family is created on first sign-in). On a signed-in device the parent manages kids (`POST /api/profiles {name, colour, picture_code}`, `PATCH`/`DELETE /api/profiles/{id}`), a kid picks their profile with their 3-picture code (`POST /api/profiles/{id}/unlock`, which sets `bl_kid` for that device only) and stops with `POST /api/profiles/lock`; `GET /api/family` and `GET /api/me` say who is here; `POST /api/auth/sign-out` signs the device out. Only hashes of tokens and picture codes are stored. `MAILER=log` (default) writes sign-in links to the server log for local development; `MAILER=capture` keeps them for tests and `GET /api/dev/mail?to=`; Amazon SES comes with #106.
 
+**Signing in, in the game** (#110): the game sits behind the family sign-in. A parent enters their email and opens the link (a page that asks "Sign in on this device?"); then "Who's playing?" shows the family's kids as tiles, and a kid taps theirs and enters their 3-picture code. A grown-up holds "Grown-ups (hold)" to add, rename, recode or remove kids, or sign the device out. The top bar's coloured initial switches player. For local development run the server (`docker compose up`, or `cargo run` in `server/` with a Postgres) and `pnpm dev`; Vite forwards `/api` to `localhost:8080`, and with `MAILER=log` the sign-in link appears in the server log. Playwright runs against the real stack: it starts the Rust server (release build) with `MAILER=capture` on port 4173 and needs a Postgres at `DATABASE_URL` (default `postgres://brainlings:brainlings@localhost:55432/brainlings`); each test signs a new family in through the captured link.
+
 Run everything locally with Docker: `docker compose up --build`, then open http://localhost:8080. The one `Dockerfile` builds the simulation to WebAssembly, the web app, and the server. Server tests need a Postgres: `docker run -d -p 55432:5432 -e POSTGRES_USER=brainlings -e POSTGRES_PASSWORD=brainlings -e POSTGRES_DB=brainlings postgres:16-alpine`, then `DATABASE_URL=postgres://brainlings:brainlings@localhost:55432/brainlings cargo test --manifest-path server/Cargo.toml`.
 
 ## Layout
@@ -73,10 +75,10 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 
 ## Controls
 
-| Who       | Keyboard                                   | Touch                               |
-| --------- | ------------------------------------------ | ----------------------------------- |
+| Who       | Keyboard                                   | Touch                                |
+| --------- | ------------------------------------------ | ------------------------------------ |
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
-| Avatar    | **W** forward, **A** / **D** turn          | left pad                            |
+| Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
 
 The touch pads live in a footer that is hidden by default. Tap **🎮 Show controls ▲** at the bottom of the screen to open it, and **Hide controls ▼** to close it. The app remembers your choice. Keyboard controls work either way.
 

@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from 'vitest';
+import { AccountApi, FAILURE_TEXT, type FetchLike } from './api';
+
+const res = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status });
+const profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff' };
+
+/** An API whose fetch answers `status`/`body`, recording calls. */
+function api(status: number, body?: unknown) {
+  const fetcher = vi.fn<FetchLike>(() => Promise.resolve(res(status, body)));
+  return { api: new AccountApi(fetcher), fetcher };
+}
+const offline = new AccountApi(() => Promise.reject(new Error('down')));
+
+describe('AccountApi', () => {
+  it('asks who is here', async () => {
+    expect(await api(401).api.me()).toEqual({ ok: true, value: { signedIn: false } });
+    expect(await api(200, { email: 'a@b.c', profile: null }).api.me()).toEqual({
+      ok: true,
+      value: { signedIn: true, email: 'a@b.c', profile: null },
+    });
+    expect(await api(500).api.me()).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.me()).toEqual({ ok: false, why: 'offline' });
+  });
+
+  it('reads the family', async () => {
+    const { api: a, fetcher } = api(200, { email: 'a@b.c', profiles: [profile] });
+    expect(await a.family()).toEqual({ ok: true, value: { email: 'a@b.c', profiles: [profile] } });
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/family',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+    expect(await api(401).api.family()).toEqual({ ok: false, why: 'not-found' });
+    expect(await offline.family()).toEqual({ ok: false, why: 'offline' });
+  });
+
+  it('signs in with an email link', async () => {
+    const { api: a, fetcher } = api(202);
+    expect(await a.requestLink('a@b.c')).toEqual({ ok: true, value: null });
+    expect(fetcher.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ email: 'a@b.c' }));
+    expect(await api(400).api.requestLink('x')).toEqual({ ok: false, why: 'bad-email' });
+    expect(await api(429).api.requestLink('x')).toEqual({ ok: false, why: 'too-many' });
+    expect(await api(500).api.requestLink('x')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.requestLink('x')).toEqual({ ok: false, why: 'offline' });
+    expect(await api(204).api.verify('t')).toEqual({ ok: true, value: null });
+    expect(await api(400).api.verify('t')).toEqual({ ok: false, why: 'bad-link' });
+    expect(await api(500).api.verify('t')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.verify('t')).toEqual({ ok: false, why: 'offline' });
+    expect(await api(204).api.signOut()).toEqual({ ok: true, value: null });
+    expect(await offline.signOut()).toEqual({ ok: false, why: 'offline' });
+  });
+
+  it('manages profiles and picture codes', async () => {
+    expect(await api(201, profile).api.addProfile('Ava', '#3fa7ff', [1, 2, 3])).toEqual({
+      ok: true,
+      value: profile,
+    });
+    expect(await api(409).api.addProfile('Ava', '#3fa7ff', [1, 2, 3])).toEqual({ ok: false, why: 'taken' });
+    expect(await api(400).api.addProfile('Ava', '#3fa7ff', [1])).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.addProfile('Ava', '#3fa7ff', [1])).toEqual({ ok: false, why: 'offline' });
+    const { api: a, fetcher } = api(204);
+    expect(await a.editProfile('p1', { name: 'Avery' })).toEqual({ ok: true, value: null });
+    expect(fetcher).toHaveBeenCalledWith('/api/profiles/p1', expect.objectContaining({ method: 'PATCH' }));
+    expect(await api(404).api.editProfile('p1', { code: [1, 2, 3] })).toEqual({ ok: false, why: 'taken' });
+    expect(await api(500).api.editProfile('p1', {})).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.editProfile('p1', {})).toEqual({ ok: false, why: 'offline' });
+    expect(await api(204).api.removeProfile('p1')).toEqual({ ok: true, value: null });
+    expect(await api(404).api.removeProfile('p1')).toEqual({ ok: false, why: 'not-found' });
+    expect(await api(500).api.removeProfile('p1')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.removeProfile('p1')).toEqual({ ok: false, why: 'offline' });
+    expect(await api(204).api.unlock('p1', [1, 2, 3])).toEqual({ ok: true, value: null });
+    expect(await api(401).api.unlock('p1', [1, 2, 3])).toEqual({ ok: false, why: 'wrong-code' });
+    expect(await api(500).api.unlock('p1', [1, 2, 3])).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.unlock('p1', [1, 2, 3])).toEqual({ ok: false, why: 'offline' });
+    expect(await api(204).api.lock()).toEqual({ ok: true, value: null });
+    expect(await offline.lock()).toEqual({ ok: false, why: 'offline' });
+    expect(Object.keys(FAILURE_TEXT)).toHaveLength(7);
+  });
+});

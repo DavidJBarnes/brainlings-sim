@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { Mode } from '../sim/types';
+import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
 import { DEFAULT_VIEW } from '../scene/view';
 import { IconButton } from './IconButton';
@@ -58,6 +59,7 @@ export function TopBar() {
   const glow = useUi((s) => s.glow);
   const saveOk = useUi((s) => s.saveOk);
   const slot = useUi((s) => s.slots[s.activeSlot]);
+  const account = useAccount();
   return (
     <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 p-2">
       <Logo />
@@ -77,6 +79,21 @@ export function TopBar() {
         ))}
       </nav>
       <div className="flex items-center gap-2">
+        {account && (
+          <IconButton
+            label={`Switch player (${account.profile.name})`}
+            tip={`${account.profile.name} is playing. Tap to hand over to someone else.`}
+            align="end"
+            onClick={account.switchPlayer}
+          >
+            <span
+              className="flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-sm font-extrabold text-white"
+              style={{ background: account.profile.colour }}
+            >
+              {account.profile.name.slice(0, 1).toUpperCase()}
+            </span>
+          </IconButton>
+        )}
         {!saveOk && (
           <span title="Not saved" className="rounded-full bg-red-500 px-2 py-1 text-xs font-bold text-white">
             not saved
