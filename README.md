@@ -43,6 +43,8 @@ On a tablet (iPad portrait), open the **🎮 Show controls** footer; its pads dr
 
 The `server/` crate is the Brainlings backend (Phase 3, epic #100): a Rust (axum + Postgres) server that serves the web app and the API, and runs the same simulation crate as the tablets, so anything it decides matches what a tablet would compute. It reads `DATABASE_URL`, `PORT` (8080), `WEB_DIR` (`web/dist`) and `PUBLIC_URL` (the site's address; the only place the domain lives) from the environment, and applies database migrations (`server/migrations/`) on start. `GET /api/health` reports the database and the simulation's brain input size.
 
+**Database** (`server/migrations/0002_schema.sql`, #103): typed columns throughout, no JSON. A **family** is one parent's email; its **profiles** are the kids (a name, a colour, a hashed picture code; no email or password). A profile owns **brainlings** (name, colour, stars, lessons taught, training runs, and the brain's weights as one binary `bytea`) with their **lesson_samples** (one row per sample: action, weight, observation as `real[]`), and **courses** (name, Try length, start poses) with their **course_objects** (the simulation's object id, kind, position, colour, symbol, open) and goal as **goal_rules** (in order: open a door or complete) and **goal_conditions** (ball colour on pad symbol). A course with no rules uses the default goal. Deleting a family deletes everything in it. `server/src/store.rs` converts between these rows and the simulation's types, and tests check courses and Brainlings come back exactly as saved.
+
 Run everything locally with Docker: `docker compose up --build`, then open http://localhost:8080. The one `Dockerfile` builds the simulation to WebAssembly, the web app, and the server. Server tests need a Postgres: `docker run -d -p 55432:5432 -e POSTGRES_USER=brainlings -e POSTGRES_PASSWORD=brainlings -e POSTGRES_DB=brainlings postgres:16-alpine`, then `DATABASE_URL=postgres://brainlings:brainlings@localhost:55432/brainlings cargo test --manifest-path server/Cargo.toml`.
 
 ## Layout
@@ -69,10 +71,10 @@ pnpm --filter web e2e     # Playwright smoke test (run `pnpm build` first)
 
 ## Controls
 
-| Who       | Keyboard                                   | Touch                                |
-| --------- | ------------------------------------------ | ------------------------------------ |
+| Who       | Keyboard                                   | Touch                               |
+| --------- | ------------------------------------------ | ----------------------------------- |
 | Brainling | ↑ forward, ← → turn, **Space** grab / drop | right pad (↺ ⬆ ↻) and the ✋ button |
-| Avatar    | **W** forward, **A** / **D** turn          | left pad                             |
+| Avatar    | **W** forward, **A** / **D** turn          | left pad                            |
 
 The touch pads live in a footer that is hidden by default. Tap **🎮 Show controls ▲** at the bottom of the screen to open it, and **Hide controls ▼** to close it. The app remembers your choice. Keyboard controls work either way.
 

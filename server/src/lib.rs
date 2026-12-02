@@ -5,6 +5,7 @@
 
 pub mod config;
 pub mod routes;
+pub mod store;
 
 use sqlx::postgres::{PgPool, PgPoolOptions};
 
