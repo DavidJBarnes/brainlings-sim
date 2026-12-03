@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountApi, Family, Profile, Result, Who } from './api';
-import { AccountGate, PRIVACY_URL, useAccount } from './Gate';
+import { AccountGate, PRIVACY_URL, pairUrl, useAccount } from './Gate';
 import { downloadText } from '../ui/download';
 
 vi.mock('../ui/download', () => ({ downloadText: vi.fn() }));
@@ -12,9 +12,11 @@ const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 
 /** A fake API with sensible answers, each overridable. */
 function fakeApi() {
-  let family: Family = { email: 'mum@example.com', profiles: [ava, leo] };
+  let family: Family = { email: 'mum@example.com', grown_up: true, profiles: [ava, leo] };
   const api = {
-    me: vi.fn(() => Promise.resolve(ok<Who>({ signedIn: true, email: family.email, profile: null }))),
+    me: vi.fn(() =>
+      Promise.resolve(ok<Who>({ signedIn: true, email: family.email, grown_up: true, profile: null })),
+    ),
     family: vi.fn(() => Promise.resolve(ok(family))),
     requestLink: vi.fn(() => Promise.resolve(ok(null))),
     verify: vi.fn(() => Promise.resolve(ok(null))),
@@ -28,6 +30,9 @@ function fakeApi() {
     removeProfile: vi.fn(() => Promise.resolve(ok(null))),
     unlock: vi.fn(() => Promise.resolve(ok(null))),
     lock: vi.fn(() => Promise.resolve(ok(null))),
+    tabletCode: vi.fn(() => Promise.resolve(ok({ code: 'K7M-3PX', minutes: 10 }))),
+    claimCode: vi.fn(() => Promise.resolve(ok(null))),
+    playAs: vi.fn(() => Promise.resolve(ok(null))),
     exportFamily: vi.fn(() => Promise.resolve(ok('{"parent_email":"mum@example.com"}'))),
     deleteFamily: vi.fn(() => Promise.resolve(ok(null))),
   };
@@ -121,7 +126,7 @@ describe('AccountGate', () => {
 
   it('goes straight to the game when a kid is already playing, and says when offline', async () => {
     const { api, fake } = fakeApi();
-    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: 'm@x.y', profile: leo }));
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: 'm@x.y', grown_up: true, profile: leo }));
     render(
       <AccountGate api={api} place={place()}>
         <Game />
@@ -154,7 +159,7 @@ describe('AccountGate', () => {
 
   it('lets a grown-up add, rename, recode and remove kids, and sign out', async () => {
     const { api, fake } = fakeApi();
-    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [] }));
+    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', grown_up: true, profiles: [] }));
     render(
       <AccountGate api={api} place={place()}>
         <Game />
@@ -173,11 +178,14 @@ describe('AccountGate', () => {
     await screen.findByRole('region', { name: "Pick Ava's picture code" });
     tap('Cancel');
     tap('➕ Add player');
-    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [ava] }));
+    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', grown_up: true, profiles: [ava] }));
     for (const p of ['Dog', 'Cat', 'Fox']) tap(p);
     await waitFor(() => {
       expect(fake.addProfile).toHaveBeenCalledWith('Ava', '#3ecf6e', [0, 1, 2]);
     });
+    // Next comes setting up the new kid's tablet.
+    await screen.findByRole('region', { name: "Set up Ava's tablet" });
+    tap('Done');
     await screen.findByLabelText('Name for Ava');
     // Rename on blur (unchanged or blank names are left alone); a taken name is reported.
     const nameBox = screen.getByLabelText('Name for Ava');
@@ -212,7 +220,7 @@ describe('AccountGate', () => {
     });
     confirm.mockRestore();
     await screen.findByRole('region', { name: "Can't connect" });
-    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', profiles: [ava] }));
+    fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', grown_up: true, profiles: [ava] }));
     tap('🔄 Try again');
     await screen.findByRole('region', { name: "Who's playing?" });
     tap('Grown-ups');
@@ -278,6 +286,126 @@ describe("The family's data", () => {
     expect(fake.deleteFamily).toHaveBeenLastCalledWith('mum@example.com');
     await screen.findByRole('region', { name: 'Grown-ups: sign in' });
     expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe(PRIVACY_URL);
+  });
+});
+
+describe("Kids' tablets", () => {
+  const grownUps = async () => {
+    const { api, fake } = fakeApi();
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Grown-ups' }));
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    return fake;
+  };
+
+  it('shows a QR code and a code for a kid, makes a new one, and plays as the kid here', async () => {
+    const fake = await grownUps();
+    tap("Set up Ava's tablet");
+    await screen.findByRole('region', { name: "Set up Ava's tablet" });
+    const qr = await screen.findByRole('img', { name: "QR code to set up Ava's tablet" });
+    expect(qr.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(screen.getByLabelText('Family code').textContent).toBe('K7M-3PX');
+    expect(screen.getByText('Works once, for 10 minutes.')).toBeTruthy();
+    expect(fake.tabletCode).toHaveBeenLastCalledWith('p1');
+    fake.tabletCode.mockResolvedValueOnce({ ok: false, why: 'offline' });
+    tap('🔄 New code');
+    expect((await screen.findByRole('alert')).textContent).toContain("Can't reach");
+    tap('▶️ Play now as Ava (on this device)');
+    await screen.findByText('Playing as Ava');
+    expect(fake.playAs).toHaveBeenCalledWith('p1');
+  });
+
+  it('sets up a shared tablet, plays from the list, and recovers when Play now fails', async () => {
+    const fake = await grownUps();
+    tap('📱 Set up a shared tablet (kids pick themselves)');
+    await screen.findByRole('region', { name: 'Set up a shared tablet' });
+    await waitFor(() => {
+      expect(fake.tabletCode).toHaveBeenLastCalledWith(null);
+    });
+    expect(screen.queryByRole('button', { name: /Play now/ })).toBeNull();
+    tap('Done');
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    fake.playAs.mockResolvedValueOnce({ ok: false, why: 'not-found' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Play as Leo' }));
+    await screen.findByRole('region', { name: "Who's playing?" });
+    fireEvent.click(await screen.findByRole('button', { name: 'Grown-ups' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Play as Leo' }));
+    await screen.findByText('Playing as Leo');
+  });
+
+  it("a kid's tablet sees no grown-up buttons", async () => {
+    const { api, fake } = fakeApi();
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: null, grown_up: false, profile: null }));
+    fake.family.mockResolvedValue(ok<Family>({ email: null, grown_up: false, profiles: [] }));
+    const { unmount } = render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByText('No players yet. Ask a grown-up to add you.');
+    expect(screen.queryByRole('button', { name: '➕ Add a player' })).toBeNull();
+    unmount();
+    fake.family.mockResolvedValue(ok<Family>({ email: null, grown_up: false, profiles: [ava] }));
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByRole('button', { name: 'Ava' });
+    expect(screen.queryByRole('button', { name: 'Grown-ups' })).toBeNull();
+  });
+
+  it('a tablet joins by typing the code from the sign-in screen', async () => {
+    const { api, fake } = fakeApi();
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: false }));
+    render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: "🔢 Kid's tablet? Enter a family code" }));
+    await screen.findByRole('region', { name: 'Join your family' });
+    expect(screen.getByText("Type the code from the grown-up's screen.")).toBeTruthy();
+    tap('Back');
+    fireEvent.click(await screen.findByRole('button', { name: "🔢 Kid's tablet? Enter a family code" }));
+    fireEvent.change(await screen.findByLabelText('Family code'), { target: { value: 'k7m3px' } });
+    fake.claimCode.mockResolvedValueOnce({ ok: false, why: 'bad-code' });
+    tap('🚀 Join');
+    expect((await screen.findByRole('alert')).textContent).toContain("That code didn't work");
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: null, grown_up: false, profile: ava }));
+    tap('🚀 Join');
+    await screen.findByText('Playing as Ava');
+    expect(fake.claimCode).toHaveBeenLastCalledWith('k7m3px');
+  });
+
+  it("opens from the QR code's link with the code filled in", async () => {
+    const { api, fake } = fakeApi();
+    const where = place('/pair', '?code=K7M-3PX');
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: null, grown_up: false, profile: leo }));
+    render(
+      <AccountGate api={api} place={where}>
+        <Game />
+      </AccountGate>,
+    );
+    expect(screen.getByText('Tap Join to set this tablet up.')).toBeTruthy();
+    expect(screen.getByLabelText('Family code')).toHaveProperty('value', 'K7M-3PX');
+    expect(fake.me).not.toHaveBeenCalled();
+    tap('🚀 Join');
+    await screen.findByText('Playing as Leo');
+    expect(where.replace).toHaveBeenCalledWith('/');
+    render(
+      <AccountGate api={api} place={place('/pair')}>
+        <Game />
+      </AccountGate>,
+    );
+    expect(screen.getAllByLabelText('Family code').at(-1)).toHaveProperty('value', '');
+    expect(pairUrl('K7M-3PX', 'https://brainlings.example')).toBe(
+      'https://brainlings.example/pair?code=K7M-3PX',
+    );
   });
 });
 

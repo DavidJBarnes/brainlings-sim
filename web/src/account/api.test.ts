@@ -15,17 +15,25 @@ const offline = new AccountApi(() => Promise.reject(new Error('down')));
 describe('AccountApi', () => {
   it('asks who is here', async () => {
     expect(await api(401).api.me()).toEqual({ ok: true, value: { signedIn: false } });
-    expect(await api(200, { email: 'a@b.c', profile: null }).api.me()).toEqual({
+    expect(await api(200, { email: 'a@b.c', grown_up: true, profile: null }).api.me()).toEqual({
       ok: true,
-      value: { signedIn: true, email: 'a@b.c', profile: null },
+      value: { signedIn: true, email: 'a@b.c', grown_up: true, profile: null },
+    });
+    // A kid's tablet never gets the parent's email.
+    expect(await api(200, { email: null, grown_up: false, profile }).api.me()).toEqual({
+      ok: true,
+      value: { signedIn: true, email: null, grown_up: false, profile },
     });
     expect(await api(500).api.me()).toEqual({ ok: false, why: 'offline' });
     expect(await offline.me()).toEqual({ ok: false, why: 'offline' });
   });
 
   it('reads the family', async () => {
-    const { api: a, fetcher } = api(200, { email: 'a@b.c', profiles: [profile] });
-    expect(await a.family()).toEqual({ ok: true, value: { email: 'a@b.c', profiles: [profile] } });
+    const { api: a, fetcher } = api(200, { email: 'a@b.c', grown_up: true, profiles: [profile] });
+    expect(await a.family()).toEqual({
+      ok: true,
+      value: { email: 'a@b.c', grown_up: true, profiles: [profile] },
+    });
     expect(fetcher).toHaveBeenCalledWith(
       '/api/family',
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
@@ -74,7 +82,7 @@ describe('AccountApi', () => {
     expect(await offline.unlock('p1', [1, 2, 3])).toEqual({ ok: false, why: 'offline' });
     expect(await api(204).api.lock()).toEqual({ ok: true, value: null });
     expect(await offline.lock()).toEqual({ ok: false, why: 'offline' });
-    expect(Object.keys(FAILURE_TEXT)).toHaveLength(8);
+    expect(Object.keys(FAILURE_TEXT)).toHaveLength(9);
   });
 
   it("downloads and deletes the family's data", async () => {
@@ -98,5 +106,39 @@ describe('AccountApi', () => {
     expect(await api(400).api.deleteFamily('dad@example.com')).toEqual({ ok: false, why: 'wrong-email' });
     expect(await api(500).api.deleteFamily('mum@example.com')).toEqual({ ok: false, why: 'offline' });
     expect(await offline.deleteFamily('mum@example.com')).toEqual({ ok: false, why: 'offline' });
+  });
+
+  it("sets up kids' tablets and lets a grown-up play as a kid", async () => {
+    const made = api(201, { code: 'K7M-3PX', minutes: 10 });
+    expect(await made.api.tabletCode('p1')).toEqual({ ok: true, value: { code: 'K7M-3PX', minutes: 10 } });
+    expect(made.fetcher).toHaveBeenCalledWith(
+      '/api/pairings',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ profile_id: 'p1' }) }),
+    );
+    const shared = api(201, { code: 'AAA-BBB', minutes: 10 });
+    await shared.api.tabletCode(null);
+    expect(shared.fetcher).toHaveBeenCalledWith('/api/pairings', expect.objectContaining({ body: '{}' }));
+    expect(await api(404).api.tabletCode('p9')).toEqual({ ok: false, why: 'not-found' });
+    expect(await api(403).api.tabletCode('p1')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.tabletCode('p1')).toEqual({ ok: false, why: 'offline' });
+    const claim = api(204);
+    expect(await claim.api.claimCode('k7m 3px')).toEqual({ ok: true, value: null });
+    expect(claim.fetcher).toHaveBeenCalledWith(
+      '/api/pairings/claim',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ code: 'k7m 3px' }) }),
+    );
+    expect(await api(400).api.claimCode('x')).toEqual({ ok: false, why: 'bad-code' });
+    expect(await api(429).api.claimCode('x')).toEqual({ ok: false, why: 'too-many' });
+    expect(await api(500).api.claimCode('x')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.claimCode('x')).toEqual({ ok: false, why: 'offline' });
+    const play = api(204);
+    expect(await play.api.playAs('p1')).toEqual({ ok: true, value: null });
+    expect(play.fetcher).toHaveBeenCalledWith(
+      '/api/profiles/p1/play',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(await api(404).api.playAs('p9')).toEqual({ ok: false, why: 'not-found' });
+    expect(await api(500).api.playAs('p1')).toEqual({ ok: false, why: 'offline' });
+    expect(await offline.playAs('p1')).toEqual({ ok: false, why: 'offline' });
   });
 });

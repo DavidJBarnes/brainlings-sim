@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { FAILURE_TEXT, type AccountApi, type Failure, type Family, type Profile } from './api';
 import { CODE_LENGTH, PICTURES, PROFILE_COLOURS } from './pictures';
+import QRCode from 'qrcode';
 import { downloadText } from '../ui/download';
 
 /** The kid playing, and a way to hand the device to someone else. */
@@ -27,6 +28,8 @@ type Screen =
   | { at: 'picker'; family: Family }
   | { at: 'grown-ups'; family: Family }
   | { at: 'playing'; profile: Profile }
+  | { at: 'pair'; code: string }
+  | { at: 'enter-code' }
   | { at: 'offline' };
 
 const CARD = 'w-full max-w-md rounded-3xl bg-white/95 p-6 text-center shadow-2xl ring-4 ring-sky-200';
@@ -55,7 +58,15 @@ function Problem({ why }: { why: Failure | null }) {
 }
 
 /** A parent enters their email to get a sign-in link. */
-function SignIn({ api, onSent }: { api: AccountApi; onSent: (email: string) => void }) {
+function SignIn({
+  api,
+  onSent,
+  onCode,
+}: {
+  api: AccountApi;
+  onSent: (email: string) => void;
+  onCode: () => void;
+}) {
   const [email, setEmail] = useState('');
   const [why, setWhy] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,6 +102,9 @@ function SignIn({ api, onSent }: { api: AccountApi; onSent: (email: string) => v
           ✉️ Email me a link
         </button>
       </form>
+      <button type="button" className={`${LINK} mt-4`} onClick={onCode}>
+        🔢 Kid's tablet? Enter a family code
+      </button>
       <p className="mt-4 text-sm text-slate-600">
         We keep as little as we can: your email and your kids' nicknames.{' '}
         <a className={LINK} href={PRIVACY_URL} target="_blank" rel="noreferrer">
@@ -213,12 +227,16 @@ function Picker({
           </button>
         </>
       ) : family.profiles.length === 0 ? (
-        <>
-          <p className="mb-4 text-slate-700">No players yet. Add one to start playing.</p>
-          <button type="button" className={`${BIG} mb-4`} onClick={onGrownUps}>
-            ➕ Add a player
-          </button>
-        </>
+        family.grown_up ? (
+          <>
+            <p className="mb-4 text-slate-700">No players yet. Add one to start playing.</p>
+            <button type="button" className={`${BIG} mb-4`} onClick={onGrownUps}>
+              ➕ Add a player
+            </button>
+          </>
+        ) : (
+          <p className="mb-4 text-slate-700">No players yet. Ask a grown-up to add you.</p>
+        )
       ) : (
         <div className="mb-4 grid grid-cols-2 gap-3">
           {family.profiles.map((p) => (
@@ -236,7 +254,7 @@ function Picker({
           ))}
         </div>
       )}
-      {!picked && family.profiles.length > 0 && (
+      {!picked && family.grown_up && family.profiles.length > 0 && (
         <button type="button" className={LINK} onClick={onGrownUps}>
           Grown-ups
         </button>
@@ -252,14 +270,17 @@ function GrownUps({
   onChanged,
   onDone,
   onSignedOut,
+  onPlay,
 }: {
   api: AccountApi;
   family: Family;
   onChanged: () => void;
   onDone: () => void;
   onSignedOut: () => void;
+  onPlay: (p: Profile) => void;
 }) {
   const [why, setWhy] = useState<Failure | null>(null);
+  const [tablet, setTablet] = useState<Profile | 'shared' | null>(null);
   const [name, setName] = useState('');
   const [colour, setColour] = useState(PROFILE_COLOURS[0] ?? '#3fa7ff');
   const [coding, setCoding] = useState<Profile | 'new' | null>(null);
@@ -280,7 +301,11 @@ function GrownUps({
                 : api.editProfile(coding.id, { code });
             void call.then((r) => {
               setCoding(null);
-              if (r.ok && coding === 'new') setName('');
+              if (r.ok && coding === 'new') {
+                setName('');
+                // The usual next step: set up the new kid's tablet.
+                if (r.value) setTablet(r.value);
+              }
               done(r);
             });
           }}
@@ -297,9 +322,25 @@ function GrownUps({
       </Shell>
     );
   }
+  if (tablet) {
+    return (
+      <TabletSetup
+        api={api}
+        profile={tablet === 'shared' ? null : tablet}
+        onPlay={onPlay}
+        onDone={() => {
+          setTablet(null);
+        }}
+      />
+    );
+  }
   return (
     <Shell title="Grown-ups">
       <p className="mb-3 text-sm text-slate-600">Signed in as {family.email}</p>
+      <p className="mb-3 text-sm text-slate-600">
+        Each kid plays on their own tablet: tap 📱 to set one up (scan the QR code with the tablet), or ▶️ to
+        play as them here.
+      </p>
       <Problem why={why} />
       <ul className="mb-4 flex flex-col gap-2 text-left">
         {family.profiles.map((p) => (
@@ -315,6 +356,26 @@ function GrownUps({
                 if (v && v !== p.name) void api.editProfile(p.id, { name: v }).then(done);
               }}
             />
+            <button
+              type="button"
+              aria-label={`Set up ${p.name}'s tablet`}
+              className="text-lg"
+              onClick={() => {
+                setTablet(p);
+              }}
+            >
+              📱
+            </button>
+            <button
+              type="button"
+              aria-label={`Play as ${p.name}`}
+              className="text-lg"
+              onClick={() => {
+                onPlay(p);
+              }}
+            >
+              ▶️
+            </button>
             <button
               type="button"
               className={LINK}
@@ -390,7 +451,160 @@ function GrownUps({
           Sign this device out
         </button>
       </div>
-      <FamilyData api={api} email={family.email} onDeleted={onSignedOut} />
+      <button
+        type="button"
+        className={`${LINK} mb-3 block`}
+        onClick={() => {
+          setTablet('shared');
+        }}
+      >
+        📱 Set up a shared tablet (kids pick themselves)
+      </button>
+      <FamilyData api={api} email={family.email ?? ''} onDeleted={onSignedOut} />
+    </Shell>
+  );
+}
+
+/** Where a tablet's QR code points: the pairing page with the code filled in. */
+export function pairUrl(code: string, origin = window.location.origin): string {
+  return `${origin}/pair?code=${encodeURIComponent(code)}`;
+}
+
+/** Sets up a kid's tablet: a QR code to scan with the tablet (and the code to type, as a backup),
+ *  or play as the kid right here. */
+function TabletSetup({
+  api,
+  profile,
+  onPlay,
+  onDone,
+}: {
+  api: AccountApi;
+  profile: Profile | null;
+  onPlay: (p: Profile) => void;
+  onDone: () => void;
+}) {
+  const [code, setCode] = useState<{ code: string; minutes: number } | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [why, setWhy] = useState<Failure | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    // Read through a function: the effect may have ended while the code was on its way.
+    const run = { live: true };
+    const alive = () => run.live;
+    void api.tabletCode(profile?.id ?? null).then(async (r) => {
+      if (!alive()) return;
+      if (!r.ok) {
+        setWhy(r.why);
+        return;
+      }
+      setCode(r.value);
+      const svg = await QRCode.toString(pairUrl(r.value.code), { type: 'svg', margin: 1 });
+      const image = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      if (alive()) setQr(image);
+    });
+    return () => {
+      run.live = false;
+    };
+  }, [api, profile, round]);
+  const who = profile ? `${profile.name}'s tablet` : 'a shared tablet';
+  return (
+    <Shell title={`Set up ${who}`}>
+      <Problem why={why} />
+      <p className="mb-3 text-slate-700">Open the camera on the tablet and point it at this code.</p>
+      {qr && <img src={qr} alt={`QR code to set up ${who}`} className="mx-auto mb-3 h-56 w-56" />}
+      {code && (
+        <p className="mb-1 text-slate-700">
+          Or open brainlings on the tablet, tap <strong>Enter a family code</strong>, and type:
+          <span
+            aria-label="Family code"
+            className="mt-1 block font-mono text-3xl font-extrabold tracking-widest text-sky-900"
+          >
+            {code.code}
+          </span>
+        </p>
+      )}
+      {code && <p className="mb-4 text-xs text-slate-500">Works once, for {code.minutes} minutes.</p>}
+      {profile && (
+        <button
+          type="button"
+          className={`${BIG} mb-3`}
+          onClick={() => {
+            onPlay(profile);
+          }}
+        >
+          ▶️ Play now as {profile.name} (on this device)
+        </button>
+      )}
+      <div className="flex justify-between">
+        <button
+          type="button"
+          className={LINK}
+          onClick={() => {
+            setWhy(null);
+            setRound((n) => n + 1);
+          }}
+        >
+          🔄 New code
+        </button>
+        <button type="button" className={LINK} onClick={onDone}>
+          Done
+        </button>
+      </div>
+    </Shell>
+  );
+}
+
+/** A kid's tablet joins the family with a code: typed here, or filled in from the QR code. */
+function JoinWithCode({
+  api,
+  initial,
+  onJoined,
+  onBack,
+}: {
+  api: AccountApi;
+  initial: string;
+  onJoined: () => void;
+  onBack: () => void;
+}) {
+  const [code, setCode] = useState(initial);
+  const [why, setWhy] = useState<Failure | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Shell title="Join your family">
+      <p className="mb-4 text-slate-700">
+        {initial ? 'Tap Join to set this tablet up.' : "Type the code from the grown-up's screen."}
+      </p>
+      <Problem why={why} />
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          void api.claimCode(code).then((r) => {
+            setBusy(false);
+            if (r.ok) onJoined();
+            else setWhy(r.why);
+          });
+        }}
+      >
+        <input
+          aria-label="Family code"
+          autoCapitalize="characters"
+          autoComplete="off"
+          className="rounded-xl border-2 border-sky-300 px-3 py-2 text-center font-mono text-2xl uppercase tracking-widest"
+          placeholder="ABC-123"
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value);
+          }}
+        />
+        <button type="submit" className={BIG} disabled={busy || !code.trim()}>
+          🚀 Join
+        </button>
+      </form>
+      <button type="button" className={`${LINK} mt-4`} onClick={onBack}>
+        Back
+      </button>
     </Shell>
   );
 }
@@ -519,8 +733,12 @@ export function AccountGate({
   place?: Place;
   children: ReactNode;
 }) {
-  const token = place.pathname === '/sign-in' ? new URLSearchParams(place.search).get('token') : null;
-  const [screen, setScreen] = useState<Screen>(token ? { at: 'confirm', token } : { at: 'loading' });
+  const query = new URLSearchParams(place.search);
+  const token = place.pathname === '/sign-in' ? query.get('token') : null;
+  const pairing = place.pathname === '/pair' ? (query.get('code') ?? '') : null;
+  const [screen, setScreen] = useState<Screen>(
+    token ? { at: 'confirm', token } : pairing !== null ? { at: 'pair', code: pairing } : { at: 'loading' },
+  );
 
   const load = useCallback(() => {
     void api.me().then(async (me) => {
@@ -542,8 +760,15 @@ export function AccountGate({
   }, [api]);
 
   useEffect(() => {
-    if (!token) load();
-  }, [token, load]);
+    if (!token && pairing === null) load();
+  }, [token, pairing, load]);
+
+  const playAs = (p: Profile) => {
+    void api.playAs(p.id).then((r) => {
+      if (r.ok) setScreen({ at: 'playing', profile: p });
+      else load();
+    });
+  };
 
   const toGrownUps = () => {
     void api.family().then((f) => {
@@ -569,6 +794,9 @@ export function AccountGate({
           api={api}
           onSent={(email) => {
             setScreen({ at: 'sent', email });
+          }}
+          onCode={() => {
+            setScreen({ at: 'enter-code' });
           }}
         />
       );
@@ -602,6 +830,22 @@ export function AccountGate({
           onGrownUps={toGrownUps}
         />
       );
+    case 'pair':
+    case 'enter-code':
+      return (
+        <JoinWithCode
+          api={api}
+          initial={screen.at === 'pair' ? screen.code : ''}
+          onJoined={() => {
+            place.replace('/');
+            load();
+          }}
+          onBack={() => {
+            place.replace('/');
+            load();
+          }}
+        />
+      );
     case 'grown-ups':
       return (
         <GrownUps
@@ -612,6 +856,7 @@ export function AccountGate({
           onSignedOut={() => {
             setScreen({ at: 'signed-out' });
           }}
+          onPlay={playAs}
         />
       );
     case 'playing':

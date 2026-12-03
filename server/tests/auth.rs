@@ -148,9 +148,15 @@ async fn a_parent_signs_in_with_an_email_link() {
     assert!(device.starts_with("bl_device="));
     // The email is stored normalized; a new family has no kids yet.
     let r = send(&app, Method::GET, "/api/family", &[device.clone()], None).await;
-    assert_eq!(r.json, json!({ "email": e, "profiles": [] }));
+    assert_eq!(
+        r.json,
+        json!({ "email": e, "grown_up": true, "profiles": [] })
+    );
     let r = send(&app, Method::GET, "/api/me", &[device.clone()], None).await;
-    assert_eq!(r.json, json!({ "email": e, "profile": null }));
+    assert_eq!(
+        r.json,
+        json!({ "email": e, "grown_up": true, "profile": null })
+    );
     // A link works once; an unknown token never.
     let link = app.mailer.last_link(&e).unwrap();
     let token = link.split("token=").nth(1).unwrap();

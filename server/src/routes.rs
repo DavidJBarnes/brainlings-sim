@@ -22,7 +22,7 @@ pub const DEVICE_COOKIE: &str = "bl_device";
 /// The cookie holding the playing kid's session on this device.
 pub const KID_COOKIE: &str = "bl_kid";
 /// How long a device stays signed in (400 days, the most browsers keep a cookie).
-const DEVICE_DAYS: i64 = 400;
+pub(crate) const DEVICE_DAYS: i64 = 400;
 
 /// What `/api/health` reports.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl IntoResponse for ApiError {
 
 type ApiResult<T> = Result<T, ApiError>;
 
-fn cookie(
+pub(crate) fn cookie(
     state: &AppState,
     name: &'static str,
     value: String,
@@ -122,14 +122,31 @@ pub(crate) fn removal(name: &'static str) -> Cookie<'static> {
 
 /// The signed-in device's token and family, or 401.
 pub(crate) async fn signed_in(state: &AppState, jar: &CookieJar) -> ApiResult<(String, Uuid)> {
+    let (device, family, _) = access(state, jar).await?;
+    Ok((device, family))
+}
+
+/// The signed-in device's token, family and whether it's a grown-up's device, or 401.
+async fn access(state: &AppState, jar: &CookieJar) -> ApiResult<(String, Uuid, bool)> {
     let device = jar
         .get(DEVICE_COOKIE)
         .map(|c| c.value().to_owned())
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
-    let family = auth::device_family(&state.db, &device)
+    let (family, grown_up) = auth::device_access(&state.db, &device)
         .await?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
-    Ok((device, family))
+    Ok((device, family, grown_up))
+}
+
+/// Like [`signed_in`], but only on a grown-up's device (signed in by email): a kid's tablet
+/// (joined with a code) gets 403.
+pub(crate) async fn grown_up(state: &AppState, jar: &CookieJar) -> ApiResult<(String, Uuid)> {
+    let (device, family, grown_up) = access(state, jar).await?;
+    if grown_up {
+        Ok((device, family))
+    } else {
+        Err(ApiError::Status(StatusCode::FORBIDDEN))
+    }
 }
 
 #[derive(Deserialize)]
@@ -182,15 +199,21 @@ async fn sign_out(
 
 #[derive(Serialize)]
 struct FamilyView {
-    email: String,
+    /// The parent's email: only on a grown-up's device.
+    email: Option<String>,
+    grown_up: bool,
     profiles: Vec<Profile>,
 }
 
 /// The family this device is signed in to.
 async fn family(State(state): State<AppState>, jar: CookieJar) -> ApiResult<Json<FamilyView>> {
-    let (_, family) = signed_in(&state, &jar).await?;
+    let (_, family, grown_up) = access(&state, &jar).await?;
     let (email, profiles) = auth::family_profiles(&state.db, family).await?;
-    Ok(Json(FamilyView { email, profiles }))
+    Ok(Json(FamilyView {
+        email: grown_up.then_some(email),
+        grown_up,
+        profiles,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -206,7 +229,7 @@ async fn add_profile(
     jar: CookieJar,
     Json(body): Json<NewProfile>,
 ) -> ApiResult<(StatusCode, Json<Profile>)> {
-    let (_, family) = signed_in(&state, &jar).await?;
+    let (_, family) = grown_up(&state, &jar).await?;
     let profile = auth::add_profile(
         &state.db,
         family,
@@ -233,7 +256,7 @@ async fn edit_profile(
     UrlPath(id): UrlPath<Uuid>,
     Json(body): Json<ProfileChange>,
 ) -> ApiResult<StatusCode> {
-    let (_, family) = signed_in(&state, &jar).await?;
+    let (_, family) = grown_up(&state, &jar).await?;
     let done = auth::edit_profile(
         &state.db,
         family,
@@ -256,7 +279,7 @@ async fn remove_profile(
     jar: CookieJar,
     UrlPath(id): UrlPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let (_, family) = signed_in(&state, &jar).await?;
+    let (_, family) = grown_up(&state, &jar).await?;
     Ok(if auth::remove_profile(&state.db, family, id).await? {
         StatusCode::NO_CONTENT
     } else {
@@ -296,19 +319,25 @@ async fn lock(State(state): State<AppState>, jar: CookieJar) -> ApiResult<(Cooki
 
 #[derive(Serialize)]
 struct Me {
-    email: String,
+    /// The parent's email: only on a grown-up's device.
+    email: Option<String>,
+    grown_up: bool,
     profile: Option<Profile>,
 }
 
 /// Who is here: the family, and the kid playing (if one picked their profile).
 async fn me(State(state): State<AppState>, jar: CookieJar) -> ApiResult<Json<Me>> {
-    let (device, family) = signed_in(&state, &jar).await?;
+    let (device, family, grown_up) = access(&state, &jar).await?;
     let (email, _) = auth::family_profiles(&state.db, family).await?;
     let profile = match jar.get(KID_COOKIE) {
         Some(kid) => auth::session_profile(&state.db, &device, kid.value()).await?,
         None => None,
     };
-    Ok(Json(Me { email, profile }))
+    Ok(Json(Me {
+        email: grown_up.then_some(email),
+        grown_up,
+        profile,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -349,6 +378,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .route("/dev/mail", get(dev_mail))
         .merge(crate::play::routes())
         .merge(crate::privacy::routes())
+        .merge(crate::pairing::routes())
         .fallback(api_not_found);
     let web = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     Router::new()

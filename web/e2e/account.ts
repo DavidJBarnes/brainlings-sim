@@ -27,9 +27,22 @@ export async function addPlayer(page: Page, name: string, code: string[]): Promi
   await page.getByLabel("New player's name").fill(name);
   await page.getByRole('button', { name: '➕ Add player' }).click();
   await enterCode(page, code);
+  // Adding a kid goes on to setting up their tablet; this helper skips that.
+  await expect(page.getByRole('region', { name: `Set up ${name}'s tablet` })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByLabel(`Name for ${name}`)).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('region', { name: "Who's playing?" })).toBeVisible();
+}
+
+/** Waits until the game is on screen. */
+export async function gameReady(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    Boolean(
+      (window as unknown as { __brainlings?: { hooks: { cellToScreen?: unknown } } }).__brainlings?.hooks
+        .cellToScreen,
+    ),
+  );
 }
 
 /** Picks a player on the "Who's playing?" screen and waits for the game. */

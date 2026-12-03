@@ -5,11 +5,21 @@ export const ProfileSchema = z.object({ id: z.string(), name: z.string(), colour
 /** A kid's profile. */
 export type Profile = z.infer<typeof ProfileSchema>;
 
-const FamilySchema = z.object({ email: z.string(), profiles: z.array(ProfileSchema) });
+const FamilySchema = z.object({
+  /** The parent's email (only on a grown-up's device). */
+  email: z.string().nullable(),
+  /** A grown-up's device (signed in by email), not a kid's tablet (joined with a code). */
+  grown_up: z.boolean(),
+  profiles: z.array(ProfileSchema),
+});
 /** The family a device is signed in to. */
 export type Family = z.infer<typeof FamilySchema>;
 
-const MeSchema = z.object({ email: z.string(), profile: ProfileSchema.nullable() });
+const MeSchema = z.object({
+  email: z.string().nullable(),
+  grown_up: z.boolean(),
+  profile: ProfileSchema.nullable(),
+});
 /** Who is here: the family's email and the kid playing, if any. */
 export type Me = z.infer<typeof MeSchema>;
 
@@ -25,6 +35,7 @@ export type Failure =
   | 'wrong-code'
   | 'not-found'
   | 'wrong-email'
+  | 'bad-code'
   | 'offline';
 
 /** A result: the value, or why it failed. */
@@ -147,6 +158,33 @@ export class AccountApi {
     return r.ok ? ok(null) : fail('offline');
   }
 
+  /** A one-time code (and how many minutes it works) to set up a kid's tablet: for one kid, or
+   *  `null` for a shared tablet. */
+  async tabletCode(profileId: string | null): Promise<Result<{ code: string; minutes: number }>> {
+    const r = await this.call('POST', '/pairings', profileId ? { profile_id: profileId } : {});
+    if (!r) return fail('offline');
+    if (r.status === 404) return fail('not-found');
+    if (!r.ok) return fail('offline');
+    return ok(z.object({ code: z.string(), minutes: z.number() }).parse(await r.json()));
+  }
+
+  /** A tablet uses a code: it joins the family as a kid's device. */
+  async claimCode(code: string): Promise<Result<null>> {
+    const r = await this.call('POST', '/pairings/claim', { code });
+    if (!r) return fail('offline');
+    if (r.status === 400) return fail('bad-code');
+    if (r.status === 429) return fail('too-many');
+    return r.ok ? ok(null) : fail('offline');
+  }
+
+  /** A grown-up plays as one of their kids on this device (no picture code). */
+  async playAs(profileId: string): Promise<Result<null>> {
+    const r = await this.call('POST', `/profiles/${profileId}/play`);
+    if (!r) return fail('offline');
+    if (r.status === 404) return fail('not-found');
+    return r.ok ? ok(null) : fail('offline');
+  }
+
   /** The kid stops playing (back to the picker). */
   async lock(): Promise<Result<null>> {
     const r = await this.call('POST', '/profiles/lock');
@@ -163,5 +201,6 @@ export const FAILURE_TEXT: Record<Failure, string> = {
   'wrong-code': "That's not the right picture code. Try again!",
   'not-found': 'That profile is gone.',
   'wrong-email': "That isn't the email this family signed in with.",
+  'bad-code': "That code didn't work. Codes work once, for 10 minutes: ask for a new one.",
   offline: "Can't reach Brainlings right now. Check the connection and try again.",
 };
