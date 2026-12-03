@@ -73,6 +73,16 @@ export function TopBar() {
         ))}
       </nav>
       <div className="flex items-center gap-2">
+        {account?.grownUp && (
+          <IconButton
+            label="Grown-ups"
+            tip="Grown-ups: add kids, set up tablets, your family's data (ends this game)"
+            align="end"
+            onClick={account.toGrownUps}
+          >
+            👤
+          </IconButton>
+        )}
         {account && (
           <IconButton
             label={`Switch player (${account.profile.name})`}

@@ -6,8 +6,7 @@ test("a parent adds a kid, the kid's tablet joins from the QR link, and the pare
 }) => {
   const laptop = await (await browser.newContext()).newPage();
   await signIn(laptop, newEmail());
-  // A new family goes straight to adding a player; after the picture code comes the tablet setup.
-  await laptop.getByRole('button', { name: '➕ Add a player' }).click();
+  // The laptop opens on Grown-ups; after the new kid's picture code comes the tablet setup.
   await laptop.getByLabel("New player's name").fill('Ava');
   await laptop.getByRole('button', { name: '➕ Add player' }).click();
   await enterCode(laptop, ['Dog', 'Cat', 'Fox']);
@@ -39,4 +38,18 @@ test("a parent adds a kid, the kid's tablet joins from the QR link, and the pare
   await laptop.getByRole('button', { name: '▶️ Play now as Ava (on this device)' }).click();
   await gameReady(laptop);
   await expect(laptop.getByRole('button', { name: 'Switch player (Ava)' })).toBeVisible();
+  // The grown-up gets back in one tap, and reopening the laptop lands on Grown-ups, not in Ava's game.
+  await laptop.getByRole('button', { name: 'Grown-ups' }).click();
+  await expect(laptop.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
+  await laptop.getByRole('button', { name: 'Play as Ava' }).click();
+  await gameReady(laptop);
+  await laptop.reload();
+  await expect(laptop.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
+  // The tablet stays in Ava's game across visits.
+  await tablet.getByRole('button', { name: 'Ava', exact: true }).click();
+  await enterCode(tablet, ['Dog', 'Cat', 'Fox']);
+  await gameReady(tablet);
+  await tablet.reload();
+  await gameReady(tablet);
+  await expect(tablet.getByRole('button', { name: 'Switch player (Ava)' })).toBeVisible();
 });

@@ -11,6 +11,7 @@ test('a family on two devices: each kid picks their own profile', async ({ brows
   await addPlayer(tablet1, 'Leo', ['Frog', 'Cat', 'Unicorn']);
   // The second tablet signs in to the same family and sees both.
   await signIn(tablet2, email);
+  await tablet2.getByRole('button', { name: 'Done' }).click();
   await expect(tablet2.getByRole('button', { name: 'Ava', exact: true })).toBeVisible();
   await expect(tablet2.getByRole('button', { name: 'Leo', exact: true })).toBeVisible();
   // A wrong code is refused; the right one lets Leo play.
@@ -22,9 +23,10 @@ test('a family on two devices: each kid picks their own profile', async ({ brows
   await play(tablet1, 'Ava', ['Dog', 'Dog', 'Lion']);
   await expect(tablet1.getByRole('button', { name: 'Switch player (Ava)' })).toBeVisible();
   await expect(tablet2.getByRole('button', { name: 'Switch player (Leo)' })).toBeVisible();
-  // Reloading keeps the kid playing; switching player goes back to the picker.
-  await tablet2.reload();
-  await expect(tablet2.getByRole('button', { name: 'Switch player (Leo)' })).toBeVisible();
+  // Switching player goes back to the picker. (These devices were signed in by email, so they're
+  // grown-ups' devices: reopening one lands on Grown-ups rather than a kid's game.)
   await tablet2.getByRole('button', { name: 'Switch player (Leo)' }).click();
   await expect(tablet2.getByRole('region', { name: "Who's playing?" })).toBeVisible();
+  await tablet2.reload();
+  await expect(tablet2.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
 });

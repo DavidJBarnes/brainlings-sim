@@ -10,6 +10,10 @@ export interface Account {
   profile: Profile;
   /** Back to "Who's playing?". */
   switchPlayer: () => void;
+  /** This is a grown-up's device (signed in by email), not a kid's tablet. */
+  grownUp: boolean;
+  /** Ends the kid's game and opens Grown-ups (grown-up devices only). */
+  toGrownUps: () => void;
 }
 
 /** The account of the kid playing (null outside the gate, e.g. in tests of game parts). */
@@ -27,7 +31,7 @@ type Screen =
   | { at: 'confirm'; token: string }
   | { at: 'picker'; family: Family }
   | { at: 'grown-ups'; family: Family }
-  | { at: 'playing'; profile: Profile }
+  | { at: 'playing'; profile: Profile; grownUp: boolean }
   | { at: 'pair'; code: string }
   | { at: 'enter-code' }
   | { at: 'offline' };
@@ -740,32 +744,42 @@ export function AccountGate({
     token ? { at: 'confirm', token } : pairing !== null ? { at: 'pair', code: pairing } : { at: 'loading' },
   );
 
-  const load = useCallback(() => {
-    void api.me().then(async (me) => {
-      if (!me.ok) {
-        setScreen({ at: 'offline' });
-        return;
-      }
-      if (!me.value.signedIn) {
-        setScreen({ at: 'signed-out' });
-        return;
-      }
-      if (me.value.profile) {
-        setScreen({ at: 'playing', profile: me.value.profile });
-        return;
-      }
-      const family = await api.family();
-      setScreen(family.ok ? { at: 'picker', family: family.value } : { at: 'offline' });
-    });
-  }, [api]);
+  /** Works out where to be. `landing` is opening Brainlings: a grown-up's device then always
+   *  opens on Grown-ups, ending any kid's game left on it (kids' tablets go straight to their
+   *  kid's game). */
+  const load = useCallback(
+    (landing = false) => {
+      void api.me().then(async (me) => {
+        if (!me.ok) {
+          setScreen({ at: 'offline' });
+          return;
+        }
+        if (!me.value.signedIn) {
+          setScreen({ at: 'signed-out' });
+          return;
+        }
+        const grownUp = me.value.grown_up;
+        if (me.value.profile && !(landing && grownUp)) {
+          setScreen({ at: 'playing', profile: me.value.profile, grownUp });
+          return;
+        }
+        if (me.value.profile) await api.lock();
+        const family = await api.family();
+        if (!family.ok) setScreen({ at: 'offline' });
+        else if (landing && grownUp) setScreen({ at: 'grown-ups', family: family.value });
+        else setScreen({ at: 'picker', family: family.value });
+      });
+    },
+    [api],
+  );
 
   useEffect(() => {
-    if (!token && pairing === null) load();
+    if (!token && pairing === null) load(true);
   }, [token, pairing, load]);
 
   const playAs = (p: Profile) => {
     void api.playAs(p.id).then((r) => {
-      if (r.ok) setScreen({ at: 'playing', profile: p });
+      if (r.ok) setScreen({ at: 'playing', profile: p, grownUp: true });
       else load();
     });
   };
@@ -783,7 +797,13 @@ export function AccountGate({
       return (
         <Shell title="Can't connect">
           <Problem why="offline" />
-          <button type="button" className={BIG} onClick={load}>
+          <button
+            type="button"
+            className={BIG}
+            onClick={() => {
+              load(true);
+            }}
+          >
             🔄 Try again
           </button>
         </Shell>
@@ -815,7 +835,7 @@ export function AccountGate({
           token={screen.token}
           onDone={() => {
             place.replace('/');
-            load();
+            load(true);
           }}
         />
       );
@@ -825,7 +845,7 @@ export function AccountGate({
           api={api}
           family={screen.family}
           onPlay={(profile) => {
-            setScreen({ at: 'playing', profile });
+            setScreen({ at: 'playing', profile, grownUp: screen.family.grown_up });
           }}
           onGrownUps={toGrownUps}
         />
@@ -852,7 +872,9 @@ export function AccountGate({
           api={api}
           family={screen.family}
           onChanged={toGrownUps}
-          onDone={load}
+          onDone={() => {
+            load();
+          }}
           onSignedOut={() => {
             setScreen({ at: 'signed-out' });
           }}
@@ -864,8 +886,14 @@ export function AccountGate({
         <AccountContext.Provider
           value={{
             profile: screen.profile,
+            grownUp: screen.grownUp,
             switchPlayer: () => {
-              void api.lock().then(load);
+              void api.lock().then(() => {
+                load();
+              });
+            },
+            toGrownUps: () => {
+              void api.lock().then(toGrownUps);
             },
           }}
         >

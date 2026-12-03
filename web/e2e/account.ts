@@ -12,7 +12,8 @@ export async function signIn(page: Page, email: string): Promise<void> {
   const link = await (await page.request.get(`/api/dev/mail?to=${encodeURIComponent(email)}`)).text();
   await page.goto(new URL(link).pathname + new URL(link).search);
   await page.getByRole('button', { name: '✅ Sign in' }).click();
-  await expect(page.getByRole('region', { name: "Who's playing?" })).toBeVisible();
+  // A grown-up's device opens on Grown-ups.
+  await expect(page.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
 }
 
 /** Taps the three pictures of a code. */
@@ -22,8 +23,10 @@ export async function enterCode(page: Page, code: string[]): Promise<void> {
 
 /** Opens the grown-ups area and adds a player with a picture code. */
 export async function addPlayer(page: Page, name: string, code: string[]): Promise<void> {
-  await page.getByRole('button', { name: /^(Grown-ups|➕ Add a player)$/ }).click();
-  await expect(page.getByRole('region', { name: 'Grown-ups' })).toBeVisible();
+  const area = page.getByRole('region', { name: 'Grown-ups' });
+  if (!(await area.isVisible()))
+    await page.getByRole('button', { name: /^(Grown-ups|➕ Add a player)$/ }).click();
+  await expect(area).toBeVisible();
   await page.getByLabel("New player's name").fill(name);
   await page.getByRole('button', { name: '➕ Add player' }).click();
   await enterCode(page, code);
@@ -47,6 +50,9 @@ export async function gameReady(page: Page): Promise<void> {
 
 /** Picks a player on the "Who's playing?" screen and waits for the game. */
 export async function play(page: Page, name: string, code: string[]): Promise<void> {
+  // A grown-up's device opens on Grown-ups: Done goes to "Who's playing?".
+  const area = page.getByRole('region', { name: 'Grown-ups' });
+  if (await area.isVisible()) await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name, exact: true }).click();
   await enterCode(page, code);
   await page.waitForFunction(() =>

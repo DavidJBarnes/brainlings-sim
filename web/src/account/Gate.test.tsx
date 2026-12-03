@@ -49,6 +49,11 @@ function Game() {
       <button type="button" onClick={account?.switchPlayer}>
         switch
       </button>
+      {account?.grownUp && (
+        <button type="button" onClick={account.toGrownUps}>
+          to grown-ups
+        </button>
+      )}
     </div>
   );
 }
@@ -98,9 +103,12 @@ describe('AccountGate', () => {
       expect.stringContaining('expired'),
     );
     tap('✅ Sign in');
-    await screen.findByRole('region', { name: "Who's playing?" });
+    // Signing a device in opens Grown-ups; Done goes to "Who's playing?".
+    await screen.findByRole('region', { name: 'Grown-ups' });
     expect(fake.verify).toHaveBeenLastCalledWith('abc');
     expect(at.replace).toHaveBeenCalledWith('/');
+    tap('Done');
+    await screen.findByRole('region', { name: "Who's playing?" });
     // Ava taps her tile, gets her code wrong, changes her mind, then gets it right.
     tap('Ava');
     expect(screen.getByRole('region', { name: 'Hi Ava! Your picture code:' })).toBeTruthy();
@@ -124,15 +132,26 @@ describe('AccountGate', () => {
     expect(fake.lock).toHaveBeenCalled();
   });
 
-  it('goes straight to the game when a kid is already playing, and says when offline', async () => {
+  it("a kid's tablet goes straight to the game; a grown-up's device ends a leftover game and opens Grown-ups", async () => {
     const { api, fake } = fakeApi();
-    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: 'm@x.y', grown_up: true, profile: leo }));
-    render(
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: null, grown_up: false, profile: leo }));
+    const { unmount } = render(
       <AccountGate api={api} place={place()}>
         <Game />
       </AccountGate>,
     );
     await screen.findByText('Playing as Leo');
+    expect(fake.lock).not.toHaveBeenCalled();
+    unmount();
+    fake.me.mockResolvedValue(ok<Who>({ signedIn: true, email: 'm@x.y', grown_up: true, profile: leo }));
+    const grown = render(
+      <AccountGate api={api} place={place()}>
+        <Game />
+      </AccountGate>,
+    );
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    expect(fake.lock).toHaveBeenCalled();
+    grown.unmount();
     const { api: down, fake: downFake } = fakeApi();
     downFake.me.mockResolvedValueOnce({ ok: false, why: 'offline' });
     render(
@@ -165,8 +184,10 @@ describe('AccountGate', () => {
         <Game />
       </AccountGate>,
     );
+    // A grown-up's device opens on Grown-ups; "Who's playing?" with no players offers to add one.
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    tap('Done');
     await screen.findByText('No players yet. Add one to start playing.');
-    // A new family goes straight to adding a player (no Grown-ups link until there are players).
     expect(screen.queryByRole('button', { name: 'Grown-ups' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '➕ Add a player' }));
     await screen.findByRole('region', { name: 'Grown-ups' });
@@ -222,8 +243,6 @@ describe('AccountGate', () => {
     await screen.findByRole('region', { name: "Can't connect" });
     fake.family.mockResolvedValue(ok<Family>({ email: 'mum@example.com', grown_up: true, profiles: [ava] }));
     tap('🔄 Try again');
-    await screen.findByRole('region', { name: "Who's playing?" });
-    tap('Grown-ups');
     await screen.findByRole('region', { name: 'Grown-ups' });
     tap('Done');
     await screen.findByRole('region', { name: "Who's playing?" });
@@ -243,7 +262,6 @@ describe("The family's data", () => {
         <Game />
       </AccountGate>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Grown-ups' }));
     await screen.findByRole('region', { name: 'Grown-ups' });
     return fake;
   };
@@ -297,7 +315,6 @@ describe("Kids' tablets", () => {
         <Game />
       </AccountGate>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Grown-ups' }));
     await screen.findByRole('region', { name: 'Grown-ups' });
     return fake;
   };
@@ -317,6 +334,11 @@ describe("Kids' tablets", () => {
     tap('▶️ Play now as Ava (on this device)');
     await screen.findByText('Playing as Ava');
     expect(fake.playAs).toHaveBeenCalledWith('p1');
+    // From the game, the grown-up goes back to Grown-ups (ending Ava's game).
+    const locks = fake.lock.mock.calls.length;
+    tap('to grown-ups');
+    await screen.findByRole('region', { name: 'Grown-ups' });
+    expect(fake.lock.mock.calls.length).toBe(locks + 1);
   });
 
   it('sets up a shared tablet, plays from the list, and recovers when Play now fails', async () => {
@@ -419,7 +441,7 @@ describe('AccountGate in the browser', () => {
       </AccountGate>,
     );
     tap('✅ Sign in');
-    await screen.findByRole('region', { name: "Who's playing?" });
+    await screen.findByRole('region', { name: 'Grown-ups' });
     expect(fake.verify).toHaveBeenCalledWith('from-the-email');
     expect(window.location.pathname).toBe('/');
     expect(window.location.search).toBe('');
