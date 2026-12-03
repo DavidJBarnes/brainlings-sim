@@ -10,7 +10,12 @@ describe('Switch player', () => {
     const switchPlayer = vi.fn();
     render(
       <AccountContext.Provider
-        value={{ profile: { id: 'p1', name: 'ava', colour: '#3fa7ff' }, switchPlayer }}
+        value={{
+          profile: { id: 'p1', name: 'ava', colour: '#3fa7ff' },
+          switchPlayer,
+          grownUp: false,
+          toGrownUps: vi.fn(),
+        }}
       >
         {withGame(h, <TopBar />)}
       </AccountContext.Provider>,
@@ -19,6 +24,27 @@ describe('Switch player', () => {
     expect(button.textContent).toContain('A');
     fireEvent.click(button);
     expect(switchPlayer).toHaveBeenCalled();
+    // A kid's tablet has no Grown-ups button.
+    expect(screen.queryByRole('button', { name: 'Grown-ups' })).toBeNull();
+  });
+
+  it("offers Grown-ups in the game on a grown-up's device", async () => {
+    const h = await makeHandle();
+    const toGrownUps = vi.fn();
+    render(
+      <AccountContext.Provider
+        value={{
+          profile: { id: 'p1', name: 'ava', colour: '#3fa7ff' },
+          switchPlayer: vi.fn(),
+          grownUp: true,
+          toGrownUps,
+        }}
+      >
+        {withGame(h, <TopBar />)}
+      </AccountContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Grown-ups' }));
+    expect(toGrownUps).toHaveBeenCalled();
   });
 
   it('is absent outside an account (e.g. tests of game parts)', async () => {
