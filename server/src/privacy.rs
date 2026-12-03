@@ -1,6 +1,6 @@
 //! The parent's control over the family's data (#107): download everything, or delete it all.
 //!
-//! Both need the parent's signed-in device. Deleting also needs the parent to type the family's
+//! Both need the parent's own device (signed in by email; kids' tablets get 403). Deleting also needs the parent to type the family's
 //! email: it can't be undone, so it shouldn't be one slip of a finger.
 
 use axum::extract::State;
@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::normalize_email;
-use crate::routes::{removal, signed_in, ApiError, DEVICE_COOKIE, KID_COOKIE};
+use crate::routes::{grown_up, removal, ApiError, DEVICE_COOKIE, KID_COOKIE};
 use crate::store::{self, StoreResult};
 use crate::AppState;
 
@@ -167,7 +167,7 @@ async fn download(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<impl IntoResponse, ApiError> {
-    let (_, family) = signed_in(&state, &jar).await?;
+    let (_, family) = grown_up(&state, &jar).await?;
     let export = export_family(&state.db, family).await?;
     Ok((
         [
@@ -192,7 +192,7 @@ async fn delete(
     jar: CookieJar,
     Json(body): Json<Confirm>,
 ) -> Result<(CookieJar, StatusCode), ApiError> {
-    let (_, family) = signed_in(&state, &jar).await?;
+    let (_, family) = grown_up(&state, &jar).await?;
     let (email, _) = crate::auth::family_profiles(&state.db, family).await?;
     if normalize_email(&body.email).as_deref() != Some(email.as_str()) {
         return Err(ApiError::Status(StatusCode::BAD_REQUEST));

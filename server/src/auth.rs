@@ -171,13 +171,22 @@ pub async fn verify_link(db: &PgPool, raw: &str) -> StoreResult<Result<String, A
 /// # Errors
 /// Storage failures.
 pub async fn device_family(db: &PgPool, raw: &str) -> StoreResult<Option<Uuid>> {
-    let family = sqlx::query_scalar(
-        "UPDATE devices SET last_seen_at = now() WHERE token_hash = $1 AND revoked_at IS NULL RETURNING family_id",
+    Ok(device_access(db, raw).await?.map(|(family, _)| family))
+}
+
+/// The family of a signed-in device and whether it's a grown-up's (signed in by email) rather
+/// than a kid's tablet (joined with a code); `None` when the device isn't signed in.
+///
+/// # Errors
+/// Storage failures.
+pub async fn device_access(db: &PgPool, raw: &str) -> StoreResult<Option<(Uuid, bool)>> {
+    let row: Option<(Uuid, bool)> = sqlx::query_as(
+        "UPDATE devices SET last_seen_at = now() WHERE token_hash = $1 AND revoked_at IS NULL RETURNING family_id, grown_up",
     )
     .bind(hash_token(raw))
     .fetch_optional(db)
     .await?;
-    Ok(family)
+    Ok(row)
 }
 
 /// Signs a device out (and ends any kid's session on it).

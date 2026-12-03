@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod config;
 pub mod mail;
+pub mod pairing;
 pub mod play;
 pub mod privacy;
 pub mod routes;
