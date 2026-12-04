@@ -23,6 +23,29 @@ import type { AppStore, TryResult } from './store';
 export const TICK_MS = 100;
 /** Default Try time limit in ticks (60 s); courses can change it. */
 export const TRY_TICKS = 600;
+/** The cells after `from` up to and including `to`, stepping one edge at a time (never corner to
+ *  corner). */
+export function cellsBetween(from: [number, number], to: [number, number]): [number, number][] {
+  let [x, z] = from;
+  const dx = Math.abs(to[0] - x);
+  const dz = Math.abs(to[1] - z);
+  const sx = Math.sign(to[0] - x);
+  const sz = Math.sign(to[1] - z);
+  const cells: [number, number][] = [];
+  for (let ix = 0, iz = 0; ix < dx || iz < dz; ) {
+    // Step along whichever axis is further behind the straight line.
+    if ((0.5 + ix) / dx < (0.5 + iz) / dz) {
+      x += sx;
+      ix += 1;
+    } else {
+      z += sz;
+      iz += 1;
+    }
+    cells.push([x, z]);
+  }
+  return cells;
+}
+
 /** A blank course: an empty field with the Brainling in the middle, the kid's avatar, and no goal. */
 export const BLANK_COURSE = JSON.stringify({
   objects: [],
@@ -668,7 +691,7 @@ export class Game {
   tapCell(cx: number, cz: number): void {
     if (this.s.mode !== 'build') return;
     const { palette, ballColour, padSymbol } = this.s;
-    const here = this.s.world.objects.find((o) => Math.floor(o.x) === cx && Math.floor(o.z) === cz);
+    const here = this.objectAt(cx, cz);
     let op: Record<string, unknown>;
     if (!here) {
       op = { op: 'place', kind: palette, x: cx, z: cz, colour: ballColour, symbol: padSymbol };
@@ -680,6 +703,54 @@ export class Game {
       op = { op: 'remove', x: cx, z: cz };
     }
     if (this.edit(op)) this.log('world_edit', op);
+  }
+
+  /** A wall stroke in progress (drag to draw): erasing or drawing, the last cell, cells changed. */
+  private stroke: { erase: boolean; last: [number, number]; count: number } | null = null;
+
+  /** Build, Wall tool: starts a stroke at a cell. Starting on a wall erases walls; otherwise draws. */
+  paintStart(cx: number, cz: number): void {
+    if (this.s.mode !== 'build' || this.s.palette !== 'wall') return;
+    const here = this.objectAt(cx, cz);
+    this.stroke = { erase: here?.kind === 'wall', last: [cx, cz], count: 0 };
+    this.paintCell(cx, cz);
+  }
+
+  /** Continues a stroke to a cell, filling every cell in between (edge to edge, so a drawn wall has
+   *  no corner gaps a Brainling could slip through). */
+  paintTo(cx: number, cz: number): void {
+    const stroke = this.stroke;
+    if (!stroke) return;
+    for (const [x, z] of cellsBetween(stroke.last, [cx, cz])) this.paintCell(x, z);
+    stroke.last = [cx, cz];
+  }
+
+  /** Ends a stroke: one log entry for the whole drag. */
+  paintEnd(): void {
+    const stroke = this.stroke;
+    this.stroke = null;
+    if (stroke && stroke.count > 0) {
+      this.log('world_edit', { op: 'paint', kind: 'wall', erase: stroke.erase, count: stroke.count });
+    }
+  }
+
+  private objectAt(cx: number, cz: number) {
+    return this.s.world.objects.find((o) => Math.floor(o.x) === cx && Math.floor(o.z) === cz);
+  }
+
+  /** Draws a wall on an empty cell, or erases a wall; anything else is left alone. */
+  private paintCell(cx: number, cz: number): void {
+    const stroke = this.stroke;
+    if (!stroke) return;
+    const here = this.objectAt(cx, cz);
+    const op = stroke.erase
+      ? here?.kind === 'wall'
+        ? { op: 'remove', x: cx, z: cz }
+        : null
+      : here
+        ? null
+        : { op: 'place', kind: 'wall', x: cx, z: cz };
+    if (op && this.edit(op)) stroke.count += 1;
   }
 
   /** Build: drag a character to (x, z). Logs only when `final`. */
