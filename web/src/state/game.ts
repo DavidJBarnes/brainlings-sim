@@ -46,6 +46,22 @@ export function cellsBetween(from: [number, number], to: [number, number]): [num
   return cells;
 }
 
+/** How many of each thing a course can hold (the simulation's limits, `sim/src/world.rs`), and what
+ *  to call them. */
+export const COURSE_LIMITS: Record<string, { max: number; name: string }> = {
+  Wall: { max: 200, name: 'walls' },
+  Ball: { max: 3, name: 'balls' },
+  HomePad: { max: 3, name: 'homes' },
+  Door: { max: 6, name: 'doors' },
+  Spooky: { max: 5, name: 'spooky blocks' },
+};
+
+/** "That's as many walls as a course can have (200)." */
+export function limitHint(kind: string): string {
+  const l = COURSE_LIMITS[kind] ?? { max: 0, name: 'of those' };
+  return `That's as many ${l.name} as a course can have (${String(l.max)}).`;
+}
+
 /** A blank course: an empty field with the Brainling in the middle, the kid's avatar, and no goal. */
 export const BLANK_COURSE = JSON.stringify({
   objects: [],
@@ -764,7 +780,10 @@ export class Game {
   private edit(op: Record<string, unknown>): boolean {
     try {
       this.d.session.edit_world(JSON.stringify(op));
-    } catch {
+    } catch (e) {
+      // A full course says so (other refusals, like a wall on the Brainling, are just skipped).
+      const kind = /limit reached for (\w+)/.exec(String(e))?.[1];
+      if (kind) this.d.store.setState({ buildHint: limitHint(kind) });
       return false;
     }
     this.refreshWorld(true);

@@ -25,8 +25,9 @@ pub const PAD_HALF: f32 = 0.75;
 pub const MAX_HOME_PADS: usize = 3;
 /// Maximum number of Balls.
 pub const MAX_BALLS: usize = 3;
-/// Maximum number of Walls (excluding the arena boundary).
-pub const MAX_WALLS: usize = 40;
+/// Maximum number of Walls (excluding the arena boundary): half the 20×20 field, enough for rooms
+/// and corridors drawn by dragging (#142).
+pub const MAX_WALLS: usize = 200;
 /// Maximum number of doors.
 pub const MAX_DOORS: usize = 6;
 /// Maximum number of Spooky blocks.
@@ -934,6 +935,44 @@ mod tests {
     }
 
     #[test]
+    fn two_hundred_walls_fit_and_the_next_is_refused() {
+        let mut w = World::default();
+        // Fill rows 0..10 (200 cells), away from the Brainling (10, 10) and the avatar.
+        w.brainling.x = 10.0;
+        w.brainling.z = 15.0;
+        w.avatar.x = 3.0;
+        w.avatar.z = 17.0;
+        for z in 0..10 {
+            for x in 0..20 {
+                w.edit(&EditOp::Place {
+                    kind: ObjectKind::Wall,
+                    x,
+                    z,
+                    colour: Colour::Red,
+                    symbol: Symbol::Star,
+                })
+                .unwrap();
+            }
+        }
+        assert_eq!(w.count(ObjectKind::Wall), MAX_WALLS);
+        let err = w
+            .edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x: 0,
+                z: 12,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+            })
+            .unwrap_err();
+        assert!(err.contains("limit reached for Wall"), "{err}");
+        // And it survives JSON (what the server stores).
+        assert_eq!(
+            World::from_json(&w.to_json()).unwrap().count(ObjectKind::Wall),
+            MAX_WALLS
+        );
+    }
+
+    #[test]
     fn place_and_limits() {
         let mut w = World::default();
         for i in 0..3 {
@@ -1092,27 +1131,7 @@ mod tests {
                 symbol: Symbol::Star
             })
             .is_err());
-        let mut w4 = World::default();
-        for i in 0..40 {
-            w4.edit(&EditOp::Place {
-                kind: ObjectKind::Wall,
-                x: i % 20,
-                z: 1 + i / 20,
-                colour: Colour::Red,
-                symbol: Symbol::Star,
-            })
-            .unwrap();
-        }
-        assert!(w4
-            .edit(&EditOp::Place {
-                kind: ObjectKind::Wall,
-                x: 0,
-                z: 5,
-                colour: Colour::Red,
-                symbol: Symbol::Star
-            })
-            .is_err());
-        assert_eq!(w4.count(ObjectKind::Wall), 40);
+        // The wall limit: two_hundred_walls_fit_and_the_next_is_refused.
     }
 
     #[test]
