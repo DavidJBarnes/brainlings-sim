@@ -67,6 +67,8 @@ export interface UiState {
   coursesOpen: boolean;
   /** The "start a new course?" question is open (the arena has unsaved changes). */
   newCourseOpen: boolean;
+  /** The course check's messages are open (Build). */
+  checkOpen: boolean;
   /** The kid is demonstrating the course's goal (in Teach). */
   goalSetting: boolean;
   /** How many goal steps are done right now (Teach and Try). */
@@ -124,6 +126,7 @@ export function createAppStore(
     courses: [],
     coursesOpen: false,
     newCourseOpen: false,
+    checkOpen: false,
     goalSetting: false,
     goalProgress: 0,
     needsGoal: false,

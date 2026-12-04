@@ -1,3 +1,4 @@
+import { CheckPath } from './CheckPath';
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
@@ -104,6 +105,7 @@ export function World3D({ hooks = {} }: { hooks?: DebugHooks }) {
       <Brainling />
       <Avatar />
       <Rays />
+      <CheckPath />
     </>
   );
 }
