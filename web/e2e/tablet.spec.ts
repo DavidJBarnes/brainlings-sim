@@ -53,3 +53,21 @@ test("a parent adds a kid, the kid's tablet joins from the QR link, and the pare
   await gameReady(tablet);
   await expect(tablet.getByRole('button', { name: 'Switch player (Ava)' })).toBeVisible();
 });
+
+test('a kid with Try only sees no modes, and picks a course to try', async ({ page }) => {
+  const { signIn, newEmail, enterCode } = await import('./account');
+  await signIn(page, newEmail());
+  await page.getByLabel("New player's name").fill('Mo');
+  await page.getByRole('button', { name: '➕ Add player' }).click();
+  await enterCode(page, ['Dog', 'Cat', 'Fox']);
+  await page.getByRole('button', { name: '▶️ Play now as Mo (on this device)' }).click();
+  // Try only: no mode buttons; the blank arena asks for a course, not a goal.
+  await expect(page.getByRole('navigation', { name: 'Modes' })).toHaveCount(0);
+  await page
+    .getByRole('dialog', { name: 'Pick a course' })
+    .getByRole('button', { name: '🗺️ Courses' })
+    .click();
+  await expect(page.getByRole('button', { name: '💾 Save' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load Fetch' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+});

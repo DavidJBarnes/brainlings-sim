@@ -1,4 +1,7 @@
 import { useEffect } from 'react';
+import { useStore } from 'zustand';
+import { useAccount } from './account/Gate';
+import { allowedMode } from './ui/TopBar';
 import { attachKeyboard } from './input/controls';
 import { GameContext, type GameHandle } from './scene/GameContext';
 import type { DebugHooks } from './scene/World3D';
@@ -18,6 +21,12 @@ import { TopBar } from './ui/TopBar';
 /** The whole app: 3D scene plus the overlay UI. */
 export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }) {
   useEffect(() => attachKeyboard(window, handle.controls), [handle.controls]);
+  // A kid only uses the modes a grown-up turned on (Try always): out of any other, into Try.
+  const account = useAccount();
+  const mode = useStore(handle.store, (s) => s.mode);
+  useEffect(() => {
+    if (!allowedMode(account, mode)) handle.game.setMode('try');
+  }, [account, mode, handle.game]);
   return (
     <GameContext.Provider value={handle}>
       <div className="relative h-full w-full overflow-hidden font-display">

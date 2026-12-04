@@ -1,7 +1,15 @@
 import { z } from 'zod';
 
 /** A kid's profile as the family sees it. */
-export const ProfileSchema = z.object({ id: z.string(), name: z.string(), colour: z.string() });
+export const ProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  colour: z.string(),
+  /** The kid can build courses (Build mode). */
+  can_build: z.boolean().default(false),
+  /** The kid can use Teach (Try is always on). */
+  can_teach: z.boolean().default(false),
+});
 /** A kid's profile. */
 export type Profile = z.infer<typeof ProfileSchema>;
 
@@ -115,12 +123,14 @@ export class AccountApi {
   /** Changes a kid's name, colour or picture code. */
   async editProfile(
     id: string,
-    change: { name?: string; colour?: string; code?: number[] },
+    change: { name?: string; colour?: string; code?: number[]; canBuild?: boolean; canTeach?: boolean },
   ): Promise<Result<null>> {
     const r = await this.call('PATCH', `/profiles/${id}`, {
       name: change.name,
       colour: change.colour,
       picture_code: change.code,
+      can_build: change.canBuild,
+      can_teach: change.canTeach,
     });
     if (!r) return fail('offline');
     if (r.status === 404) return fail('taken');

@@ -247,9 +247,11 @@ struct ProfileChange {
     name: Option<String>,
     colour: Option<String>,
     picture_code: Option<Vec<u8>>,
+    can_build: Option<bool>,
+    can_teach: Option<bool>,
 }
 
-/// Changes a kid's name, colour or picture code.
+/// Changes a kid's name, colour, picture code, or what they can do (Build, Teach).
 async fn edit_profile(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -264,6 +266,10 @@ async fn edit_profile(
         body.name.as_deref(),
         body.colour.as_deref(),
         body.picture_code.as_deref(),
+        auth::Switches {
+            can_build: body.can_build,
+            can_teach: body.can_teach,
+        },
     )
     .await??;
     Ok(if done {

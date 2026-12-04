@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { Mode } from '../sim/types';
-import { useAccount } from '../account/Gate';
+import { useAccount, type Account } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
 import { DEFAULT_VIEW, isTopView, rotateView, toggleTopView } from '../scene/view';
 import { IconButton } from './IconButton';
@@ -15,6 +15,13 @@ const MODES: { mode: Mode; icon: string; label: string; tip: string }[] = [
   { mode: 'teach', icon: '🎓', label: 'Teach', tip: 'Teach: drive your Brainling to show it a trick' },
   { mode: 'try', icon: '🚀', label: 'Try', tip: 'Try: watch your Brainling do the trick on its own' },
 ];
+
+/** Whether the kid playing may use a mode: Try always; Build and Teach when a grown-up turned them
+ *  on (all modes outside an account, e.g. tests of game parts). */
+export function allowedMode(account: Account | null, mode: Mode): boolean {
+  if (!account || mode === 'try') return true;
+  return mode === 'build' ? account.profile.can_build : account.profile.can_teach;
+}
 
 /** Long-press duration that opens the parent panel. */
 export const LONG_PRESS_MS = 2000;
@@ -55,24 +62,27 @@ export function TopBar() {
   const topView = useUi((s) => isTopView(s.view));
   const slot = useUi((s) => s.slots[s.activeSlot]);
   const account = useAccount();
+  const modes = MODES.filter((m) => allowedMode(account, m.mode));
   return (
     <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 p-2">
       <Logo />
-      <nav className="flex gap-2" aria-label="Modes">
-        {MODES.map((m) => (
-          <IconButton
-            key={m.mode}
-            label={m.label}
-            tip={m.tip}
-            active={mode === m.mode}
-            onClick={() => {
-              game.setMode(m.mode);
-            }}
-          >
-            {m.icon}
-          </IconButton>
-        ))}
-      </nav>
+      {modes.length > 1 && (
+        <nav className="flex gap-2" aria-label="Modes">
+          {modes.map((m) => (
+            <IconButton
+              key={m.mode}
+              label={m.label}
+              tip={m.tip}
+              active={mode === m.mode}
+              onClick={() => {
+                game.setMode(m.mode);
+              }}
+            >
+              {m.icon}
+            </IconButton>
+          ))}
+        </nav>
+      )}
       <div className="flex items-center gap-2">
         {account?.grownUp && (
           <IconButton
