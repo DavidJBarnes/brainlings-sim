@@ -645,7 +645,8 @@ pub fn dataset_append(dataset_b64: &str, observations: &[f32], actions: &[u8], k
 #[wasm_bindgen]
 pub fn check_course(world_json: &str) -> Result<String, String> {
     let world = World::from_json(world_json)?;
-    serde_json::to_string(&check::check(&world)).map_err(|e| e.to_string())
+    // A list of plain structs always serializes.
+    Ok(serde_json::to_string(&check::check(&world)).unwrap_or_default())
 }
 
 /// Returns the number of samples in a dataset.
