@@ -15,8 +15,6 @@ describe('Controls', () => {
     c.release('brainling', 'forward');
     expect(c.brainlingAction(false)).toBe(Action.Forward); // a quick tap still counts once
     expect(c.brainlingAction(false)).toBeNull();
-    c.press('avatar', 'right');
-    expect(c.avatarAction()).toBe(Action.TurnRight);
   });
 
   it('turns the grab button into grab or drop', () => {
@@ -25,11 +23,10 @@ describe('Controls', () => {
     expect(c.brainlingAction(false)).toBe(Action.Grab);
     c.grab();
     expect(c.brainlingAction(true)).toBe(Action.Drop);
-    c.press('avatar', 'forward');
+    c.press('brainling', 'forward');
     c.grab();
     c.reset();
     expect(c.brainlingAction(false)).toBeNull();
-    expect(c.avatarAction()).toBeNull();
   });
 
   it('handles key codes', () => {
@@ -41,11 +38,13 @@ describe('Controls', () => {
     expect(c.keyUp('Space')).toBe(true);
     expect(c.brainlingAction(false)).toBe(Action.Grab);
     expect(c.brainlingAction(false)).toBeNull();
-    expect(c.keyDown('KeyW', false)).toBe(true);
-    expect(c.keyDown('KeyW', true)).toBe(true);
-    expect(c.avatarAction()).toBe(Action.Forward);
-    expect(c.keyUp('KeyW')).toBe(true);
-    expect(c.avatarAction()).toBeNull();
+    // The avatar's W A D keys are gone with the avatar (#145).
+    expect(c.keyDown('KeyW', false)).toBe(false);
+    expect(c.keyDown('ArrowUp', false)).toBe(true);
+    expect(c.keyDown('ArrowUp', true)).toBe(true);
+    expect(c.brainlingAction(false)).toBe(Action.Forward);
+    expect(c.keyUp('ArrowUp')).toBe(true);
+    expect(c.brainlingAction(false)).toBeNull();
   });
 
   it('attaches to window keyboard events', () => {
@@ -64,9 +63,9 @@ describe('Controls', () => {
     document.body.append(input);
     input.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true }));
     expect(c.brainlingAction(false)).toBeNull();
-    c.press('avatar', 'left');
+    c.press('brainling', 'left');
     window.dispatchEvent(new Event('blur'));
-    expect(c.avatarAction()).toBeNull();
+    expect(c.brainlingAction(false)).toBeNull();
     detach();
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' }));
     expect(c.brainlingAction(false)).toBeNull();

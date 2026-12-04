@@ -5,7 +5,6 @@ import type { BufferAttribute, Group, InstancedMesh, LineSegments, Mesh } from '
 import { makeHandle, seedGoal, withGame } from '../test/harness';
 import { NUM_RAYS } from '../sim/types';
 import { Arena } from './Arena';
-import { Avatar } from './Avatar';
 import { Brainling, groundPoint } from './Brainling';
 import { toThree } from './coords';
 import { useGame } from './GameContext';
@@ -130,22 +129,15 @@ describe('Objects: properties and doors', () => {
   });
 });
 
-describe('Brainling and Avatar', () => {
+describe('Brainling', () => {
   it('animates pose, blinks, squints, thinks and celebrates', async () => {
     const h = await makeHandle();
-    const r = await render(
-      h,
-      <>
-        <Brainling />
-        <Avatar />
-      </>,
-    );
+    const r = await render(h, <Brainling />);
     const root = r.scene.findByProps({ name: 'brainling' }).instance as Group;
     await r.advanceFrames(1, 0.016);
     expect(root.position.x).toBeCloseTo(toThree(10, 10)[0]);
     // Walking hop, wheel squint, thinking pupils, celebration wiggle, Try gaze.
     h.controls.press('brainling', 'forward');
-    h.controls.press('avatar', 'forward');
     h.game.tick();
     h.store.setState({ wheel: true, training: true, celebrate: 1, mode: 'try' });
     await r.advanceFrames(1, 0.5);
@@ -158,8 +150,8 @@ describe('Brainling and Avatar', () => {
     ).__r3f.root.getState().clock.elapsedTime = 10;
     await r.advanceFrames(2, 0.5);
     vi.restoreAllMocks();
-    const avatar = r.scene.findByProps({ name: 'avatar' }).instance as Group;
-    expect(avatar.position.x).toBeCloseTo(toThree(h.game.prev.avatar.x, 0)[0], 1);
+    // The kid's avatar is not drawn (#145).
+    expect(r.scene.findAll((n) => n.props.name === 'avatar')).toHaveLength(0);
     await r.unmount();
   });
 
