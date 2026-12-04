@@ -1,8 +1,8 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { Mode } from '../sim/types';
 import { useAccount, type Account } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
-import { DEFAULT_VIEW, isTopView, rotateView, toggleTopView } from '../scene/view';
+import { DEFAULT_VIEW, isTopView, rotateView, toggleTopView, type View } from '../scene/view';
 import { IconButton } from './IconButton';
 
 const MODES: { mode: Mode; icon: string; label: string; tip: string }[] = [
@@ -57,9 +57,7 @@ export function TopBar() {
   const { game, store } = useGame();
   const mode = useUi((s) => s.mode);
   const muted = useUi((s) => s.muted);
-  const glow = useUi((s) => s.glow);
   const saveTrouble = useUi((s) => s.saveTrouble);
-  const topView = useUi((s) => isTopView(s.view));
   const slot = useUi((s) => s.slots[s.activeSlot]);
   const account = useAccount();
   const modes = MODES.filter((m) => allowedMode(account, m.mode));
@@ -72,6 +70,7 @@ export function TopBar() {
             <IconButton
               key={m.mode}
               label={m.label}
+              caption={m.label}
               tip={m.tip}
               active={mode === m.mode}
               onClick={() => {
@@ -87,6 +86,7 @@ export function TopBar() {
         {account?.grownUp && (
           <IconButton
             label="Grown-ups"
+            caption="Grown-ups"
             tip="Grown-ups: add kids, set up tablets, your family's data (ends this game)"
             align="end"
             onClick={account.toGrownUps}
@@ -97,6 +97,7 @@ export function TopBar() {
         {account && (
           <IconButton
             label={`Switch player (${account.profile.name})`}
+            caption={account.profile.name}
             tip={`${account.profile.name} is playing. Tap to hand over to someone else.`}
             align="end"
             onClick={account.switchPlayer}
@@ -109,6 +110,22 @@ export function TopBar() {
             </span>
           </IconButton>
         )}
+        {slot && (
+          <span
+            role="img"
+            aria-label={`${slot.name} has ${String(slot.stars)} stars`}
+            title={`${slot.name}'s stars`}
+            className="relative flex h-12 items-center"
+          >
+            <span
+              className="h-10 w-10 rounded-full border-4 border-white shadow"
+              style={{ background: slot.color }}
+            />
+            <span className="-ml-3 rounded-full bg-amber-300 px-2 py-0.5 font-display text-xl font-extrabold text-amber-950 shadow ring-2 ring-white">
+              ⭐ {slot.stars}
+            </span>
+          </span>
+        )}
         {saveTrouble && (
           <span role="status" className="rounded-full bg-red-500 px-2 py-1 text-xs font-bold text-white">
             {saveTrouble === 'offline' ? '📡 Not saved yet: trying again…' : "⚠️ Something couldn't be saved"}
@@ -116,7 +133,8 @@ export function TopBar() {
         )}
         <IconButton
           label="Courses"
-          tip="Courses: save this course, or load a saved or starter one"
+          caption="Courses"
+          tip="Courses: pick a course to play"
           align="end"
           onClick={() => {
             store.setState({ coursesOpen: true });
@@ -124,70 +142,10 @@ export function TopBar() {
         >
           🗺️
         </IconButton>
-        <IconButton
-          label="Brainlings"
-          tip="Your Brainlings: switch, hatch a new one, save or load"
-          align="end"
-          onClick={() => {
-            store.setState({ slotsOpen: true });
-          }}
-        >
-          <span className="h-8 w-8 rounded-full border-4 border-white" style={{ background: slot?.color }} />
-        </IconButton>
-        <IconButton
-          label="Turn view left"
-          tip="Turn the view. You can also drag with two fingers (or the right mouse button) to look around"
-          align="end"
-          onClick={() => {
-            store.setState({ view: rotateView(store.getState().view, 1) });
-          }}
-        >
-          ⟲
-        </IconButton>
-        <IconButton
-          label="Turn view right"
-          tip="Turn the view. You can also drag with two fingers (or the right mouse button) to look around"
-          align="end"
-          onClick={() => {
-            store.setState({ view: rotateView(store.getState().view, -1) });
-          }}
-        >
-          ⟳
-        </IconButton>
-        <IconButton
-          label={topView ? 'Back to the side view' : "Bird's-eye view"}
-          tip="Bird's-eye view: look straight down, like a map. Gaps in walls are easy to spot"
-          align="end"
-          active={topView}
-          onClick={() => {
-            store.setState({ view: toggleTopView(store.getState().view) });
-          }}
-        >
-          🦅
-        </IconButton>
-        <IconButton
-          label="Reset view"
-          tip="Reset the camera. Scroll or pinch to zoom; right-drag or two-finger drag to turn the view"
-          align="end"
-          onClick={() => {
-            store.setState({ view: DEFAULT_VIEW });
-          }}
-        >
-          🎥
-        </IconButton>
-        <IconButton
-          label={glow ? 'Hide brain glow' : 'Show brain glow'}
-          tip="Brain glow: see what your Brainling pays attention to in Try"
-          align="end"
-          active={glow}
-          onClick={() => {
-            store.setState({ glow: !glow });
-          }}
-        >
-          👁️
-        </IconButton>
+        <CameraMenu />
         <IconButton
           label={muted ? 'Sound on' : 'Mute'}
+          caption="Sound"
           tip={muted ? 'Turn sound on' : 'Turn sound off'}
           align="end"
           onClick={() => {
@@ -197,6 +155,86 @@ export function TopBar() {
           {muted ? '🔇' : '🔊'}
         </IconButton>
       </div>
+    </div>
+  );
+}
+
+/** One 🎥 button for the camera: a small menu to turn the view, look from above, or reset. */
+function CameraMenu() {
+  const { store } = useGame();
+  const [open, setOpen] = useState(false);
+  const topView = useUi((s) => isTopView(s.view));
+  const view = (fn: (v: View) => View) => {
+    store.setState({ view: fn(store.getState().view) });
+  };
+  return (
+    <div className="relative">
+      <IconButton
+        label="Camera"
+        caption="Camera"
+        tip="Camera: turn the view, look from above, or reset. Two fingers (or the right mouse button) also turn it"
+        align="end"
+        active={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        🎥
+      </IconButton>
+      {open && (
+        <div
+          role="menu"
+          aria-label="Camera"
+          className="absolute right-0 top-full z-[60] mt-2 flex gap-2 rounded-2xl bg-white/95 p-2 shadow-xl"
+        >
+          <IconButton
+            label="Turn view left"
+            caption="Turn"
+            tip="Turn the view left"
+            side="bottom"
+            onClick={() => {
+              view((v) => rotateView(v, 1));
+            }}
+          >
+            ⟲
+          </IconButton>
+          <IconButton
+            label="Turn view right"
+            caption="Turn"
+            tip="Turn the view right"
+            side="bottom"
+            onClick={() => {
+              view((v) => rotateView(v, -1));
+            }}
+          >
+            ⟳
+          </IconButton>
+          <IconButton
+            label={topView ? 'Back to the side view' : "Bird's-eye view"}
+            caption={topView ? 'Side' : 'Above'}
+            tip="Look straight down, like a map. Gaps in walls are easy to spot"
+            side="bottom"
+            active={topView}
+            onClick={() => {
+              view(toggleTopView);
+            }}
+          >
+            🦅
+          </IconButton>
+          <IconButton
+            label="Reset view"
+            caption="Reset"
+            tip="Back to the usual view"
+            side="bottom"
+            onClick={() => {
+              view(() => DEFAULT_VIEW);
+              setOpen(false);
+            }}
+          >
+            🎥
+          </IconButton>
+        </div>
+      )}
     </div>
   );
 }

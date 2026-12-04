@@ -12,7 +12,8 @@ const NOSE_COLOR = [1, 0.8, 0.2] as const;
  *  brightness following what the Brainling relied on (Try mode). */
 export function Rays() {
   const { game } = useGame();
-  const visible = useUi((s) => s.glow && s.mode === 'try');
+  // Always on in Try (the eye toggle is gone, #9): the glow is the window into its thinking.
+  const visible = useUi((s) => s.mode === 'try');
   const geometry = useMemo(() => {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(NUM_RAYS * 2 * 3), 3));

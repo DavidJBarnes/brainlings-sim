@@ -31,6 +31,9 @@ describe('View buttons', () => {
   it("turn the view and toggle the bird's-eye view", async () => {
     const h = await makeHandle();
     render(withGame(h, <TopBar />));
+    // One Camera button holds them all.
+    expect(screen.queryByRole('button', { name: 'Turn view left' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Camera' }));
     fireEvent.click(screen.getByRole('button', { name: 'Turn view left' }));
     expect(h.store.getState().view.yaw).toBeCloseTo(ROTATE_STEP);
     fireEvent.click(screen.getByRole('button', { name: 'Turn view right' }));
@@ -40,5 +43,7 @@ describe('View buttons', () => {
     expect(isTopView(h.store.getState().view)).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Back to the side view' }));
     expect(isTopView(h.store.getState().view)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera' }));
+    expect(screen.queryByRole('menu', { name: 'Camera' })).toBeNull();
   });
 });
