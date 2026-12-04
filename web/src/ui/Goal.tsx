@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
 import { useGame, useUi } from '../scene/GameContext';
+import type { Goal } from '../sim/types';
+import { checkCourse, warningText } from '../state/courseCheck';
 import {
   DEFAULT_GOAL,
   cycleDoor,
@@ -162,6 +165,7 @@ export function GoalReview() {
             Nothing landed on a home. Drive a ball onto a home pad, then press ✅.
           </p>
         )}
+        {goal && <Warnings goal={goal} />}
         <div className="flex flex-col items-center gap-2">
           {goal && (
             <button
@@ -198,6 +202,63 @@ export function GoalReview() {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The course check's messages for `goal` on the current course (nothing when all is well). */
+function Warnings({ goal }: { goal: Goal | undefined }) {
+  const world = useUi((s) => s.world);
+  const warnings = useMemo(() => checkCourse(world, goal), [world, goal]);
+  if (warnings.length === 0) return null;
+  return (
+    <ul aria-label="Things to check" className="mb-3 flex flex-col gap-2">
+      {warnings.map((w, i) => (
+        <li key={i} className="rounded-2xl bg-amber-50 p-2 text-sm font-bold text-amber-900">
+          ⚠️ {warningText(w)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** In Build, for a course with its own goal: a chip saying whether the goal can work as built, which
+ *  opens the course check's messages (and shows any way around a door on the arena). */
+export function CourseCheck() {
+  const { store } = useGame();
+  const building = useUi((s) => s.mode === 'build');
+  const world = useUi((s) => s.world);
+  const open = useUi((s) => s.checkOpen);
+  const warnings = useMemo(() => (world.goal ? checkCourse(world) : []), [world]);
+  if (!building || !world.goal) return null;
+  const toggle = () => {
+    store.setState({ checkOpen: !open });
+  };
+  if (warnings.length === 0) {
+    return (
+      <p className="pointer-events-none ml-3 mt-1 inline-block rounded-full bg-emerald-100/90 px-3 py-1 text-sm font-bold text-emerald-900 shadow">
+        ✅ This goal can work
+      </p>
+    );
+  }
+  return (
+    <div className="pointer-events-auto ml-3 mt-1 max-w-sm">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="rounded-full bg-amber-300 px-3 py-1 text-sm font-extrabold text-amber-950 shadow active:scale-95"
+        onClick={toggle}
+      >
+        ⚠️ {warnings.length === 1 ? '1 thing to check' : `${warnings.length} things to check`}
+      </button>
+      {open && (
+        <div className="mt-2 rounded-2xl bg-white/95 p-3 shadow-xl">
+          <Warnings goal={world.goal} />
+          <button type="button" className="text-sm font-bold text-sky-700 underline" onClick={toggle}>
+            Got it
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
 import { ControlsFooter } from './ui/ControlsFooter';
 import { CoursePanel } from './ui/CoursePanel';
-import { GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
+import { CourseCheck, GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
 import { Confetti, Thinking } from './ui/Overlays';
 import { NewCourseDialog } from './ui/NewCourse';
 import { Notice } from './ui/Notice';
@@ -26,6 +26,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
           <div>
             <TopBar />
             <GoalChip />
+            <CourseCheck />
             <Thinking />
           </div>
           <div className="flex flex-col items-center">

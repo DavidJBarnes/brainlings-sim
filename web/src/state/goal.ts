@@ -32,8 +32,8 @@ export const DEFAULT_GOAL: Goal = {
   rules: [{ when: [{ type: 'ball_on_pad', colour: 'red', symbol: 'star' }], then: { type: 'complete' } }],
 };
 
-const colourOf = (c: Colour) => COLOURS.find((x) => x.colour === c) ?? { icon: '⚪', label: c };
-const symbolOf = (s: PadSymbol) => SYMBOLS.find((x) => x.symbol === s) ?? { icon: '⬜', label: s };
+export const colourOf = (c: Colour) => COLOURS.find((x) => x.colour === c) ?? { icon: '⚪', label: c };
+export const symbolOf = (s: PadSymbol) => SYMBOLS.find((x) => x.symbol === s) ?? { icon: '⬜', label: s };
 
 /** "🔵 Blue ball on the 🌙 Moon home". */
 export function describeCondition(c: Condition): string {

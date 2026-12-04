@@ -385,3 +385,14 @@ fn demonstrating_a_new_goal_ignores_the_old_one() {
     s.stop_recording();
     assert!(s.world_json().contains("\"goal\""), "the course keeps its goal");
 }
+
+#[test]
+fn check_course_reports_goal_problems_as_json() {
+    // An empty field with the default goal: no red ball, no star pad.
+    let empty = r#"{"objects":[],"brainling":{"x":10,"z":10,"heading":0,"holding":null,"last_action":"wait"},"avatar":{"x":3,"z":17,"heading":0},"next_id":1}"#;
+    assert_eq!(
+        brainlings_sim::check_course(empty).unwrap(),
+        r#"[{"kind":"missing","step":0,"need":{"type":"ball","colour":"red"}},{"kind":"missing","step":0,"need":{"type":"pad","symbol":"star"}}]"#
+    );
+    assert!(brainlings_sim::check_course("{").is_err());
+}
