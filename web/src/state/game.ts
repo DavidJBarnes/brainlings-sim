@@ -479,12 +479,14 @@ export class Game {
   saveCourse(name: string): void {
     const clean = name.trim().slice(0, MAX_COURSE_NAME);
     if (!clean) return;
-    const same = this.s.courses.find((c) => c.name === clean);
+    // Saving under a sibling's course name makes this kid's own course (theirs isn't touched).
+    const same = this.s.courses.find((c) => c.name === clean && c.mine !== false);
     const course: Course = {
       id: same?.id ?? `${this.d.nowIso()}-${Math.floor(this.d.random() * 1e9)}`,
       name: clean,
       layout: this.s.layout,
       savedAt: this.d.nowIso(),
+      mine: true,
     };
     const courses = same
       ? this.s.courses.map((c) => (c.id === same.id ? course : c))
@@ -536,14 +538,14 @@ export class Game {
   /** Renames a saved course. */
   renameCourse(id: string, name: string): void {
     const clean = name.trim().slice(0, MAX_COURSE_NAME);
-    if (!clean || !this.s.courses.some((c) => c.id === id)) return;
+    if (!clean || !this.s.courses.some((c) => c.id === id && c.mine !== false)) return;
     this.d.store.setState({ courses: this.s.courses.map((c) => (c.id === id ? { ...c, name: clean } : c)) });
     this.log('course_rename', { name: clean });
   }
 
   /** Deletes a saved course. */
   deleteCourse(id: string): void {
-    if (!this.s.courses.some((c) => c.id === id)) return;
+    if (!this.s.courses.some((c) => c.id === id && c.mine !== false)) return;
     this.d.store.setState({ courses: this.s.courses.filter((c) => c.id !== id) });
     this.log('course_delete');
   }

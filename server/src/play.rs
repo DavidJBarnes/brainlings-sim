@@ -362,10 +362,29 @@ fn course_body(id: Uuid, c: StoredCourse) -> CourseBody {
     }
 }
 
+/// A course in the family library: who made it, and whether it's the playing kid's own (only the
+/// kid who made a course can rename or delete it).
 #[derive(Debug, Serialize)]
 struct CourseSummary {
     id: Uuid,
     name: String,
+    by: String,
+    mine: bool,
+}
+
+/// True when the playing kid may load course `id`: any library course in their family, or their own
+/// arena course.
+async fn can_load(db: &PgPool, profile: Uuid, id: Uuid) -> StoreResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM courses c JOIN profiles p ON p.id = c.profile_id
+                         WHERE c.id = $1
+                           AND p.family_id = (SELECT family_id FROM profiles WHERE id = $2)
+                           AND (c.in_library OR c.profile_id = $2))",
+    )
+    .bind(id)
+    .bind(profile)
+    .fetch_one(db)
+    .await?)
 }
 
 async fn list_courses(
@@ -373,8 +392,12 @@ async fn list_courses(
     jar: CookieJar,
 ) -> ApiResult<Json<Vec<CourseSummary>>> {
     let profile = playing(&state, &jar).await?;
+    // The whole family's library (#146).
     let rows = sqlx::query(
-        "SELECT id, name FROM courses WHERE profile_id = $1 AND in_library ORDER BY created_at, id",
+        "SELECT c.id, c.name, p.name AS by, c.profile_id = $1 AS mine
+         FROM courses c JOIN profiles p ON p.id = c.profile_id
+         WHERE c.in_library AND p.family_id = (SELECT family_id FROM profiles WHERE id = $1)
+         ORDER BY c.created_at, c.id",
     )
     .bind(profile)
     .fetch_all(&state.db)
@@ -385,6 +408,8 @@ async fn list_courses(
             .map(|r| CourseSummary {
                 id: r.get("id"),
                 name: r.get("name"),
+                by: r.get("by"),
+                mine: r.get("mine"),
             })
             .collect(),
     ))
@@ -409,7 +434,7 @@ async fn get_course(
     UrlPath(id): UrlPath<Uuid>,
 ) -> ApiResult<Json<CourseBody>> {
     let profile = playing(&state, &jar).await?;
-    if !owns(&state.db, "courses", profile, id).await? {
+    if !can_load(&state.db, profile, id).await? {
         return Err(not_found());
     }
     let c = store::load_course(&state.db, id)

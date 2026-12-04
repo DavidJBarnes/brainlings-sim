@@ -55,10 +55,13 @@ function CourseRow({ course, starter }: { course: Course; starter: boolean }) {
             {course.name}
           </p>
         )}
+        {course.mine === false && course.by && (
+          <p className="text-xs font-bold text-sky-700">by {course.by}</p>
+        )}
         <p className="text-sm text-slate-600">🎯 {goalOf(course.layout)}</p>
         {error && <p className="text-sm font-bold text-red-600">This course can’t be loaded.</p>}
       </div>
-      {!starter && !editing && (
+      {!starter && course.mine !== false && !editing && (
         <>
           <button
             type="button"

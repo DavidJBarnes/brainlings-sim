@@ -9,6 +9,10 @@ export const CourseSchema = z.object({
   name: z.string().min(1).max(MAX_COURSE_NAME),
   layout: z.string(),
   savedAt: z.string(),
+  /** Who in the family made it (courses from the account; #146). */
+  by: z.string().optional(),
+  /** False when another kid in the family made it: only the maker can rename or delete a course. */
+  mine: z.boolean().optional(),
 });
 /** A saved course. */
 export type Course = z.infer<typeof CourseSchema>;
