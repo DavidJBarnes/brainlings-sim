@@ -109,6 +109,17 @@ export function ActionBar() {
           ))}
           <span className="mx-1 w-px self-stretch bg-white/60" aria-hidden />
           <IconButton
+            label="New course"
+            caption="New"
+            tip="New course: start again from an empty field"
+            side="top"
+            onClick={() => {
+              game.askNewCourse();
+            }}
+          >
+            🆕
+          </IconButton>
+          <IconButton
             label="Set goal"
             caption="Set goal"
             tip="Set goal: show your Brainling what it should do on this course"
@@ -127,7 +138,8 @@ export function ActionBar() {
     return (
       <div className="flex items-center gap-2">
         <p className="rounded-2xl bg-white/90 px-3 py-2 text-center text-sm font-bold text-sky-900 shadow">
-          🎯 Show the goal: drive and put the balls where they belong
+          🎯 Show the goal: drive and put the balls where they belong. A ball on a home pad opens the nearest
+          door.
         </p>
         <IconButton
           label="That's the goal"

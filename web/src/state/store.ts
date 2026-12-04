@@ -65,6 +65,8 @@ export interface UiState {
   courses: Course[];
   /** The course library is open. */
   coursesOpen: boolean;
+  /** The "start a new course?" question is open (the arena has unsaved changes). */
+  newCourseOpen: boolean;
   /** The kid is demonstrating the course's goal (in Teach). */
   goalSetting: boolean;
   /** How many goal steps are done right now (Teach and Try). */
@@ -121,6 +123,7 @@ export function createAppStore(
     recording: false,
     courses: [],
     coursesOpen: false,
+    newCourseOpen: false,
     goalSetting: false,
     goalProgress: 0,
     needsGoal: false,

@@ -33,9 +33,16 @@ describe('Set goal controls', () => {
   it('shows the course goal as a chip', async () => {
     const h = await makeHandle();
     render(withGame(h, <GoalChip />));
+    // A course without its own goal says so while building (only).
+    expect(screen.getByLabelText('Course goal').textContent).toBe(
+      '🎯 🔴→⭐ 🏆 (default goal: tap 🎯 Set goal to change it)',
+    );
+    act(() => {
+      h.store.setState({ mode: 'teach' });
+    });
     expect(screen.getByLabelText('Course goal').textContent).toBe('🎯 🔴→⭐ 🏆');
     act(() => {
-      h.store.setState({ world: { ...h.store.getState().world, goal } });
+      h.store.setState({ mode: 'build', world: { ...h.store.getState().world, goal } });
     });
     expect(screen.getByLabelText('Course goal').textContent).toBe('🎯 🔴→⭐ 🚪 · 🔵→🌙 🏆');
   });

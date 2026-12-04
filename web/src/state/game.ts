@@ -15,7 +15,7 @@ import {
 } from '../sim/types';
 import { exportSlot, type Slot } from '../storage/brainlingFile';
 import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
-import { courseGoal, goalPossible } from './goal';
+import { courseGoal, courseKey, goalPossible } from './goal';
 import { Reactions } from './reactions';
 import type { AppStore, TryResult } from './store';
 
@@ -23,6 +23,13 @@ import type { AppStore, TryResult } from './store';
 export const TICK_MS = 100;
 /** Default Try time limit in ticks (60 s); courses can change it. */
 export const TRY_TICKS = 600;
+/** A blank course: an empty field with the Brainling in the middle, the kid's avatar, and no goal. */
+export const BLANK_COURSE = JSON.stringify({
+  objects: [],
+  brainling: { x: 10, z: 10, heading: 0, holding: null, last_action: 'wait' },
+  avatar: { x: 3, z: 17, heading: 0 },
+  next_id: 1,
+});
 /** The countdown ticks audibly during the last 5 seconds. */
 export const TICK_SOUND_FROM = 50;
 /** Ticks without kid input before control returns to the Brainling (1.5 s). */
@@ -458,6 +465,30 @@ export class Game {
     this.d.store.setState({ coursesOpen: false });
     this.log('course_load', { name: course.name, starter: id.startsWith('starter-') });
     return true;
+  }
+
+  /** True when the arena is blank or matches a saved or starter course, so starting a new one
+   *  loses nothing. */
+  arenaSaved(): boolean {
+    const key = courseKey(this.s.layout);
+    return [BLANK_COURSE, ...STARTERS.map((c) => c.layout), ...this.s.courses.map((c) => c.layout)].some(
+      (layout) => courseKey(layout) === key,
+    );
+  }
+
+  /** Clears the arena to a blank course (in Build): no objects, no goal, the default time limit. */
+  newCourse(): void {
+    this.setMode('build');
+    this.d.session.load_world(BLANK_COURSE);
+    this.refreshWorld(true);
+    this.d.store.setState({ tryLimit: TRY_TICKS, coursesOpen: false, newCourseOpen: false });
+    this.log('course_new');
+  }
+
+  /** The 🆕 button: a new course right away when nothing would be lost, otherwise ask first. */
+  askNewCourse(): void {
+    if (this.arenaSaved()) this.newCourse();
+    else this.d.store.setState({ newCourseOpen: true, coursesOpen: false });
   }
 
   /** Renames a saved course. */

@@ -13,6 +13,8 @@ const LINK = 'text-sm font-bold text-sky-700 underline';
 /** The course's goal at a glance, under the logo. */
 export function GoalChip() {
   const goal = useUi((s) => s.world.goal ?? DEFAULT_GOAL);
+  const own = useUi((s) => s.world.goal !== undefined);
+  const building = useUi((s) => s.mode === 'build');
   const progress = useUi((s) => s.goalProgress);
   return (
     <div
@@ -28,6 +30,7 @@ export function GoalChip() {
           {goalIcons({ rules: [rule] })}
         </span>
       ))}
+      {!own && building && <span className="font-normal"> (default goal: tap 🎯 Set goal to change it)</span>}
     </div>
   );
 }

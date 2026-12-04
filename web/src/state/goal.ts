@@ -1,4 +1,12 @@
-import type { Colour, Condition, Goal, PadSymbol, Rule, World } from '../sim/types';
+import {
+  parseWorld,
+  type Colour,
+  type Condition,
+  type Goal,
+  type PadSymbol,
+  type Rule,
+  type World,
+} from '../sim/types';
 
 /** Ball colours with their icon and name, in palette order. */
 export const COLOURS: { colour: Colour; icon: string; label: string }[] = [
@@ -47,6 +55,18 @@ export function goalIcons(goal: Goal): string {
 /** The course's goal, or the default when none was set. */
 export function courseGoal(world: World): Goal {
   return world.goal ?? DEFAULT_GOAL;
+}
+
+/** What makes a course the course: its objects and goal (not where the characters stand, nor
+ *  how the JSON is spelled). `null` when the layout can't be read. */
+export function courseKey(layout: string): string | null {
+  try {
+    const w = parseWorld(layout);
+    const objects = w.objects.map((o) => [o.kind, o.x, o.z, o.colour, o.symbol].join(':')).sort();
+    return JSON.stringify({ objects, goal: w.goal?.rules ?? null });
+  } catch {
+    return null;
+  }
 }
 
 /** True when the course has a ball and a home pad for every condition of its goal. */
