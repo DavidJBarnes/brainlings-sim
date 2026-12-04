@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { Color, Object3D, type InstancedMesh } from 'three';
 import { ARENA } from '../sim/types';
@@ -27,7 +27,30 @@ const TILE_B = new Color('#8bd86b');
 export function Arena() {
   const { game } = useGame();
   const mode = useUi((s) => s.mode);
+  const palette = useUi((s) => s.palette);
   const tiles = useRef<InstancedMesh>(null);
+  // Wall tool: press and drag draws (or erases) walls. Nothing changes until the pointer moves to
+  // another cell or lifts (a tap), so a second finger (turning the view) can cancel it.
+  const stroke = useRef<{ id: number; start: [number, number]; started: boolean } | null>(null);
+  const pointers = useRef(new Set<number>());
+  const painting = mode === 'build' && palette === 'wall';
+
+  useEffect(() => {
+    const up = (e: PointerEvent) => {
+      pointers.current.delete(e.pointerId);
+      const s = stroke.current;
+      if (!s || s.id !== e.pointerId) return;
+      stroke.current = null;
+      if (s.started) game.paintEnd();
+      else if (e.type === 'pointerup') game.tapCell(s.start[0], s.start[1]);
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [game]);
 
   useLayoutEffect(() => {
     const mesh = tiles.current;
@@ -44,8 +67,39 @@ export function Arena() {
     mesh.instanceMatrix.needsUpdate = true;
   }, []);
 
+  const cellOf = (e: ThreeEvent<PointerEvent>): [number, number] => {
+    const [x, z] = fromThree(e.point.x, e.point.z);
+    return [Math.floor(x), Math.floor(z)];
+  };
+
+  const onDown = (e: ThreeEvent<PointerEvent>) => {
+    pointers.current.add(e.pointerId);
+    if (pointers.current.size > 1) {
+      // A second finger: it's a pinch or a turn, not drawing.
+      if (stroke.current?.started) game.paintEnd();
+      stroke.current = null;
+      return;
+    }
+    if (!painting || e.button !== 0) return;
+    e.stopPropagation();
+    stroke.current = { id: e.pointerId, start: cellOf(e), started: false };
+  };
+
+  const onMove = (e: ThreeEvent<PointerEvent>) => {
+    const s = stroke.current;
+    if (!s || s.id !== e.pointerId) return;
+    const [cx, cz] = cellOf(e);
+    if (!s.started) {
+      if (cx === s.start[0] && cz === s.start[1]) return;
+      s.started = true;
+      game.paintStart(s.start[0], s.start[1]);
+    }
+    game.paintTo(cx, cz);
+  };
+
   const onTap = (e: ThreeEvent<MouseEvent>) => {
-    if (mode !== 'build' || e.delta > TAP_SLOP) return;
+    // The Wall tool handles its own taps (as one-cell strokes).
+    if (mode !== 'build' || painting || e.delta > TAP_SLOP) return;
     e.stopPropagation();
     const [x, z] = fromThree(e.point.x, e.point.z);
     game.tapCell(Math.floor(x), Math.floor(z));
@@ -58,6 +112,8 @@ export function Arena() {
         args={[undefined, undefined, ARENA * ARENA]}
         receiveShadow
         onClick={onTap}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
         name="ground"
       >
         <boxGeometry args={[1, 0.5, 1]} />
