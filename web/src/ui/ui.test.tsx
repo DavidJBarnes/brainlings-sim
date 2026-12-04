@@ -16,25 +16,26 @@ const mount = (h: Handle, node: React.ReactNode) => render(withGame(h, node));
 const file = (text: string) => new File([text], 'x.brainling', { type: 'application/json' });
 
 describe('TopBar', () => {
-  it('switches modes and toggles glow, mute and slots', async () => {
+  it('switches modes, shows the stars, toggles mute and resets the camera', async () => {
     const h = await makeHandle();
     mount(h, <TopBar />);
     fireEvent.click(screen.getByRole('button', { name: 'Teach' }));
     expect(h.store.getState().mode).toBe('teach');
     expect(screen.getByRole('button', { name: 'Teach' }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'Hide brain glow' }));
-    expect(h.store.getState().glow).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Show brain glow' }));
+    // No brain-glow toggle (#9) and no Brainlings (hatch/switch) button: the stars instead.
+    expect(screen.queryByRole('button', { name: /brain glow/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Brainlings' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'Blip has 0 stars' }).textContent).toBe('⭐ 0');
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(h.store.getState().muted).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sound on' }));
     act(() => {
       h.store.setState({ view: { yaw: 1, pitch: 1, zoom: 0.5 } });
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Camera' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
     expect(h.store.getState().view.zoom).toBe(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Brainlings' }));
-    expect(h.store.getState().slotsOpen).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Camera' })).toBeNull(); // reset closes the menu
     expect(screen.queryByRole('status')).toBeNull();
     act(() => {
       h.store.setState({ saveTrouble: 'offline' });
