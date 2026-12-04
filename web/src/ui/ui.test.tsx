@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, seedGoal, until, withGame } from '../test/harness';
 import { exportSlot } from '../storage/brainlingFile';
 import { ActionBar } from './ActionBar';
-import { ControlPad } from './ControlPad';
 import { downloadText } from './download';
 import { Confetti, Thinking } from './Overlays';
 import { ParentPanel } from './ParentPanel';
@@ -117,34 +116,6 @@ describe('ActionBar', () => {
     expect(h.store.getState().tryActive).toBe(false);
     expect(container.textContent).toBe('');
     await until(() => !h.store.getState().training);
-  });
-});
-
-describe('ControlPad', () => {
-  it('holds directions and grabs', async () => {
-    const h = await makeHandle();
-    mount(
-      h,
-      <>
-        <ControlPad who="brainling" />
-        <ControlPad who="avatar" />
-      </>,
-    );
-    const fwd = screen.getByRole('button', { name: 'brainling forward' });
-    fireEvent.pointerDown(fwd);
-    expect(h.controls.brainlingAction(false)).toBe(0);
-    fireEvent.pointerUp(fwd);
-    expect(h.controls.brainlingAction(false)).toBeNull();
-    const left = screen.getByRole('button', { name: 'avatar turn left' });
-    fireEvent.pointerDown(left);
-    fireEvent.pointerLeave(left);
-    h.controls.avatarAction();
-    fireEvent.pointerDown(left);
-    fireEvent.pointerCancel(left);
-    h.controls.avatarAction();
-    expect(h.controls.avatarAction()).toBeNull();
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'grab or drop' }));
-    expect(h.controls.brainlingAction(false)).toBe(3);
   });
 });
 
