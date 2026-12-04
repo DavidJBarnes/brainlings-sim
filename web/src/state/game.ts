@@ -265,7 +265,8 @@ export class Game {
     const kid = this.d.controls.brainlingAction(this.curr.holding !== null, (x, y) =>
       stickAction(x, y, this.s.view.yaw, this.curr.brainling.heading),
     );
-    const avatar = this.d.controls.avatarAction();
+    // The kid's avatar is out of play (#145): it never moves.
+    const avatar = null;
     let r: TickLike;
     if (mode === 'teach') {
       if (!recording && kid !== null) this.startRecording();

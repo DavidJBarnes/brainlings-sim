@@ -107,7 +107,8 @@ pub fn trajectory_hash(seed: u32) -> u64 {
 }
 
 /// The trajectory hash shared by the native and WASM determinism tests.
-pub const EXPECTED_HASH: u64 = 0x95a1_9675_5593_f9d0;
+// #145: the kid's avatar left play (no longer blocks, is seen or is shuffled).
+pub const EXPECTED_HASH: u64 = 0x87cd_05a6_a67c_c448;
 
 /// Playtest course A: home in a pocket behind a wall row, ball in a corridor between walls.
 pub const WALLED_ARENA: &str = r#"{"objects":[

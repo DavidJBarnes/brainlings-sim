@@ -452,11 +452,8 @@ impl World {
             .iter()
             .filter(|o| o.solid())
             .any(|o| me.overlaps(&object_shape(o)));
-        let other = match body {
-            Body::Brainling => self.avatar.shape(),
-            Body::Avatar => self.brainling.shape(),
-        };
-        solid || me.overlaps(&other)
+        // The kid's avatar is out of play (#145): it never blocks the Brainling.
+        solid || (body == Body::Avatar && me.overlaps(&self.brainling.shape()))
     }
 
     /// Where a body moving from (ox, oz) toward (x, z) ends up: the full step when it is free,
@@ -475,12 +472,12 @@ impl World {
             .find(|&(px, pz)| !self.blocked(px, pz, BODY_RADIUS, body))
     }
 
-    /// Returns true when a loose ball could rest at (x, z) without overlapping
-    /// solids, other balls or the avatar.
+    /// Returns true when a loose ball could rest at (x, z) without overlapping solids or other
+    /// balls.
     #[must_use]
     pub fn ball_spot_free(&self, x: f32, z: f32, ignore: u32) -> bool {
         let me = Shape::Circle { x, z, r: BALL_RADIUS };
-        if !me.inside_arena() || me.overlaps(&self.avatar.shape()) {
+        if !me.inside_arena() {
             return false;
         }
         !self
@@ -508,9 +505,10 @@ impl World {
     }
 
     /// Like [`World::cast`], also returning the id of the object hit (none for the arena
-    /// boundary, the avatar, or nothing).
+    /// boundary, or nothing). Which body is looking no longer matters: it only used to hide the
+    /// avatar from itself, and the avatar is out of play (#145).
     #[must_use]
-    pub fn cast_object(&self, ox: f32, oz: f32, angle: f32, max: f32, body: Body) -> (HitClass, f32, Option<u32>) {
+    pub fn cast_object(&self, ox: f32, oz: f32, angle: f32, max: f32, _body: Body) -> (HitClass, f32, Option<u32>) {
         let dx = libm::cosf(angle);
         let dz = libm::sinf(angle);
         let mut best = (HitClass::Wall, boundary_distance(ox, oz, dx, dz), None);
@@ -537,13 +535,8 @@ impl World {
                 }
             }
         }
-        if body == Body::Brainling {
-            consider(
-                HitClass::Avatar,
-                ray_circle(ox, oz, dx, dz, self.avatar.x, self.avatar.z, BODY_RADIUS),
-                None,
-            );
-        }
+        // The avatar is out of play (#145): the Brainling never sees it (its class stays in the
+        // senses, always empty, so trained brains keep their shape).
         if best.1 > max {
             (HitClass::None, max, None)
         } else {
@@ -590,12 +583,8 @@ impl World {
 
     /// Checks whether a body may be placed at `shape` (inside, not on solids/balls/other body).
     fn body_spot_ok(&self, shape: &Shape, body: Body) -> bool {
-        let other = match body {
-            Body::Brainling => self.avatar.shape(),
-            Body::Avatar => self.brainling.shape(),
-        };
         shape.inside_arena()
-            && !shape.overlaps(&other)
+            && !(body == Body::Avatar && shape.overlaps(&self.brainling.shape()))
             && !self
                 .objects
                 .iter()
@@ -637,9 +626,7 @@ impl World {
         if self.objects.iter().any(|o| conflicts(&candidate, o)) {
             return Err("object would overlap another object".into());
         }
-        if kind != ObjectKind::HomePad
-            && (shape.overlaps(&self.brainling.shape()) || shape.overlaps(&self.avatar.shape()))
-        {
+        if kind != ObjectKind::HomePad && shape.overlaps(&self.brainling.shape()) {
             return Err("object would overlap a character".into());
         }
         self.objects.push(candidate);
@@ -708,15 +695,6 @@ impl World {
             }
         }
         for _ in 0..SHUFFLE_ATTEMPTS {
-            let x = self.avatar.x + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
-            let z = self.avatar.z + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
-            if self.body_spot_ok(&Shape::Circle { x, z, r: BODY_RADIUS }, Body::Avatar) {
-                self.avatar.x = x;
-                self.avatar.z = z;
-                break;
-            }
-        }
-        for _ in 0..SHUFFLE_ATTEMPTS {
             let x = self.brainling.x + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
             let z = self.brainling.z + rng.range(-SHUFFLE_OFFSET, SHUFFLE_OFFSET);
             if self.body_spot_ok(&Shape::Circle { x, z, r: BODY_RADIUS }, Body::Brainling) {
@@ -737,8 +715,7 @@ impl World {
                 .objects
                 .iter()
                 .any(|o| o.id != candidate.id && conflicts(candidate, o))
-            && (candidate.kind == ObjectKind::HomePad
-                || (!shape.overlaps(&self.brainling.shape()) && !shape.overlaps(&self.avatar.shape())))
+            && (candidate.kind == ObjectKind::HomePad || !shape.overlaps(&self.brainling.shape()))
     }
 }
 
@@ -1061,6 +1038,7 @@ mod tests {
             .is_err(),
             "brainling"
         );
+        // The avatar is out of play (#145): things can go where it stands.
         assert!(
             w.edit(&EditOp::Place {
                 kind: ObjectKind::Wall,
@@ -1069,7 +1047,7 @@ mod tests {
                 colour: Colour::Red,
                 symbol: Symbol::Star
             })
-            .is_err(),
+            .is_ok(),
             "avatar"
         );
         // Home pad may sit under a character.
@@ -1155,7 +1133,11 @@ mod tests {
             (ObjectKind::Ball, 12, 12),
         ]);
         assert!(w.edit(&EditOp::MoveBrainling { x: 5.5, z: 5.5 }).is_err());
-        assert!(w.edit(&EditOp::MoveBrainling { x: 3.0, z: 17.0 }).is_err());
+        assert!(
+            w.edit(&EditOp::MoveBrainling { x: 3.0, z: 17.0 }).is_ok(),
+            "the avatar is out of play"
+        );
+        w.edit(&EditOp::MoveBrainling { x: 10.0, z: 10.0 }).unwrap();
         assert!(w.edit(&EditOp::MoveBrainling { x: 12.5, z: 12.5 }).is_err());
         w.edit(&EditOp::MoveBrainling { x: 8.5, z: 8.5 }).unwrap();
         assert!((w.brainling.x - 8.5).abs() < 1e-6);
@@ -1193,7 +1175,10 @@ mod tests {
             "balls are not solid"
         );
         assert!(w.blocked(0.1, 5.0, BODY_RADIUS, Body::Brainling));
-        assert!(w.blocked(3.0, 17.0, BODY_RADIUS, Body::Brainling));
+        assert!(
+            !w.blocked(3.0, 17.0, BODY_RADIUS, Body::Brainling),
+            "the avatar never blocks"
+        );
         assert!(w.blocked(10.0, 10.0, BODY_RADIUS, Body::Avatar));
         assert!(!w.blocked(15.0, 15.0, BODY_RADIUS, Body::Avatar));
     }
@@ -1205,7 +1190,7 @@ mod tests {
         assert!(!w.ball_spot_free(12.6, 12.5, 0));
         assert!(w.ball_spot_free(12.6, 12.5, 2));
         assert!(!w.ball_spot_free(0.1, 12.5, 0));
-        assert!(!w.ball_spot_free(3.0, 17.0, 0));
+        assert!(w.ball_spot_free(3.0, 17.0, 0), "the avatar is out of play");
         assert!(w.ball_spot_free(15.0, 15.0, 0));
     }
 
@@ -1265,14 +1250,14 @@ mod tests {
     }
 
     #[test]
-    fn rays_see_avatar_and_boundary() {
+    fn rays_never_see_the_avatar_but_see_the_boundary() {
         let mut w = World::default();
         w.avatar.x = 10.0;
         w.avatar.z = 15.0;
         let half_pi = std::f32::consts::FRAC_PI_2;
-        let (c, d) = w.cast(10.0, 10.0, half_pi, 10.0, Body::Brainling);
-        assert_eq!(c, HitClass::Avatar);
-        assert!((d - 4.6).abs() < 1e-4);
+        // The Brainling looks straight through where the avatar stands, to the arena edge.
+        let (c, _) = w.cast(10.0, 10.0, half_pi, 10.0, Body::Brainling);
+        assert_eq!(c, HitClass::Wall);
         let (c, _) = w.cast(10.0, 15.0, half_pi, 10.0, Body::Avatar);
         assert_eq!(c, HitClass::Wall);
         let (c, d) = w.cast(1.0, 1.0, std::f32::consts::PI * 1.25, 10.0, Body::Avatar);
@@ -1402,7 +1387,7 @@ mod tests {
             assert_ne!((a.x, a.z), (b.x, b.z));
         }
         assert!((w.brainling.heading - base.brainling.heading).abs() <= SHUFFLE_HEADING);
-        assert_ne!(w.avatar, base.avatar);
+        assert_eq!(w.avatar, base.avatar, "the avatar is out of play: it isn't shuffled");
         w.validate().unwrap();
     }
 

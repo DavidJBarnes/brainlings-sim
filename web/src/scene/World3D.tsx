@@ -3,7 +3,6 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
 import { Arena } from './Arena';
-import { Avatar } from './Avatar';
 import { Brainling } from './Brainling';
 import { lerpPose, toThree } from './coords';
 import { useGame } from './GameContext';
@@ -103,7 +102,6 @@ export function World3D({ hooks = {} }: { hooks?: DebugHooks }) {
       <Arena />
       <Objects />
       <Brainling />
-      <Avatar />
       <Rays />
       <CheckPath />
     </>

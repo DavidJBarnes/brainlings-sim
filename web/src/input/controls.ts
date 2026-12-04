@@ -3,16 +3,13 @@ import { Action } from '../sim/types';
 /** Directional input from a pad or keys. */
 export type Dir = 'forward' | 'left' | 'right';
 
-/** Which character an input drives. */
-export type Who = 'brainling' | 'avatar';
+/** Which character an input drives (only the Brainling: the kid's avatar left play, #145). */
+export type Who = 'brainling';
 
 const KEYMAP: Record<string, [Who, Dir]> = {
   ArrowUp: ['brainling', 'forward'],
   ArrowLeft: ['brainling', 'left'],
   ArrowRight: ['brainling', 'right'],
-  KeyW: ['avatar', 'forward'],
-  KeyA: ['avatar', 'left'],
-  KeyD: ['avatar', 'right'],
 };
 
 const DIR_ACTION: Record<Dir, number> = {
@@ -24,9 +21,9 @@ const DIR_ACTION: Record<Dir, number> = {
 /** Collects keyboard and touch-pad input and turns it into per-tick actions. */
 export class Controls {
   /** Held directions per character, most recent last. */
-  private readonly held: Record<Who, Dir[]> = { brainling: [], avatar: [] };
+  private readonly held: Record<Who, Dir[]> = { brainling: [] };
   /** Directions pressed since the last tick (so quick taps are never lost). */
-  private readonly tapped: Record<Who, Dir | null> = { brainling: null, avatar: null };
+  private readonly tapped: Record<Who, Dir | null> = { brainling: null };
   private grabQueued = false;
   /** The on-screen joystick's direction (screen right, down; at least the dead zone), or null. */
   private stick: { x: number; y: number } | null = null;
@@ -57,9 +54,7 @@ export class Controls {
   /** Releases everything (e.g. on window blur). */
   reset(): void {
     this.held.brainling = [];
-    this.held.avatar = [];
     this.tapped.brainling = null;
-    this.tapped.avatar = null;
     this.grabQueued = false;
     this.stick = null;
   }
@@ -75,11 +70,6 @@ export class Controls {
     const key = this.take('brainling');
     if (key !== null || !this.stick || !steer) return key;
     return steer(this.stick.x, this.stick.y);
-  }
-
-  /** Consumes this tick's avatar action, or null. */
-  avatarAction(): number | null {
-    return this.take('avatar');
   }
 
   /** Returns the most recent held (or tapped) direction as an action. */
