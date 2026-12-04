@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { Mode } from '../sim/types';
 import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
-import { DEFAULT_VIEW } from '../scene/view';
+import { DEFAULT_VIEW, isTopView, rotateView, toggleTopView } from '../scene/view';
 import { IconButton } from './IconButton';
 
 const MODES: { mode: Mode; icon: string; label: string; tip: string }[] = [
@@ -52,6 +52,7 @@ export function TopBar() {
   const muted = useUi((s) => s.muted);
   const glow = useUi((s) => s.glow);
   const saveTrouble = useUi((s) => s.saveTrouble);
+  const topView = useUi((s) => isTopView(s.view));
   const slot = useUi((s) => s.slots[s.activeSlot]);
   const account = useAccount();
   return (
@@ -122,6 +123,37 @@ export function TopBar() {
           }}
         >
           <span className="h-8 w-8 rounded-full border-4 border-white" style={{ background: slot?.color }} />
+        </IconButton>
+        <IconButton
+          label="Turn view left"
+          tip="Turn the view. You can also drag with two fingers (or the right mouse button) to look around"
+          align="end"
+          onClick={() => {
+            store.setState({ view: rotateView(store.getState().view, 1) });
+          }}
+        >
+          ⟲
+        </IconButton>
+        <IconButton
+          label="Turn view right"
+          tip="Turn the view. You can also drag with two fingers (or the right mouse button) to look around"
+          align="end"
+          onClick={() => {
+            store.setState({ view: rotateView(store.getState().view, -1) });
+          }}
+        >
+          ⟳
+        </IconButton>
+        <IconButton
+          label={topView ? 'Back to the side view' : "Bird's-eye view"}
+          tip="Bird's-eye view: look straight down, like a map. Gaps in walls are easy to spot"
+          align="end"
+          active={topView}
+          onClick={() => {
+            store.setState({ view: toggleTopView(store.getState().view) });
+          }}
+        >
+          🦅
         </IconButton>
         <IconButton
           label="Reset view"
