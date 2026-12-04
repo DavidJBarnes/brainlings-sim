@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { ObjectKind } from '../sim/types';
 import { COLOURS, SYMBOLS } from '../state/goal';
 import { useGame, useUi } from '../scene/GameContext';
@@ -62,6 +63,7 @@ export function ActionBar() {
     const ballIcon = COLOURS.find((c) => c.colour === ballColour)?.icon ?? '🔴';
     return (
       <div className="flex flex-col items-center gap-2">
+        <BuildHint />
         {palette === 'ball' && (
           <div className="flex gap-2" role="group" aria-label="Ball colour">
             {COLOURS.map((c) => (
@@ -208,5 +210,29 @@ export function ActionBar() {
         ⏹️
       </IconButton>
     </div>
+  );
+}
+
+/** How long a Build message stays up. */
+export const HINT_MS = 3500;
+
+/** A short Build message (e.g. a full course), which goes away by itself. */
+function BuildHint() {
+  const { store } = useGame();
+  const hint = useUi((s) => s.buildHint);
+  useEffect(() => {
+    if (!hint) return;
+    const t = window.setTimeout(() => {
+      store.setState({ buildHint: null });
+    }, HINT_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [hint, store]);
+  if (!hint) return null;
+  return (
+    <p role="status" className="rounded-2xl bg-amber-100 px-3 py-2 text-sm font-bold text-amber-900 shadow">
+      ✋ {hint}
+    </p>
   );
 }

@@ -69,6 +69,8 @@ export interface UiState {
   newCourseOpen: boolean;
   /** The course check's messages are open (Build). */
   checkOpen: boolean;
+  /** A short message in Build (e.g. a limit reached), or null. */
+  buildHint: string | null;
   /** The kid is demonstrating the course's goal (in Teach). */
   goalSetting: boolean;
   /** How many goal steps are done right now (Teach and Try). */
@@ -127,6 +129,7 @@ export function createAppStore(
     coursesOpen: false,
     newCourseOpen: false,
     checkOpen: false,
+    buildHint: null,
     goalSetting: false,
     goalProgress: 0,
     needsGoal: false,

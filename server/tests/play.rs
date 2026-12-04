@@ -662,3 +662,43 @@ async fn courses_and_the_current_course_and_settings() {
         Value::Null
     );
 }
+
+#[tokio::test]
+async fn a_course_with_two_hundred_walls_saves_and_loads() {
+    use brainlings_sim::world::{Colour, EditOp, ObjectKind, Symbol, World, MAX_WALLS};
+    let app = app().await;
+    let me = kid(&app, "Ava").await;
+    let mut w = World::default();
+    w.brainling.z = 15.0;
+    for z in 0..10 {
+        for x in 0..20 {
+            w.edit(&EditOp::Place {
+                kind: ObjectKind::Wall,
+                x,
+                z,
+                colour: Colour::Red,
+                symbol: Symbol::Star,
+            })
+            .unwrap();
+        }
+    }
+    let r = send(
+        &app,
+        Method::POST,
+        "/api/courses",
+        &me,
+        Some(json!({ "name": "Maze", "try_ticks": 600, "world": w.to_json() })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let got = send(
+        &app,
+        Method::GET,
+        &format!("/api/courses/{}", r.json["id"].as_str().unwrap()),
+        &me,
+        None,
+    )
+    .await;
+    let back = World::from_json(got.json["world"].as_str().unwrap()).unwrap();
+    assert_eq!(back.count(ObjectKind::Wall), MAX_WALLS);
+}
