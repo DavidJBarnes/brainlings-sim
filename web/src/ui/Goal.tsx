@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { useAccount } from '../account/Gate';
+import { allowedMode } from './TopBar';
 import { useGame, useUi } from '../scene/GameContext';
 import type { Goal } from '../sim/types';
 import { checkCourse, warningText } from '../state/courseCheck';
@@ -43,7 +45,32 @@ export function NeedsGoal() {
   const { game, store } = useGame();
   const needsGoal = useUi((s) => s.needsGoal);
   const name = useUi((s) => s.slots[s.activeSlot]?.name ?? 'your Brainling');
+  const canBuild = allowedMode(useAccount(), 'build');
   if (!needsGoal) return null;
+  if (!canBuild) {
+    // A kid who can't build picks a ready-made course instead.
+    return (
+      <div className="pointer-events-none fixed inset-0 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-label="Pick a course"
+          className="pointer-events-auto w-full max-w-xs rounded-3xl bg-white/95 p-5 text-center shadow-2xl ring-4 ring-amber-300"
+        >
+          <h2 className="font-display text-2xl font-extrabold text-sky-900">🗺️ Pick a course</h2>
+          <p className="my-3 text-slate-700">Choose a course for {name} to try!</p>
+          <button
+            type="button"
+            className="w-full rounded-2xl bg-amber-400 px-4 py-3 text-lg font-extrabold text-amber-950 shadow active:scale-95"
+            onClick={() => {
+              store.setState({ needsGoal: false, coursesOpen: true });
+            }}
+          >
+            🗺️ Courses
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="pointer-events-none fixed inset-0 flex items-center justify-center p-4">
       <div

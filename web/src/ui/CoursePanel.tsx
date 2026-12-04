@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
+import { allowedMode } from './TopBar';
 import { parseWorld } from '../sim/types';
 import { courseGoal, goalIcons } from '../state/goal';
 import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
@@ -101,6 +103,8 @@ export function CoursePanel() {
   const open = useUi((s) => s.coursesOpen);
   const courses = useUi((s) => s.courses);
   const [name, setName] = useState('');
+  // Saving and new courses are building; a kid without Build only picks courses.
+  const canBuild = allowedMode(useAccount(), 'build');
   if (!open) return null;
   const close = () => {
     store.setState({ coursesOpen: false });
@@ -121,37 +125,41 @@ export function CoursePanel() {
             ✖️
           </button>
         </div>
-        <form
-          className="mb-4 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            game.saveCourse(name);
-            setName('');
-          }}
-        >
-          <input
-            aria-label="Course name"
-            className="min-w-0 flex-1 rounded-xl border-2 border-sky-300 px-3 py-2"
-            maxLength={MAX_COURSE_NAME}
-            placeholder="Name this course"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
+        {canBuild && (
+          <form
+            className="mb-4 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              game.saveCourse(name);
+              setName('');
             }}
-          />
-          <button type="submit" className={BIG} disabled={!name.trim()}>
-            💾 Save
+          >
+            <input
+              aria-label="Course name"
+              className="min-w-0 flex-1 rounded-xl border-2 border-sky-300 px-3 py-2"
+              maxLength={MAX_COURSE_NAME}
+              placeholder="Name this course"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+            />
+            <button type="submit" className={BIG} disabled={!name.trim()}>
+              💾 Save
+            </button>
+          </form>
+        )}
+        {canBuild && (
+          <button
+            type="button"
+            className="mb-4 w-full rounded-2xl bg-sky-100 px-3 py-2 font-bold text-sky-900 active:scale-95"
+            onClick={() => {
+              game.askNewCourse();
+            }}
+          >
+            🆕 New course (an empty field)
           </button>
-        </form>
-        <button
-          type="button"
-          className="mb-4 w-full rounded-2xl bg-sky-100 px-3 py-2 font-bold text-sky-900 active:scale-95"
-          onClick={() => {
-            game.askNewCourse();
-          }}
-        >
-          🆕 New course (an empty field)
-        </button>
+        )}
         <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Your courses</h3>
         {courses.length === 0 ? (
           <p className="mb-3 text-sm text-slate-500">None yet. Build one, then save it here.</p>

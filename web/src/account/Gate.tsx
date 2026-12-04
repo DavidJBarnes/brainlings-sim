@@ -362,6 +362,30 @@ function GrownUps({
             />
             <button
               type="button"
+              aria-label={`${p.name} can build courses`}
+              aria-pressed={p.can_build}
+              title="Build: make their own courses"
+              className={`rounded-lg px-1 text-lg ${p.can_build ? 'bg-amber-200' : 'opacity-40 grayscale'}`}
+              onClick={() => {
+                void api.editProfile(p.id, { canBuild: !p.can_build }).then(done);
+              }}
+            >
+              🧱
+            </button>
+            <button
+              type="button"
+              aria-label={`${p.name} can use Teach`}
+              aria-pressed={p.can_teach}
+              title="Teach: show the Brainling tricks in Teach mode (Try is always on)"
+              className={`rounded-lg px-1 text-lg ${p.can_teach ? 'bg-amber-200' : 'opacity-40 grayscale'}`}
+              onClick={() => {
+                void api.editProfile(p.id, { canTeach: !p.can_teach }).then(done);
+              }}
+            >
+              🎓
+            </button>
+            <button
+              type="button"
               aria-label={`Set up ${p.name}'s tablet`}
               className="text-lg"
               onClick={() => {

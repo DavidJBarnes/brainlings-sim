@@ -34,6 +34,17 @@ export async function addPlayer(page: Page, name: string, code: string[]): Promi
   await expect(page.getByRole('region', { name: `Set up ${name}'s tablet` })).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByLabel(`Name for ${name}`)).toBeVisible();
+  // New kids start with Try only; these tests build and teach, as a parent can turn on.
+  await page.getByRole('button', { name: `${name} can build courses` }).click();
+  await expect(page.getByRole('button', { name: `${name} can build courses` })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: `${name} can use Teach` }).click();
+  await expect(page.getByRole('button', { name: `${name} can use Teach` })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('region', { name: "Who's playing?" })).toBeVisible();
 }

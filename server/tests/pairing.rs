@@ -414,3 +414,146 @@ async fn a_kids_tablet_joins_with_a_code_and_a_grown_up_can_play_as_a_kid() {
         StatusCode::NO_CONTENT
     );
 }
+
+#[tokio::test]
+async fn grown_ups_switch_build_and_teach_per_kid() {
+    let app = app().await;
+    let email = format!("p-{}@example.com", Uuid::new_v4());
+    send(
+        &app,
+        Method::POST,
+        "/api/auth/request",
+        &[],
+        Some(json!({ "email": email })),
+    )
+    .await;
+    let token = app
+        .mailer
+        .last_link(&email)
+        .unwrap()
+        .split("token=")
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    let parent = send(
+        &app,
+        Method::POST,
+        "/api/auth/verify",
+        &[],
+        Some(json!({ "token": token })),
+    )
+    .await
+    .cookies[0]
+        .clone();
+    // A new kid starts with Try only.
+    let made = send(
+        &app,
+        Method::POST,
+        "/api/profiles",
+        &[parent.clone()],
+        Some(json!({ "name": "Ava", "colour": "#3fa7ff", "picture_code": [1, 2, 3] })),
+    )
+    .await;
+    assert_eq!(
+        (
+            made.json["can_build"].clone(),
+            made.json["can_teach"].clone()
+        ),
+        (json!(false), json!(false))
+    );
+    let ava = made.json["id"].as_str().unwrap().to_owned();
+    // A grown-up turns Build on (Teach stays off), and the kid's session sees it.
+    let path = format!("/api/profiles/{ava}");
+    assert_eq!(
+        send(
+            &app,
+            Method::PATCH,
+            &path,
+            &[parent.clone()],
+            Some(json!({ "can_build": true }))
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    let family = send(&app, Method::GET, "/api/family", &[parent.clone()], None)
+        .await
+        .json;
+    assert_eq!(
+        (
+            family["profiles"][0]["can_build"].clone(),
+            family["profiles"][0]["can_teach"].clone()
+        ),
+        (json!(true), json!(false))
+    );
+    let r = send(
+        &app,
+        Method::POST,
+        &format!("{path}/play"),
+        &[parent.clone()],
+        None,
+    )
+    .await;
+    let as_ava = vec![parent.clone(), cookie(&r, "bl_kid").unwrap().clone()];
+    let me = send(&app, Method::GET, "/api/me", &as_ava, None).await.json;
+    assert_eq!(
+        (
+            me["profile"]["can_build"].clone(),
+            me["profile"]["can_teach"].clone()
+        ),
+        (json!(true), json!(false))
+    );
+    // Renaming leaves the switches alone; a kid's tablet can't change them.
+    send(
+        &app,
+        Method::PATCH,
+        &path,
+        &[parent.clone()],
+        Some(json!({ "name": "Avery", "can_teach": true })),
+    )
+    .await;
+    let family = send(&app, Method::GET, "/api/family", &[parent.clone()], None)
+        .await
+        .json;
+    assert_eq!(
+        (
+            family["profiles"][0]["name"].clone(),
+            family["profiles"][0]["can_build"].clone(),
+            family["profiles"][0]["can_teach"].clone()
+        ),
+        (json!("Avery"), json!(true), json!(true))
+    );
+    let code = send(
+        &app,
+        Method::POST,
+        "/api/pairings",
+        &[parent.clone()],
+        Some(json!({})),
+    )
+    .await
+    .json["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tablet = send(
+        &app,
+        Method::POST,
+        "/api/pairings/claim",
+        &[],
+        Some(json!({ "code": code })),
+    )
+    .await;
+    let device = vec![cookie(&tablet, "bl_device").unwrap().clone()];
+    assert_eq!(
+        send(
+            &app,
+            Method::PATCH,
+            &path,
+            &device,
+            Some(json!({ "can_build": false }))
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+}

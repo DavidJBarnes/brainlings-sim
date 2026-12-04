@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, testEnv } from './test/harness';
 import { Playing } from './Playing';
 import { App } from './App';
+import { AccountContext } from './account/Gate';
 import { SceneCanvas } from './ui/SceneCanvas';
 
 vi.mock('@react-three/fiber', async (orig) => ({
@@ -66,5 +67,25 @@ describe('Playing', () => {
     lateFail.play.failWith = 'offline';
     render(<Playing env={lateFail} hooks={{}} />).unmount();
     await new Promise((r) => setTimeout(r, 50));
+  });
+});
+
+describe('Modes a kid may use', () => {
+  it('moves a kid who can only Try out of Build', async () => {
+    const h = await makeHandle();
+    expect(h.store.getState().mode).toBe('build');
+    render(
+      <AccountContext.Provider
+        value={{
+          profile: { id: 'p1', name: 'Ava', colour: '#3fa7ff', can_build: false, can_teach: false },
+          switchPlayer: vi.fn(),
+          grownUp: false,
+          toGrownUps: vi.fn(),
+        }}
+      >
+        <App handle={h} hooks={{}} />
+      </AccountContext.Provider>,
+    );
+    expect(h.store.getState().mode).toBe('try');
   });
 });

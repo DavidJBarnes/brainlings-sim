@@ -6,8 +6,8 @@ import { downloadText } from '../ui/download';
 
 vi.mock('../ui/download', () => ({ downloadText: vi.fn() }));
 
-const ava: Profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff' };
-const leo: Profile = { id: 'p2', name: 'Leo', colour: '#ff4f6d' };
+const ava: Profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff', can_build: false, can_teach: false };
+const leo: Profile = { id: 'p2', name: 'Leo', colour: '#ff4f6d', can_build: true, can_teach: true };
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 
 /** A fake API with sensible answers, each overridable. */
@@ -22,7 +22,7 @@ function fakeApi() {
     verify: vi.fn(() => Promise.resolve(ok(null))),
     signOut: vi.fn(() => Promise.resolve(ok(null))),
     addProfile: vi.fn((name: string, colour: string) => {
-      const p = { id: 'p3', name, colour };
+      const p = { id: 'p3', name, colour, can_build: false, can_teach: false };
       family = { ...family, profiles: [...family.profiles, p] };
       return Promise.resolve(ok(p));
     }),
@@ -339,6 +339,19 @@ describe("Kids' tablets", () => {
     tap('to grown-ups');
     await screen.findByRole('region', { name: 'Grown-ups' });
     expect(fake.lock.mock.calls.length).toBe(locks + 1);
+  });
+
+  it('turns Build and Teach on and off for each kid', async () => {
+    const fake = await grownUps();
+    const build = screen.getByRole('button', { name: 'Ava can build courses' });
+    expect(build.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(build);
+    expect(fake.editProfile).toHaveBeenLastCalledWith('p1', { canBuild: true });
+    expect(screen.getByRole('button', { name: 'Leo can use Teach' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Leo can use Teach' }));
+    expect(fake.editProfile).toHaveBeenLastCalledWith('p2', { canTeach: false });
   });
 
   it('sets up a shared tablet, plays from the list, and recovers when Play now fails', async () => {

@@ -215,6 +215,21 @@ pub struct Profile {
     pub name: String,
     /// Colour (`#rrggbb`).
     pub colour: String,
+    /// The kid can build courses (Build mode).
+    pub can_build: bool,
+    /// The kid can use Teach mode (Try is always on).
+    pub can_teach: bool,
+}
+
+/// A profile from a row with its columns.
+fn profile_row(r: &sqlx::postgres::PgRow) -> Profile {
+    Profile {
+        id: r.get("id"),
+        name: r.get("name"),
+        colour: r.get("colour"),
+        can_build: r.get("can_build"),
+        can_teach: r.get("can_teach"),
+    }
 }
 
 /// The family's parent email and kids.
@@ -227,17 +242,13 @@ pub async fn family_profiles(db: &PgPool, family: Uuid) -> StoreResult<(String, 
         .fetch_one(db)
         .await?;
     let profiles = sqlx::query(
-        "SELECT id, name, colour FROM profiles WHERE family_id = $1 ORDER BY created_at, name",
+        "SELECT id, name, colour, can_build, can_teach FROM profiles WHERE family_id = $1 ORDER BY created_at, name",
     )
     .bind(family)
     .fetch_all(db)
     .await?
     .iter()
-    .map(|r| Profile {
-        id: r.get("id"),
-        name: r.get("name"),
-        colour: r.get("colour"),
-    })
+    .map(profile_row)
     .collect();
     Ok((email, profiles))
 }
@@ -275,9 +286,20 @@ pub async fn add_profile(
             id,
             name: name.trim().into(),
             colour: colour.into(),
+            can_build: false,
+            can_teach: false,
         }),
         _ => None,
     }))
+}
+
+/// Changes to what a kid can do (`None` leaves a switch as it is).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Switches {
+    /// Can build courses.
+    pub can_build: Option<bool>,
+    /// Can use Teach.
+    pub can_teach: Option<bool>,
 }
 
 /// Changes a kid's name, colour and/or picture code. `false` when there is no such profile in
@@ -292,6 +314,7 @@ pub async fn edit_profile(
     name: Option<&str>,
     colour: Option<&str>,
     code: Option<&[u8]>,
+    switches: Switches,
 ) -> StoreResult<Result<bool, AuthError>> {
     let hash = match code.map(|c| hash_code(id, c)).transpose() {
         Ok(h) => h,
@@ -299,7 +322,8 @@ pub async fn edit_profile(
     };
     let done = sqlx::query(
         "UPDATE profiles SET name = coalesce($3, name), colour = coalesce($4, colour),
-                picture_code_hash = coalesce($5, picture_code_hash)
+                picture_code_hash = coalesce($5, picture_code_hash),
+                can_build = coalesce($6, can_build), can_teach = coalesce($7, can_teach)
          WHERE id = $1 AND family_id = $2",
     )
     .bind(id)
@@ -307,6 +331,8 @@ pub async fn edit_profile(
     .bind(name.map(str::trim))
     .bind(colour)
     .bind(hash)
+    .bind(switches.can_build)
+    .bind(switches.can_teach)
     .execute(db)
     .await;
     Ok(Ok(matches!(done, Ok(r) if r.rows_affected() == 1)))
@@ -371,18 +397,14 @@ pub async fn session_profile(
     session_raw: &str,
 ) -> StoreResult<Option<Profile>> {
     let row = sqlx::query(
-        "SELECT p.id, p.name, p.colour FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id
+        "SELECT p.id, p.name, p.colour, p.can_build, p.can_teach FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id
          WHERE s.token_hash = $1 AND s.device_token_hash = $2",
     )
     .bind(hash_token(session_raw))
     .bind(hash_token(device_raw))
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|r| Profile {
-        id: r.get("id"),
-        name: r.get("name"),
-        colour: r.get("colour"),
-    }))
+    Ok(row.as_ref().map(profile_row))
 }
 
 /// Ends a kid's session (back to the profile picker).
