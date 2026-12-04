@@ -67,6 +67,7 @@ const BrainlingJson = z.object({
   teaches: z.number(),
   practiced: z.number(),
 });
+const CourseListJson = z.object({ id: z.string(), by: z.string(), mine: z.boolean() });
 const CourseJson = z.object({ id: z.string(), name: z.string(), try_ticks: z.number(), world: z.string() });
 const CurrentJson = z.object({
   settings: z.object({
@@ -143,13 +144,14 @@ export class PlayApi implements PlayBackend {
         },
       });
     }
-    const courseList = await this.call('GET', '/courses', undefined, z.array(Id));
+    // The family's library: each course says who made it and whether it's this kid's own.
+    const courseList = await this.call('GET', '/courses', undefined, z.array(CourseListJson));
     if (!courseList.ok) return courseList;
     const courses: Course[] = [];
-    for (const { id } of courseList.value) {
+    for (const { id, by, mine } of courseList.value) {
       const c = await this.call('GET', `/courses/${id}`, undefined, CourseJson);
       if (!c.ok) return c;
-      courses.push({ id, name: c.value.name, layout: c.value.world, savedAt: '' });
+      courses.push({ id, name: c.value.name, layout: c.value.world, savedAt: '', by, mine });
     }
     const current = await this.call('GET', '/current', undefined, CurrentJson);
     if (!current.ok) return current;

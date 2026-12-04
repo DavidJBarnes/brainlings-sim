@@ -79,3 +79,28 @@ describe('CoursePanel', () => {
     expect(screen.getByText('This course can’t be loaded.')).toBeTruthy();
   });
 });
+
+describe('Family courses', () => {
+  it("shows who made a sibling's course, and only lets its maker rename or delete it", async () => {
+    const h = await makeHandle();
+    const layout = h.store.getState().layout;
+    const leos = { id: 'leo-1', name: 'Leo maze', layout, savedAt: '', by: 'Leo', mine: false };
+    act(() => {
+      h.store.setState({ courses: [leos], coursesOpen: true });
+    });
+    render(withGame(h, <CoursePanel />));
+    expect(screen.getByText('by Leo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rename Leo maze' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete Leo maze' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load Leo maze' })).toBeTruthy();
+    // The game refuses too, and saving under Leo's name makes this kid's own course.
+    h.game.renameCourse('leo-1', 'Mine');
+    h.game.deleteCourse('leo-1');
+    h.game.saveCourse('Leo maze');
+    const courses = h.store.getState().courses;
+    expect(courses.map((c) => [c.name, c.mine ?? true])).toEqual([
+      ['Leo maze', false],
+      ['Leo maze', true],
+    ]);
+  });
+});

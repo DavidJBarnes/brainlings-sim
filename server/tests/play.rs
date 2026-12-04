@@ -450,7 +450,7 @@ async fn courses_and_the_current_course_and_settings() {
         send(&app, Method::GET, "/api/courses", &me, None)
             .await
             .json,
-        json!([{ "id": id, "name": "Maze" }])
+        json!([{ "id": id, "name": "Maze", "by": "Ava", "mine": true }])
     );
     let path = format!("/api/courses/{id}");
     let got = send(&app, Method::GET, &path, &me, None).await.json;
@@ -701,4 +701,130 @@ async fn a_course_with_two_hundred_walls_saves_and_loads() {
     .await;
     let back = World::from_json(got.json["world"].as_str().unwrap()).unwrap();
     assert_eq!(back.count(ObjectKind::Wall), MAX_WALLS);
+}
+
+/// Two kids in one family: the parent's device cookie and each kid's cookies.
+async fn siblings(app: &App) -> (Vec<String>, Vec<String>) {
+    let email = format!("p-{}@example.com", Uuid::new_v4());
+    send(
+        app,
+        Method::POST,
+        "/api/auth/request",
+        &[],
+        Some(json!({ "email": email })),
+    )
+    .await;
+    let token = app
+        .mailer
+        .last_link(&email)
+        .unwrap()
+        .split("token=")
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    let device = send(
+        app,
+        Method::POST,
+        "/api/auth/verify",
+        &[],
+        Some(json!({ "token": token })),
+    )
+    .await
+    .cookies[0]
+        .clone();
+    let mut kids = Vec::new();
+    for name in ["Ava", "Leo"] {
+        let p = send(
+            app,
+            Method::POST,
+            "/api/profiles",
+            &[device.clone()],
+            Some(json!({ "name": name, "colour": "#3fa7ff", "picture_code": [1, 2, 3] })),
+        )
+        .await;
+        let id = p.json["id"].as_str().unwrap().to_owned();
+        let kid = send(
+            app,
+            Method::POST,
+            &format!("/api/profiles/{id}/unlock"),
+            &[device.clone()],
+            Some(json!({ "picture_code": [1, 2, 3] })),
+        )
+        .await;
+        kids.push(vec![device.clone(), kid.cookies[0].clone()]);
+    }
+    (kids.remove(0), kids.remove(0))
+}
+
+#[tokio::test]
+async fn the_course_library_is_the_whole_familys() {
+    let app = app().await;
+    let (ava, leo) = siblings(&app).await;
+    let world = brainlings_sim::course::generate_varied(5).to_json();
+    let id = send(
+        &app,
+        Method::POST,
+        "/api/courses",
+        &ava,
+        Some(json!({ "name": "Ava maze", "try_ticks": 600, "world": world })),
+    )
+    .await
+    .json["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Ava's arena course stays hers.
+    send(
+        &app,
+        Method::PUT,
+        "/api/current/course",
+        &ava,
+        Some(json!({ "name": "Arena", "try_ticks": 600, "world": world })),
+    )
+    .await;
+    // Leo sees Ava's course, marked as hers, and can load it, but not rename or delete it.
+    assert_eq!(
+        send(&app, Method::GET, "/api/courses", &leo, None)
+            .await
+            .json,
+        json!([{ "id": id, "name": "Ava maze", "by": "Ava", "mine": false }])
+    );
+    let path = format!("/api/courses/{id}");
+    assert_eq!(
+        send(&app, Method::GET, &path, &leo, None).await.json["name"],
+        "Ava maze"
+    );
+    assert_eq!(
+        send(
+            &app,
+            Method::PUT,
+            &path,
+            &leo,
+            Some(json!({ "name": "Mine now", "try_ticks": 600, "world": world }))
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, Method::DELETE, &path, &leo, None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Another family sees nothing.
+    let stranger = kid(&app, "Mo").await;
+    assert_eq!(
+        send(&app, Method::GET, "/api/courses", &stranger, None)
+            .await
+            .json,
+        json!([])
+    );
+    assert_eq!(
+        send(&app, Method::GET, &path, &stranger, None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Ava still owns it.
+    assert_eq!(
+        send(&app, Method::DELETE, &path, &ava, None).await.status,
+        StatusCode::NO_CONTENT
+    );
 }

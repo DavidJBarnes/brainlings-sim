@@ -78,7 +78,7 @@ describe('PlayApi', () => {
     const { api: a } = api({
       'GET /api/brainlings': { status: 200, body: [{ id: 'b1' }] },
       'GET /api/brainlings/b1': { status: 200, body: { id: 'b1', ...brainling } },
-      'GET /api/courses': { status: 200, body: [{ id: 'c1' }] },
+      'GET /api/courses': { status: 200, body: [{ id: 'c1', by: 'Ava', mine: true }] },
       'GET /api/courses/c1': { status: 200, body: { id: 'c1', ...course } },
       'GET /api/current': {
         status: 200,
@@ -106,7 +106,7 @@ describe('PlayApi', () => {
             },
           },
         ],
-        courses: [{ id: 'c1', name: 'Maze', layout: '{}', savedAt: '' }],
+        courses: [{ id: 'c1', name: 'Maze', layout: '{}', savedAt: '', by: 'Ava', mine: true }],
         settings: { muted: true, glow: false, pads: true, activeBrainling: 'b1' },
         current: { layout: '{}', tryTicks: 300 },
       },
@@ -132,7 +132,7 @@ describe('PlayApi', () => {
       { 'GET /api/brainlings': { status: 200, body: [] }, 'GET /api/courses': 'network' },
       {
         'GET /api/brainlings': { status: 200, body: [] },
-        'GET /api/courses': { status: 200, body: [{ id: 'c1' }] },
+        'GET /api/courses': { status: 200, body: [{ id: 'c1', by: 'Ava', mine: true }] },
         'GET /api/courses/c1': { status: 404 },
       },
       {
