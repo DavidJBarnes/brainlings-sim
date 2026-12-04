@@ -11,8 +11,15 @@ export interface View {
 /** The default 3D view (the original camera angle). */
 export const DEFAULT_VIEW: View = { yaw: 0, pitch: Math.atan2(0.85, 0.6), zoom: 1 };
 
+/** Elevation of the top view: straight down like a map (a hair short of vertical, so the camera
+ *  still knows which way is up). */
+export const TOP_PITCH = 1.55;
+
+/** How far one press of ⟲ or ⟳ turns the view (an eighth of a turn). */
+export const ROTATE_STEP = Math.PI / 4;
+
 /** View limits: never under the floor, never lose the arena. */
-export const LIMITS = { pitchMin: 0.45, pitchMax: 1.45, zoomMin: 0.45, zoomMax: 1.6 } as const;
+export const LIMITS = { pitchMin: 0.45, pitchMax: TOP_PITCH, zoomMin: 0.45, zoomMax: 1.6 } as const;
 
 /** How much closer the camera sits while following the Brainling in Teach and Try. */
 export const FOLLOW_ZOOM = 0.6;
@@ -24,6 +31,21 @@ export function clampView(v: View): View {
     pitch: Math.min(LIMITS.pitchMax, Math.max(LIMITS.pitchMin, v.pitch)),
     zoom: Math.min(LIMITS.zoomMax, Math.max(LIMITS.zoomMin, v.zoom)),
   };
+}
+
+/** True when looking (nearly) straight down. */
+export function isTopView(v: View): boolean {
+  return v.pitch >= TOP_PITCH - 0.01;
+}
+
+/** Switches between the top view and the usual angle, keeping the turn and zoom. */
+export function toggleTopView(v: View): View {
+  return { ...v, pitch: isTopView(v) ? DEFAULT_VIEW.pitch : TOP_PITCH };
+}
+
+/** Turns the view an eighth of a turn: `1` anticlockwise (⟲), `-1` clockwise (⟳). */
+export function rotateView(v: View, dir: 1 | -1): View {
+  return { ...v, yaw: v.yaw + dir * ROTATE_STEP };
 }
 
 /** Camera distance that frames the whole arena for an aspect ratio. */
