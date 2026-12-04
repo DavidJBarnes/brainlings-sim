@@ -143,6 +143,15 @@ export function CoursePanel() {
             💾 Save
           </button>
         </form>
+        <button
+          type="button"
+          className="mb-4 w-full rounded-2xl bg-sky-100 px-3 py-2 font-bold text-sky-900 active:scale-95"
+          onClick={() => {
+            game.askNewCourse();
+          }}
+        >
+          🆕 New course (an empty field)
+        </button>
         <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Your courses</h3>
         {courses.length === 0 ? (
           <p className="mb-3 text-sm text-slate-500">None yet. Build one, then save it here.</p>

@@ -27,6 +27,7 @@ export const EVENT_TYPES = [
   'goal_step',
   'course_save',
   'course_load',
+  'course_new',
   'course_rename',
   'course_delete',
   'export',
