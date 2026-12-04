@@ -28,6 +28,8 @@ export class Controls {
   /** Directions pressed since the last tick (so quick taps are never lost). */
   private readonly tapped: Record<Who, Dir | null> = { brainling: null, avatar: null };
   private grabQueued = false;
+  /** The on-screen joystick's direction (screen right, down; at least the dead zone), or null. */
+  private stick: { x: number; y: number } | null = null;
 
   /** Presses a direction. */
   press(who: Who, dir: Dir): void {
@@ -42,6 +44,11 @@ export class Controls {
     this.held[who] = this.held[who].filter((d) => d !== dir);
   }
 
+  /** Sets (or, with null, releases) the joystick direction. */
+  setStick(stick: { x: number; y: number } | null): void {
+    this.stick = stick;
+  }
+
   /** Queues the grab/drop button. */
   grab(): void {
     this.grabQueued = true;
@@ -54,16 +61,20 @@ export class Controls {
     this.tapped.brainling = null;
     this.tapped.avatar = null;
     this.grabQueued = false;
+    this.stick = null;
   }
 
-  /** Consumes this tick's Brainling action, or null when the kid gave none. */
-  brainlingAction(holding: boolean): number | null {
+  /** Consumes this tick's Brainling action, or null when the kid gave none. Keys win over the
+   *  joystick, which `steer` turns into an action (it knows the camera and the Brainling's heading). */
+  brainlingAction(holding: boolean, steer?: (x: number, y: number) => number): number | null {
     if (this.grabQueued) {
       this.grabQueued = false;
       this.tapped.brainling = null;
       return holding ? Action.Drop : Action.Grab;
     }
-    return this.take('brainling');
+    const key = this.take('brainling');
+    if (key !== null || !this.stick || !steer) return key;
+    return steer(this.stick.x, this.stick.y);
   }
 
   /** Consumes this tick's avatar action, or null. */

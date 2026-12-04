@@ -17,6 +17,7 @@ import { exportSlot, type Slot } from '../storage/brainlingFile';
 import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
 import { courseGoal, courseKey, goalPossible } from './goal';
 import { Reactions } from './reactions';
+import { stickAction } from '../input/joystick';
 import type { AppStore, TryResult } from './store';
 
 /** Simulation tick length (10 ticks per second). */
@@ -261,7 +262,9 @@ export class Game {
   /** Runs one simulation tick. */
   tick(): void {
     const { mode, recording, tryActive } = this.s;
-    const kid = this.d.controls.brainlingAction(this.curr.holding !== null);
+    const kid = this.d.controls.brainlingAction(this.curr.holding !== null, (x, y) =>
+      stickAction(x, y, this.s.view.yaw, this.curr.brainling.heading),
+    );
     const avatar = this.d.controls.avatarAction();
     let r: TickLike;
     if (mode === 'teach') {

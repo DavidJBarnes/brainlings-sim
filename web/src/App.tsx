@@ -3,7 +3,7 @@ import { attachKeyboard } from './input/controls';
 import { GameContext, type GameHandle } from './scene/GameContext';
 import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
-import { ControlsFooter } from './ui/ControlsFooter';
+import { Joystick } from './ui/Joystick';
 import { CoursePanel } from './ui/CoursePanel';
 import { CourseCheck, GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
 import { Confetti, Thinking } from './ui/Overlays';
@@ -30,10 +30,13 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
             <Thinking />
           </div>
           <div className="flex flex-col items-center">
-            <div className="pointer-events-auto px-3 pb-2">
+            <div className="pointer-events-auto px-3 pb-3">
               <ActionBar />
             </div>
-            <ControlsFooter />
+          </div>
+          {/* Bottom-left, above the action bar so a wide Build palette never covers it. */}
+          <div className="absolute bottom-24 left-3">
+            <Joystick />
           </div>
         </div>
         <ResultModal />
