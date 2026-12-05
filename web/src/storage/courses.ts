@@ -13,6 +13,8 @@ export const CourseSchema = z.object({
   by: z.string().optional(),
   /** False when another kid in the family made it: only the maker can rename or delete a course. */
   mine: z.boolean().optional(),
+  /** Its Try time limit in ticks (10 per second); 60 s when not set. */
+  tryTicks: z.number().int().positive().optional(),
 });
 /** A saved course. */
 export type Course = z.infer<typeof CourseSchema>;

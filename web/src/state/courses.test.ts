@@ -75,3 +75,35 @@ describe('Course library', () => {
     expect(h.game.loadCourse('bad')).toBe(false);
   });
 });
+
+describe('Course time limit', () => {
+  it('is set in Build in 15 s steps between 15 s and 5 minutes, and is saved and restored with a course', async () => {
+    const h = await makeHandle();
+    expect(h.store.getState().tryLimit).toBe(600);
+    h.game.changeTryTime(30);
+    expect(h.store.getState().tryLimit).toBe(900);
+    h.game.changeTryTime(-1000);
+    expect(h.store.getState().tryLimit).toBe(150);
+    h.game.changeTryTime(-15); // already the shortest: nothing logged
+    h.game.changeTryTime(1000);
+    expect(h.store.getState().tryLimit).toBe(3000);
+    expect(
+      h.log
+        .all()
+        .filter((e) => e.type === 'course_time')
+        .map((e) => e.data),
+    ).toEqual([{ seconds: 90 }, { seconds: 15 }, { seconds: 300 }]);
+    // Saved with the course, restored when it loads; starters are 60 s.
+    h.game.changeTryTime(-210);
+    h.game.saveCourse('Quick');
+    const quick = h.store.getState().courses.find((c) => c.name === 'Quick');
+    expect(quick?.tryTicks).toBe(900);
+    h.game.loadCourse(STARTERS[0]?.id ?? '');
+    expect(h.store.getState().tryLimit).toBe(600);
+    h.game.loadCourse(quick?.id ?? '');
+    expect(h.store.getState().tryLimit).toBe(900);
+    // And it goes to the account with the course.
+    await h.saved();
+    expect([...h.env.play.courses.values()].find((c) => c.name === 'Quick')?.tryTicks).toBe(900);
+  });
+});
