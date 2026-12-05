@@ -285,6 +285,7 @@ function GrownUps({
 }) {
   const [why, setWhy] = useState<Failure | null>(null);
   const [tablet, setTablet] = useState<Profile | 'shared' | null>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [colour, setColour] = useState(PROFILE_COLOURS[0] ?? '#3fa7ff');
   const [coding, setCoding] = useState<Profile | 'new' | null>(null);
@@ -343,88 +344,85 @@ function GrownUps({
       <p className="mb-3 text-sm text-slate-600">Signed in as {family.email}</p>
       <p className="mb-3 text-sm text-slate-600">
         Each kid plays on their own tablet: tap 📱 to set one up (scan the QR code with the tablet), or ▶️ to
-        play as them here.
+        play as them here. ⚙️ chooses what each kid can use (Try is always on).
       </p>
       <Problem why={why} />
       <ul className="mb-4 flex flex-col gap-2 text-left">
         {family.profiles.map((p) => (
-          <li key={p.id} className="flex items-center gap-2 rounded-2xl bg-sky-50 p-2">
-            <span className="h-6 w-6 rounded-full" style={{ background: p.colour }} aria-hidden />
-            <input
-              aria-label={`Name for ${p.name}`}
-              className="min-w-0 flex-1 rounded-lg border-2 border-sky-200 px-2"
-              defaultValue={p.name}
-              maxLength={24}
-              onBlur={(e) => {
-                const v = e.target.value.trim();
-                if (v && v !== p.name) void api.editProfile(p.id, { name: v }).then(done);
-              }}
-            />
-            <button
-              type="button"
-              aria-label={`${p.name} can build courses`}
-              aria-pressed={p.can_build}
-              title="Build: make their own courses"
-              className={`rounded-lg px-1 text-lg ${p.can_build ? 'bg-amber-200' : 'opacity-40 grayscale'}`}
-              onClick={() => {
-                void api.editProfile(p.id, { canBuild: !p.can_build }).then(done);
-              }}
-            >
-              🧱
-            </button>
-            <button
-              type="button"
-              aria-label={`${p.name} can use Teach`}
-              aria-pressed={p.can_teach}
-              title="Teach: show the Brainling tricks in Teach mode (Try is always on)"
-              className={`rounded-lg px-1 text-lg ${p.can_teach ? 'bg-amber-200' : 'opacity-40 grayscale'}`}
-              onClick={() => {
-                void api.editProfile(p.id, { canTeach: !p.can_teach }).then(done);
-              }}
-            >
-              🎓
-            </button>
-            <button
-              type="button"
-              aria-label={`Set up ${p.name}'s tablet`}
-              className="text-lg"
-              onClick={() => {
-                setTablet(p);
-              }}
-            >
-              📱
-            </button>
-            <button
-              type="button"
-              aria-label={`Play as ${p.name}`}
-              className="text-lg"
-              onClick={() => {
-                onPlay(p);
-              }}
-            >
-              ▶️
-            </button>
-            <button
-              type="button"
-              className={LINK}
-              onClick={() => {
-                setCoding(p);
-              }}
-            >
-              New code
-            </button>
-            <button
-              type="button"
-              aria-label={`Remove ${p.name}`}
-              className="text-lg"
-              onClick={() => {
-                if (window.confirm(`Remove ${p.name} and all their Brainlings and courses?`)) {
-                  void api.removeProfile(p.id).then(done);
-                }
-              }}
-            >
-              🗑️
-            </button>
+          <li key={p.id} className="rounded-2xl bg-sky-50 p-2">
+            <div className="flex items-center gap-2">
+              <span className="h-6 w-6 rounded-full" style={{ background: p.colour }} aria-hidden />
+              <input
+                aria-label={`Name for ${p.name}`}
+                className="min-w-0 flex-1 rounded-lg border-2 border-sky-200 px-2"
+                defaultValue={p.name}
+                maxLength={24}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v && v !== p.name) void api.editProfile(p.id, { name: v }).then(done);
+                }}
+              />
+              <button
+                type="button"
+                aria-label={`What can ${p.name} use?`}
+                aria-expanded={settingsFor === p.id}
+                className="text-lg"
+                onClick={() => {
+                  setSettingsFor(settingsFor === p.id ? null : p.id);
+                }}
+              >
+                ⚙️
+              </button>
+              <button
+                type="button"
+                aria-label={`Set up ${p.name}'s tablet`}
+                className="text-lg"
+                onClick={() => {
+                  setTablet(p);
+                }}
+              >
+                📱
+              </button>
+              <button
+                type="button"
+                aria-label={`Play as ${p.name}`}
+                className="text-lg"
+                onClick={() => {
+                  onPlay(p);
+                }}
+              >
+                ▶️
+              </button>
+              <button
+                type="button"
+                className={LINK}
+                onClick={() => {
+                  setCoding(p);
+                }}
+              >
+                New code
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove ${p.name}`}
+                className="text-lg"
+                onClick={() => {
+                  if (window.confirm(`Remove ${p.name} and all their Brainlings and courses?`)) {
+                    void api.removeProfile(p.id).then(done);
+                  }
+                }}
+              >
+                🗑️
+              </button>
+            </div>
+            {settingsFor === p.id && (
+              <KidSwitches
+                profile={p}
+                onChange={(change) => {
+                  void api.editProfile(p.id, change).then(done);
+                }}
+              />
+            )}
           </li>
         ))}
       </ul>
@@ -490,6 +488,50 @@ function GrownUps({
       </button>
       <FamilyData api={api} email={family.email ?? ''} onDeleted={onSignedOut} />
     </Shell>
+  );
+}
+
+/** What a kid can use, as grown-up switches: Build and Teach modes, and the Stop, Camera and Sound
+ *  buttons (#149, #161). */
+const SWITCHES = [
+  { key: 'can_build', change: 'canBuild', label: 'Build courses', aria: 'can build courses' },
+  { key: 'can_teach', change: 'canTeach', label: 'Teach mode', aria: 'can use Teach' },
+  { key: 'can_stop', change: 'canStop', label: 'Stop button', aria: 'sees the Stop button' },
+  { key: 'can_camera', change: 'canCamera', label: 'Camera button', aria: 'sees the Camera button' },
+  { key: 'can_sound', change: 'canSound', label: 'Sound button', aria: 'sees the Sound button' },
+] as const;
+
+function KidSwitches({
+  profile,
+  onChange,
+}: {
+  profile: Profile;
+  onChange: (change: Partial<Record<(typeof SWITCHES)[number]['change'], boolean>>) => void;
+}) {
+  return (
+    <ul aria-label={`What can ${profile.name} use?`} className="mt-2 flex flex-col gap-1 pl-8">
+      <li className="text-xs font-bold text-slate-500">Try is always on.</li>
+      {SWITCHES.map((s) => (
+        <li key={s.key}>
+          <button
+            type="button"
+            aria-label={`${profile.name} ${s.aria}`}
+            aria-pressed={profile[s.key]}
+            className="flex w-full items-center justify-between rounded-xl bg-white px-3 py-1 text-sm font-bold text-slate-700"
+            onClick={() => {
+              onChange({ [s.change]: !profile[s.key] });
+            }}
+          >
+            {s.label}
+            <span
+              className={`rounded-full px-2 ${profile[s.key] ? 'bg-emerald-200 text-emerald-900' : 'bg-slate-200'}`}
+            >
+              {profile[s.key] ? 'On' : 'Off'}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

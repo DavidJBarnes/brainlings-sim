@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import type { ObjectKind } from '../sim/types';
 import { COLOURS, SYMBOLS } from '../state/goal';
+import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
+import { allowedControl } from './TopBar';
 import { IconButton } from './IconButton';
 import { TryTimer } from './TryTimer';
 
@@ -49,6 +51,7 @@ function Choice({
 /** Mode-specific actions: the Build palette, Teach's Done, Try's Go/Stop and Good job. */
 export function ActionBar() {
   const { game, store } = useGame();
+  const account = useAccount();
   const mode = useUi((s) => s.mode);
   const palette = useUi((s) => s.palette);
   const ballColour = useUi((s) => s.ballColour);
@@ -191,24 +194,28 @@ export function ActionBar() {
       </div>
     );
   }
-  // Between Tries every next step lives in the result modal, so only Stop shows here.
+  // Between Tries every next step lives in the result modal, so only Stop shows here (if allowed).
   if (!tryActive) return null;
   return (
     <div className="flex items-start gap-2">
       <TryTimer />
-      <IconButton
-        label="Stop"
-        caption={helped ? 'Stop & learn my help' : 'Stop'}
-        tip={
-          helped ? 'Stop: your Brainling learns from the part you drove' : 'Stop this try and see how it did'
-        }
-        side="top"
-        onClick={() => {
-          game.stopTry();
-        }}
-      >
-        ⏹️
-      </IconButton>
+      {allowedControl(account, 'stop') && (
+        <IconButton
+          label="Stop"
+          caption={helped ? 'Stop & learn my help' : 'Stop'}
+          tip={
+            helped
+              ? 'Stop: your Brainling learns from the part you drove'
+              : 'Stop this try and see how it did'
+          }
+          side="top"
+          onClick={() => {
+            game.stopTry();
+          }}
+        >
+          ⏹️
+        </IconButton>
+      )}
     </div>
   );
 }

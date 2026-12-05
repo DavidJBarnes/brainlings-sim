@@ -22,10 +22,11 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Teach' }));
     expect(h.store.getState().mode).toBe('teach');
     expect(screen.getByRole('button', { name: 'Teach' }).getAttribute('aria-pressed')).toBe('true');
-    // No brain-glow toggle (#9) and no Brainlings (hatch/switch) button: the stars instead.
+    // No brain-glow toggle (#9) and no Brainlings (hatch/switch) button.
     expect(screen.queryByRole('button', { name: /brain glow/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Brainlings' })).toBeNull();
-    expect(screen.getByRole('img', { name: 'Blip has 0 stars' }).textContent).toBe('⭐ 0');
+    // Stars sit on the kid's own icon now (#161): none outside an account.
+    expect(screen.queryByRole('img', { name: /stars/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(h.store.getState().muted).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sound on' }));

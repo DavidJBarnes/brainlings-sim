@@ -34,17 +34,20 @@ export async function addPlayer(page: Page, name: string, code: string[]): Promi
   await expect(page.getByRole('region', { name: `Set up ${name}'s tablet` })).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByLabel(`Name for ${name}`)).toBeVisible();
-  // New kids start with Try only; these tests build and teach, as a parent can turn on.
-  await page.getByRole('button', { name: `${name} can build courses` }).click();
-  await expect(page.getByRole('button', { name: `${name} can build courses` })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.getByRole('button', { name: `${name} can use Teach` }).click();
-  await expect(page.getByRole('button', { name: `${name} can use Teach` })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  // New kids start with Try only and no Stop, Camera or Sound buttons; these tests use them all, as a
+  // parent can turn on (behind ⚙️).
+  await page.getByRole('button', { name: `What can ${name} use?` }).click();
+  for (const what of [
+    'can build courses',
+    'can use Teach',
+    'sees the Stop button',
+    'sees the Camera button',
+    'sees the Sound button',
+  ]) {
+    const toggle = page.getByRole('button', { name: `${name} ${what}` });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  }
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('region', { name: "Who's playing?" })).toBeVisible();
 }

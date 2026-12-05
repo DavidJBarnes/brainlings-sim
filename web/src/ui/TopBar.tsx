@@ -23,6 +23,17 @@ export function allowedMode(account: Account | null, mode: Mode): boolean {
   return mode === 'build' ? account.profile.can_build : account.profile.can_teach;
 }
 
+/** Whether the kid playing sees a button a grown-up can switch off (#161); all of them outside an
+ *  account, e.g. tests of game parts. */
+export function allowedControl(account: Account | null, control: 'stop' | 'camera' | 'sound'): boolean {
+  if (!account) return true;
+  return {
+    stop: account.profile.can_stop,
+    camera: account.profile.can_camera,
+    sound: account.profile.can_sound,
+  }[control];
+}
+
 /** Long-press duration that opens the parent panel. */
 export const LONG_PRESS_MS = 2000;
 
@@ -102,29 +113,24 @@ export function TopBar() {
             align="end"
             onClick={account.switchPlayer}
           >
-            <span
-              className="flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-sm font-extrabold text-white"
-              style={{ background: account.profile.colour }}
-            >
-              {account.profile.name.slice(0, 1).toUpperCase()}
+            <span className="relative">
+              <span
+                className="flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-sm font-extrabold text-white"
+                style={{ background: account.profile.colour }}
+              >
+                {account.profile.name.slice(0, 1).toUpperCase()}
+              </span>
+              {slot && (
+                <span
+                  role="img"
+                  aria-label={`${slot.name} has ${String(slot.stars)} stars`}
+                  className="absolute -right-3 -top-2 min-w-6 rounded-full bg-amber-300 px-1.5 text-center font-display text-sm font-extrabold text-amber-950 shadow ring-2 ring-white"
+                >
+                  {slot.stars}
+                </span>
+              )}
             </span>
           </IconButton>
-        )}
-        {slot && (
-          <span
-            role="img"
-            aria-label={`${slot.name} has ${String(slot.stars)} stars`}
-            title={`${slot.name}'s stars`}
-            className="relative flex h-12 items-center"
-          >
-            <span
-              className="h-10 w-10 rounded-full border-4 border-white shadow"
-              style={{ background: slot.color }}
-            />
-            <span className="-ml-3 rounded-full bg-amber-300 px-2 py-0.5 font-display text-xl font-extrabold text-amber-950 shadow ring-2 ring-white">
-              ⭐ {slot.stars}
-            </span>
-          </span>
         )}
         {saveTrouble && (
           <span role="status" className="rounded-full bg-red-500 px-2 py-1 text-xs font-bold text-white">
@@ -142,19 +148,21 @@ export function TopBar() {
         >
           🗺️
         </IconButton>
-        <CameraMenu />
+        {allowedControl(account, 'camera') && <CameraMenu />}
         <FullscreenButton />
-        <IconButton
-          label={muted ? 'Sound on' : 'Mute'}
-          caption="Sound"
-          tip={muted ? 'Turn sound on' : 'Turn sound off'}
-          align="end"
-          onClick={() => {
-            store.setState({ muted: !muted });
-          }}
-        >
-          {muted ? '🔇' : '🔊'}
-        </IconButton>
+        {allowedControl(account, 'sound') && (
+          <IconButton
+            label={muted ? 'Sound on' : 'Mute'}
+            caption="Sound"
+            tip={muted ? 'Turn sound on' : 'Turn sound off'}
+            align="end"
+            onClick={() => {
+              store.setState({ muted: !muted });
+            }}
+          >
+            {muted ? '🔇' : '🔊'}
+          </IconButton>
+        )}
       </div>
     </div>
   );

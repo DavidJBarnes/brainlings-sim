@@ -11,7 +11,16 @@ describe('Switch player', () => {
     render(
       <AccountContext.Provider
         value={{
-          profile: { id: 'p1', name: 'ava', colour: '#3fa7ff', can_build: true, can_teach: true },
+          profile: {
+            id: 'p1',
+            name: 'ava',
+            colour: '#3fa7ff',
+            can_build: true,
+            can_teach: true,
+            can_stop: false,
+            can_camera: false,
+            can_sound: false,
+          },
           switchPlayer,
           grownUp: false,
           toGrownUps: vi.fn(),
@@ -34,7 +43,16 @@ describe('Switch player', () => {
     render(
       <AccountContext.Provider
         value={{
-          profile: { id: 'p1', name: 'ava', colour: '#3fa7ff', can_build: true, can_teach: true },
+          profile: {
+            id: 'p1',
+            name: 'ava',
+            colour: '#3fa7ff',
+            can_build: true,
+            can_teach: true,
+            can_stop: false,
+            can_camera: false,
+            can_sound: false,
+          },
           switchPlayer: vi.fn(),
           grownUp: true,
           toGrownUps,

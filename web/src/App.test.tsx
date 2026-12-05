@@ -77,7 +77,16 @@ describe('Modes a kid may use', () => {
     render(
       <AccountContext.Provider
         value={{
-          profile: { id: 'p1', name: 'Ava', colour: '#3fa7ff', can_build: false, can_teach: false },
+          profile: {
+            id: 'p1',
+            name: 'Ava',
+            colour: '#3fa7ff',
+            can_build: false,
+            can_teach: false,
+            can_stop: false,
+            can_camera: false,
+            can_sound: false,
+          },
           switchPlayer: vi.fn(),
           grownUp: false,
           toGrownUps: vi.fn(),

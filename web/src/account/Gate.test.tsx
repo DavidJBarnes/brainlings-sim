@@ -6,8 +6,26 @@ import { downloadText } from '../ui/download';
 
 vi.mock('../ui/download', () => ({ downloadText: vi.fn() }));
 
-const ava: Profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff', can_build: false, can_teach: false };
-const leo: Profile = { id: 'p2', name: 'Leo', colour: '#ff4f6d', can_build: true, can_teach: true };
+const ava: Profile = {
+  id: 'p1',
+  name: 'Ava',
+  colour: '#3fa7ff',
+  can_build: false,
+  can_teach: false,
+  can_stop: false,
+  can_camera: false,
+  can_sound: false,
+};
+const leo: Profile = {
+  id: 'p2',
+  name: 'Leo',
+  colour: '#ff4f6d',
+  can_build: true,
+  can_teach: true,
+  can_stop: false,
+  can_camera: false,
+  can_sound: false,
+};
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 
 /** A fake API with sensible answers, each overridable. */
@@ -22,7 +40,16 @@ function fakeApi() {
     verify: vi.fn(() => Promise.resolve(ok(null))),
     signOut: vi.fn(() => Promise.resolve(ok(null))),
     addProfile: vi.fn((name: string, colour: string) => {
-      const p = { id: 'p3', name, colour, can_build: false, can_teach: false };
+      const p = {
+        id: 'p3',
+        name,
+        colour,
+        can_build: false,
+        can_teach: false,
+        can_stop: false,
+        can_camera: false,
+        can_sound: false,
+      };
       family = { ...family, profiles: [...family.profiles, p] };
       return Promise.resolve(ok(p));
     }),
@@ -341,15 +368,34 @@ describe("Kids' tablets", () => {
     expect(fake.lock.mock.calls.length).toBe(locks + 1);
   });
 
-  it('turns Build and Teach on and off for each kid', async () => {
+  it("turns each kid's switches on and off, behind ⚙️", async () => {
     const fake = await grownUps();
+    expect(screen.queryByRole('button', { name: 'Ava can build courses' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'What can Ava use?' }));
+    fireEvent.click(screen.getByRole('button', { name: 'What can Leo use?' }));
+    expect(screen.queryByRole('list', { name: 'What can Ava use?' })).toBeNull(); // one at a time
+    fireEvent.click(screen.getByRole('button', { name: 'What can Ava use?' }));
+    for (const [name, change] of [
+      ['Ava sees the Stop button', { canStop: true }],
+      ['Ava sees the Camera button', { canCamera: true }],
+      ['Ava sees the Sound button', { canSound: true }],
+    ] as const) {
+      expect(screen.getByRole('button', { name }).textContent).toContain('Off');
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(fake.editProfile).toHaveBeenLastCalledWith('p1', change);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'What can Ava use?' }));
+    expect(screen.queryByRole('list', { name: 'What can Ava use?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'What can Ava use?' }));
     const build = screen.getByRole('button', { name: 'Ava can build courses' });
     expect(build.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(build);
     expect(fake.editProfile).toHaveBeenLastCalledWith('p1', { canBuild: true });
+    fireEvent.click(screen.getByRole('button', { name: 'What can Leo use?' }));
     expect(screen.getByRole('button', { name: 'Leo can use Teach' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
+    expect(screen.getByRole('button', { name: 'Leo can use Teach' }).textContent).toContain('On');
     fireEvent.click(screen.getByRole('button', { name: 'Leo can use Teach' }));
     expect(fake.editProfile).toHaveBeenLastCalledWith('p2', { canTeach: false });
   });
