@@ -86,6 +86,7 @@ describe('Modes a kid may use', () => {
             can_stop: false,
             can_camera: false,
             can_sound: false,
+            joystick_right: false,
           },
           switchPlayer: vi.fn(),
           grownUp: false,
@@ -96,5 +97,41 @@ describe('Modes a kid may use', () => {
       </AccountContext.Provider>,
     );
     expect(h.store.getState().mode).toBe('try');
+  });
+});
+
+describe('Joystick side (#165)', () => {
+  it('puts the joystick on the side chosen for the kid', async () => {
+    const h = await makeHandle();
+    const account = (joystick_right: boolean) => ({
+      profile: {
+        id: 'p1',
+        name: 'Ava',
+        colour: '#3fa7ff',
+        can_build: true,
+        can_teach: true,
+        can_stop: true,
+        can_camera: true,
+        can_sound: true,
+        joystick_right,
+      },
+      switchPlayer: vi.fn(),
+      grownUp: false,
+      toGrownUps: vi.fn(),
+    });
+    const corner = () => screen.getByRole('application', { name: /Joystick/ }).parentElement?.className ?? '';
+    const { unmount } = render(
+      <AccountContext.Provider value={account(false)}>
+        <App handle={h} hooks={{}} />
+      </AccountContext.Provider>,
+    );
+    expect(corner()).toContain('left-3');
+    unmount();
+    render(
+      <AccountContext.Provider value={account(true)}>
+        <App handle={h} hooks={{}} />
+      </AccountContext.Provider>,
+    );
+    expect(corner()).toContain('right-3');
   });
 });
