@@ -151,7 +151,15 @@ export class PlayApi implements PlayBackend {
     for (const { id, by, mine } of courseList.value) {
       const c = await this.call('GET', `/courses/${id}`, undefined, CourseJson);
       if (!c.ok) return c;
-      courses.push({ id, name: c.value.name, layout: c.value.world, savedAt: '', by, mine });
+      courses.push({
+        id,
+        name: c.value.name,
+        layout: c.value.world,
+        savedAt: '',
+        by,
+        mine,
+        tryTicks: c.value.try_ticks,
+      });
     }
     const current = await this.call('GET', '/current', undefined, CurrentJson);
     if (!current.ok) return current;

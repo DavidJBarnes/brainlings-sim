@@ -48,7 +48,13 @@ export class MemoryPlay implements PlayBackend {
   load(): Promise<PlayResult<Loaded>> {
     return this.result('load', null, () => ({
       brainlings: [...this.brainlings].map(([id, slot]) => ({ id, slot: { ...slot, createdAt: '' } })),
-      courses: [...this.courses].map(([id, c]) => ({ id, name: c.name, layout: c.layout, savedAt: '' })),
+      courses: [...this.courses].map(([id, c]) => ({
+        id,
+        name: c.name,
+        layout: c.layout,
+        savedAt: '',
+        tryTicks: c.tryTicks,
+      })),
       settings: { ...this.settings },
       current: this.current ? { layout: this.current.layout, tryTicks: this.current.tryTicks } : null,
     }));
