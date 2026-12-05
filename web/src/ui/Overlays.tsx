@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useUi } from '../scene/GameContext';
+import { useGame, useUi } from '../scene/GameContext';
 
 const PIECES = Array.from({ length: 60 }, (_, i) => ({
   left: (i * 37) % 100,
@@ -52,6 +52,51 @@ export function Thinking() {
       className="pointer-events-none mx-auto mt-1 h-3 w-40 overflow-hidden rounded-full bg-white/70 shadow"
     >
       <div className="shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-sky-300 via-fuchsia-400 to-amber-300" />
+    </div>
+  );
+}
+
+/** Time each step of the get-ready countdown shows (ms): 3, 2, 1, Go! about as long as learning. */
+export const GET_READY_STEP_MS = 400;
+const STEPS = ['3', '2', '1', 'Go!'];
+
+/** After "Good job! Try again": a big "Learning… 3, 2, 1, Go!" over everything while the Brainling
+ *  learns, so the tap gets an answer at once (#171). Then the next Try starts. */
+export function GetReady() {
+  const { game } = useGame();
+  const getReady = useUi((s) => s.getReady);
+  const waiting = useUi((s) => s.retryAfterTraining);
+  const name = useUi((s) => s.slots[s.activeSlot]?.name ?? 'Your Brainling');
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!getReady) return;
+    setStep(0);
+    const timers = STEPS.map((_, i) =>
+      setTimeout(
+        () => {
+          if (i < STEPS.length - 1) setStep(i + 1);
+          else game.readyToGo();
+        },
+        GET_READY_STEP_MS * (i + 1),
+      ),
+    );
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, [getReady, game]);
+  if (!getReady && !waiting) return null;
+  return (
+    <div
+      role="dialog"
+      aria-label="Get ready"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-sky-900/40 font-display"
+    >
+      <p className="mb-2 rounded-full bg-white/90 px-4 py-1 text-xl font-extrabold text-sky-900">
+        🧠 {name} is learning…
+      </p>
+      <p key={step} className="animate-bounce text-8xl font-extrabold text-white drop-shadow-lg">
+        {getReady ? STEPS[step] : 'Almost…'}
+      </p>
     </div>
   );
 }

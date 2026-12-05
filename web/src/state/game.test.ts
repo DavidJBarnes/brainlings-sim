@@ -405,12 +405,11 @@ describe('Game: modal actions', () => {
     store.setState({ madeIt: true });
     game.stopTry();
     game.praiseAndRetry();
-    expect(store.getState()).toMatchObject({
-      celebrate: 1,
-      training: true,
-      retryAfterTraining: true,
-      tryActive: false,
-    });
+    // The tap is answered at once; the heavy part (lessons, training) follows after a paint.
+    expect(store.getState()).toMatchObject({ celebrate: 1, getReady: true, result: null, training: false });
+    await until(() => store.getState().training);
+    game.readyToGo(); // the countdown ended while still learning
+    expect(store.getState()).toMatchObject({ getReady: false, retryAfterTraining: true, tryActive: false });
     await until(() => store.getState().tryActive);
     expect(store.getState()).toMatchObject({ training: false, retryAfterTraining: false, result: null });
     expect(h.log.all().filter((e) => e.type === 'train_complete')).toHaveLength(1);
@@ -423,6 +422,8 @@ describe('Game: modal actions', () => {
     game.setMode('try');
     game.stopTry(); // no frames: nothing to praise or learn
     game.praiseAndRetry();
+    expect(store.getState()).toMatchObject({ getReady: true, celebrate: 0 });
+    game.readyToGo(); // nothing to learn: straight into the next Try
     expect(store.getState().tryActive).toBe(true);
     game.stopTry();
     game.teachMore();

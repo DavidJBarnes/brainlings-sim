@@ -63,6 +63,13 @@ export function limitHint(kind: string): string {
   return `That's as many ${l.name} as a course can have (${String(l.max)}).`;
 }
 
+/** Runs `fn` after the browser has painted the current state (so a tap's response shows first). */
+export function afterPaint(fn: () => void): void {
+  requestAnimationFrame(() => {
+    setTimeout(fn, 0);
+  });
+}
+
 /** A blank course: an empty field with the Brainling in the middle, the kid's avatar, and no goal. */
 export const BLANK_COURSE = JSON.stringify({
   objects: [],
@@ -635,10 +642,29 @@ export class Game {
     this.requestTraining();
   }
 
-  /** "Good job! Try again": praise this Try, then start the next one once the Brainling has learned,
-   *  so the new attempt uses the updated brain. */
+  /** "Good job! Try again": answers the tap at once (the card closes, cheering, the get-ready
+   *  countdown), then, after the screen has updated, adds the lessons and trains. The next Try
+   *  starts from [`Game.readyToGo`] once the countdown and the learning are both done (#171). */
   praiseAndRetry(): void {
-    this.goodJob();
+    const frames = this.autonomous.length;
+    const praise = frames > 0 && !this.s.helped;
+    this.d.store.setState({
+      result: null,
+      getReady: true,
+      ...(praise ? { praiseFrames: 0, celebrate: this.s.celebrate + 1 } : {}),
+    });
+    if (!praise) return;
+    this.cue('good-job');
+    this.log('good_job', { frames });
+    afterPaint(() => {
+      this.appendFrames(this.autonomous, SampleKind.GoodJob);
+      this.requestTraining();
+    });
+  }
+
+  /** The get-ready countdown ended: start the next Try, or once learning finishes. */
+  readyToGo(): void {
+    this.d.store.setState({ getReady: false });
     if (this.s.training) this.d.store.setState({ retryAfterTraining: true });
     else this.startTry();
   }

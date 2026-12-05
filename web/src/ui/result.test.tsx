@@ -40,17 +40,18 @@ describe('ResultModal', () => {
     expect(screen.getByText('Blip did it all by itself!')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '⭐ Good job! Try again' }));
-    expect(h.store.getState().celebrate).toBe(1);
-    expect(screen.getByRole('button', { name: '🧠 Learning…' })).toHaveProperty('disabled', true);
-    expect(screen.getByRole('button', { name: 'Try again without praising' })).toHaveProperty(
-      'disabled',
-      true,
-    );
-    expect(screen.getByRole('button', { name: '🎓 Teach more' })).toHaveProperty('disabled', true);
+    // Answered at once: the card closes, cheering starts, and the get-ready countdown shows.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(h.store.getState()).toMatchObject({ celebrate: 1, getReady: true });
+    await act(async () => {
+      await until(() => h.store.getState().training);
+    });
+    act(() => {
+      h.game.readyToGo();
+    });
     await act(async () => {
       await until(() => h.store.getState().tryActive);
     });
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('solo trick: can retry without praising', async () => {

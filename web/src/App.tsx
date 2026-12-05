@@ -9,7 +9,7 @@ import { ActionBar } from './ui/ActionBar';
 import { Joystick } from './ui/Joystick';
 import { CoursePanel } from './ui/CoursePanel';
 import { CourseCheck, GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
-import { Confetti, Thinking } from './ui/Overlays';
+import { Confetti, GetReady, Thinking } from './ui/Overlays';
 import { NewCourseDialog } from './ui/NewCourse';
 import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
@@ -54,6 +54,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
         <Notice />
         <NewCourseDialog />
         <Confetti />
+        <GetReady />
         <SlotPanel />
         <CoursePanel />
         <ParentPanel />
