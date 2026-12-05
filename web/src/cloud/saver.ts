@@ -199,7 +199,12 @@ export class CloudSaver {
     if (before === after) return;
     const old = new Map(before.map((c) => [c.id, c]));
     const now = new Set(after.map((c) => c.id));
-    const data = (c: Course): CourseData => ({ name: c.name, layout: c.layout, tryTicks });
+    // A course keeps its own time limit; older ones take the current one.
+    const data = (c: Course): CourseData => ({
+      name: c.name,
+      layout: c.layout,
+      tryTicks: c.tryTicks ?? tryTicks,
+    });
     for (const c of after) {
       const was = old.get(c.id);
       if (was === c) continue;

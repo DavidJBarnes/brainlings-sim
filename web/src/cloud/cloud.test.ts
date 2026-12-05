@@ -106,7 +106,9 @@ describe('PlayApi', () => {
             },
           },
         ],
-        courses: [{ id: 'c1', name: 'Maze', layout: '{}', savedAt: '', by: 'Ava', mine: true }],
+        courses: [
+          { id: 'c1', name: 'Maze', layout: '{}', savedAt: '', by: 'Ava', mine: true, tryTicks: 300 },
+        ],
         settings: { muted: true, glow: false, pads: true, activeBrainling: 'b1' },
         current: { layout: '{}', tryTicks: 300 },
       },

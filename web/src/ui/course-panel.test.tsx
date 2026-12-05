@@ -104,3 +104,17 @@ describe('Family courses', () => {
     ]);
   });
 });
+
+describe('Time control', () => {
+  it('shows the course time in seconds with − and +, stopping at the limits', async () => {
+    const h = await makeHandle();
+    const { ActionBar } = await import('./ActionBar');
+    render(withGame(h, <ActionBar />));
+    expect(screen.getByRole('group', { name: 'Try time' }).textContent).toContain('⏱️ 60 s');
+    fireEvent.click(screen.getByRole('button', { name: 'More time' }));
+    expect(screen.getByRole('group', { name: 'Try time' }).textContent).toContain('⏱️ 75 s');
+    for (let i = 0; i < 20; i++) fireEvent.click(screen.getByRole('button', { name: 'Less time' }));
+    expect(screen.getByRole('button', { name: 'Less time' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('group', { name: 'Try time' }).textContent).toContain('⏱️ 15 s');
+  });
+});

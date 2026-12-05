@@ -24,6 +24,12 @@ import type { AppStore, TryResult } from './store';
 export const TICK_MS = 100;
 /** Default Try time limit in ticks (60 s); courses can change it. */
 export const TRY_TICKS = 600;
+/** Simulation ticks per second. */
+export const TICKS_PER_SECOND = 10;
+/** Shortest and longest Try a course designer can choose (seconds), and the step. */
+export const TRY_SECONDS_MIN = 15;
+export const TRY_SECONDS_MAX = 300;
+export const TRY_SECONDS_STEP = 15;
 /** The cells after `from` up to and including `to`, stepping one edge at a time (never corner to
  *  corner). */
 export function cellsBetween(from: [number, number], to: [number, number]): [number, number][] {
@@ -488,6 +494,7 @@ export class Game {
       layout: this.s.layout,
       savedAt: this.d.nowIso(),
       mine: true,
+      tryTicks: this.s.tryLimit,
     };
     const courses = same
       ? this.s.courses.map((c) => (c.id === same.id ? course : c))
@@ -507,7 +514,7 @@ export class Game {
       return false;
     }
     this.refreshWorld(true);
-    this.d.store.setState({ coursesOpen: false });
+    this.d.store.setState({ coursesOpen: false, tryLimit: course.tryTicks ?? TRY_TICKS });
     this.log('course_load', { name: course.name, starter: id.startsWith('starter-') });
     return true;
   }
@@ -528,6 +535,15 @@ export class Game {
     this.refreshWorld(true);
     this.d.store.setState({ tryLimit: TRY_TICKS, coursesOpen: false, newCourseOpen: false });
     this.log('course_new');
+  }
+
+  /** Build: changes the course's Try time limit by `seconds` (in steps, kept within limits). */
+  changeTryTime(seconds: number): void {
+    const now = Math.round(this.s.tryLimit / TICKS_PER_SECOND);
+    const next = Math.min(TRY_SECONDS_MAX, Math.max(TRY_SECONDS_MIN, now + seconds));
+    if (next === now) return;
+    this.d.store.setState({ tryLimit: next * TICKS_PER_SECOND });
+    this.log('course_time', { seconds: next });
   }
 
   /** The 🆕 button: a new course right away when nothing would be lost, otherwise ask first. */
