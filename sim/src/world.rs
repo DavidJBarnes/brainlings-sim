@@ -16,7 +16,11 @@ pub const ARENA_SIZE: f32 = 20.0;
 /// Radius of a Ball.
 pub const BALL_RADIUS: f32 = 0.3;
 /// Radius of the Brainling and the Avatar bodies.
-pub const BODY_RADIUS: f32 = 0.4;
+pub const BODY_RADIUS: f32 = 0.35;
+/// Furthest sideways shift the funnel tries when a step is blocked (a quarter square, #159).
+pub const FUNNEL: f32 = 0.25;
+/// Sideways shifts tried, each side, up to [`FUNNEL`].
+pub const FUNNEL_STEPS: u32 = 5;
 /// Half extent of a Wall or Spooky block.
 pub const BLOCK_HALF: f32 = 0.5;
 /// Half extent of the home pad tile.
@@ -456,18 +460,29 @@ impl World {
         solid || (body == Body::Avatar && me.overlaps(&self.brainling.shape()))
     }
 
-    /// Where a body moving from (ox, oz) toward (x, z) ends up: the full step when it is free,
-    /// otherwise a slide along one axis (the larger component first), or `None` when even that
-    /// is blocked. Sliding lets a glancing touch glide past wall corners instead of stopping dead.
+    /// Where a body moving from (ox, oz) toward (x, z) ends up: the full step when it is free;
+    /// otherwise the step shifted a little sideways (the funnel, #159), so a body aimed at a
+    /// doorway or a one-square gap slips through instead of catching on its frame; otherwise a
+    /// slide along one axis (the larger component first); or `None` when even that is blocked.
     #[must_use]
     pub fn slide(&self, ox: f32, oz: f32, x: f32, z: f32, body: Body) -> Option<(f32, f32)> {
-        let x_first = (x - ox).abs() >= (z - oz).abs();
+        let (dx, dz) = (x - ox, z - oz);
+        let len = libm::sqrtf(dx * dx + dz * dz);
+        // Sideways shifts, smallest first, alternating sides (none for a turn on the spot).
+        let (sx, sz) = if len > 0.0 { (-dz / len, dx / len) } else { (0.0, 0.0) };
+        let funnel = (1..=FUNNEL_STEPS).flat_map(move |k| {
+            #[allow(clippy::cast_precision_loss)] // k is at most FUNNEL_STEPS.
+            let d = FUNNEL / FUNNEL_STEPS as f32 * k as f32;
+            [(x + sx * d, z + sz * d), (x - sx * d, z - sz * d)]
+        });
+        let x_first = dx.abs() >= dz.abs();
         let axis = if x_first {
             [(x, oz), (ox, z)]
         } else {
             [(ox, z), (x, oz)]
         };
         std::iter::once((x, z))
+            .chain(funnel.take_while(|_| len > 0.0))
             .chain(axis)
             .find(|&(px, pz)| !self.blocked(px, pz, BODY_RADIUS, body))
     }

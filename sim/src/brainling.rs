@@ -299,9 +299,9 @@ mod tests {
         assert_eq!(w.brainling.last_action, Action::TurnRight);
         apply(&mut w, Action::Wait);
         assert_eq!(w.brainling.last_action, Action::Wait);
-        // Blocked by a wall: move rejected.
+        // Blocked by a wall face: move rejected (a small sideways shift doesn't get past a face).
         let mut w = World::default();
-        w.brainling.x = 10.5;
+        w.brainling.x = 10.6;
         w.brainling.z = 10.5;
         w.edit(&EditOp::Place {
             kind: ObjectKind::Wall,
@@ -312,7 +312,54 @@ mod tests {
         })
         .unwrap();
         apply(&mut w, Action::Forward);
-        assert!((w.brainling.x - 10.5).abs() < f32::EPSILON);
+        assert!((w.brainling.x - 10.6).abs() < f32::EPSILON);
+    }
+
+    /// A wall across z 10..11 with a one-square doorway at x 10..11; the Brainling starts below at
+    /// (10.5 + offset, 7.5) with heading 90° + error and walks forward. True when it got through.
+    pub(crate) fn through_doorway(offset: f32, error_degrees: f32) -> bool {
+        let mut w = World::default();
+        w.brainling.z = 5.0; // out of the wall's row while it's built
+        for x in 0..20 {
+            if x != 10 {
+                w.edit(&EditOp::Place {
+                    kind: ObjectKind::Wall,
+                    x,
+                    z: 10,
+                    colour: crate::world::Colour::Red,
+                    symbol: crate::world::Symbol::Star,
+                })
+                .unwrap();
+            }
+        }
+        w.brainling.x = 10.5 + offset;
+        w.brainling.z = 7.5;
+        w.brainling.heading = (90.0 + error_degrees).to_radians();
+        for _ in 0..40 {
+            apply(&mut w, Action::Forward);
+        }
+        w.brainling.z > 11.5
+    }
+
+    #[test]
+    fn a_brainling_aimed_at_a_doorway_gets_through() {
+        // Starts up to ±0.3 of a square off-centre and up to ±7.5° off (as far off as the joystick
+        // lets it walk before turning, #144). Every start whose straight line passes through the
+        // opening gets through (#159; before the funnel, 49 of these 151 did).
+        let mut aimed = 0;
+        for oi in -6_i16..=6 {
+            for ei in -6_i16..=6 {
+                let (offset, error) = (f32::from(oi) * 0.05, f32::from(ei) * 1.25);
+                let x_at_wall = 10.5 + offset - 3.0 * libm::tanf(error.to_radians());
+                if (10.0..=11.0).contains(&x_at_wall) {
+                    aimed += 1;
+                    assert!(through_doorway(offset, error), "stuck at offset {offset}, {error}°");
+                }
+            }
+        }
+        assert_eq!(aimed, 151);
+        // Aimed at the wall beside the doorway, it doesn't get through.
+        assert!(!through_doorway(-1.5, 0.0));
     }
 
     #[test]
@@ -331,9 +378,9 @@ mod tests {
         })
         .unwrap();
         apply(&mut w, Action::Forward);
-        // The x part would hit the wall: it slides along z instead of stopping dead.
-        assert!((w.brainling.x - 10.55).abs() < 1e-6);
+        // It glides past the corner instead of stopping dead, without entering the wall.
         assert!(w.brainling.z > 9.9);
+        assert!(!w.blocked(w.brainling.x, w.brainling.z, crate::world::BODY_RADIUS, Body::Brainling));
         // Head-on, nothing is free: it stays put.
         let mut head_on = World::default();
         head_on.brainling.x = 10.55;
@@ -349,7 +396,7 @@ mod tests {
             .unwrap();
         apply(&mut head_on, Action::Forward);
         assert!((head_on.brainling.x - 10.55).abs() < 1e-6 && (head_on.brainling.z - 10.5).abs() < 1e-6);
-        // Mostly-z movement tries the z axis first.
+        // Mostly-z movement into a wall's face, near its corner: it glides along instead.
         let mut steep = World::default();
         steep.brainling.x = 10.5;
         steep.brainling.z = 9.55;
@@ -364,7 +411,8 @@ mod tests {
             })
             .unwrap();
         apply(&mut steep, Action::Forward);
-        assert!(steep.brainling.x > 10.5 && (steep.brainling.z - 9.55).abs() < 1e-6);
+        assert!(steep.brainling.x > 10.5, "it keeps going along the wall");
+        assert!(!steep.blocked(steep.brainling.x, steep.brainling.z, BODY_RADIUS, Body::Brainling));
         // Pushed into a corner, both axes are blocked: it stays put.
         let mut corner = World::default();
         corner.brainling.x = 0.4;
