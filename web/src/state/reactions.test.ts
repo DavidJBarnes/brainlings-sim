@@ -73,7 +73,7 @@ describe('Game plays character sounds', () => {
   it('bumps into the arena wall and grunts at an empty grab', async () => {
     const h = await makeHandle();
     const play = vi.spyOn(h.sfx, 'play');
-    h.game.moveBody('brainling', 19.5, 10, true); // facing +x, right at the edge
+    h.game.moveBody('brainling', 19.6, 10, true); // facing +x, right at the edge (radius 0.35)
     h.controls.press('brainling', 'forward');
     h.game.tick();
     h.controls.release('brainling', 'forward');
