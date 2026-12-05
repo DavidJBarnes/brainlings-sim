@@ -20,9 +20,9 @@ test('one thumb joystick drives the Brainling the way it points', async ({ page 
   await page.mouse.move(cx, cy);
   await page.mouse.down();
   await page.mouse.move(cx, cy - box.height / 2, { steps: 4 });
-  await page.waitForTimeout(2500);
+  // Hold until it has walked a square (game ticks run in real time, slower on a busy machine).
+  await expect.poll(async () => (await pose(page)).z - start.z, { timeout: 15_000 }).toBeGreaterThan(1);
   await page.mouse.up();
   const end = await pose(page);
   expect(Math.sin(end.heading)).toBeGreaterThan(0.95); // facing +z
-  expect(end.z - start.z).toBeGreaterThan(1); // and went that way
 });
