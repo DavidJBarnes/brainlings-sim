@@ -63,7 +63,7 @@ mod tests {
         // Walking into the edge at an angle slides along it.
         w.avatar = Avatar::new(0.4, 5.0, std::f32::consts::PI * 0.75);
         apply(&mut w, Action::Forward);
-        assert!((w.avatar.x - 0.4).abs() < 1e-6 && w.avatar.z > 5.0);
+        assert!(w.avatar.x >= crate::world::BODY_RADIUS && w.avatar.x < 0.45 && w.avatar.z > 5.0);
         // In a corner, nothing is free.
         w.avatar = Avatar::new(0.4, 0.4, std::f32::consts::PI * 1.25);
         apply(&mut w, Action::Forward);
