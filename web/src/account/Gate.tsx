@@ -506,7 +506,7 @@ function KidSwitches({
   onChange,
 }: {
   profile: Profile;
-  onChange: (change: Partial<Record<(typeof SWITCHES)[number]['change'], boolean>>) => void;
+  onChange: (change: Partial<Record<(typeof SWITCHES)[number]['change'] | 'joystickRight', boolean>>) => void;
 }) {
   return (
     <ul aria-label={`What can ${profile.name} use?`} className="mt-2 flex flex-col gap-1 pl-8">
@@ -531,6 +531,21 @@ function KidSwitches({
           </button>
         </li>
       ))}
+      <li>
+        <button
+          type="button"
+          aria-label={`${profile.name}'s joystick is on the ${profile.joystick_right ? 'right' : 'left'}`}
+          className="flex w-full items-center justify-between rounded-xl bg-white px-3 py-1 text-sm font-bold text-slate-700"
+          onClick={() => {
+            onChange({ joystickRight: !profile.joystick_right });
+          }}
+        >
+          Joystick side
+          <span className="rounded-full bg-sky-100 px-2 text-sky-900">
+            {profile.joystick_right ? 'Right ➡️' : '⬅️ Left'}
+          </span>
+        </button>
+      </li>
     </ul>
   );
 }

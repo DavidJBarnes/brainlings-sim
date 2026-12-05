@@ -226,11 +226,13 @@ pub struct Profile {
     pub can_camera: bool,
     /// The kid sees the Sound button.
     pub can_sound: bool,
+    /// The kid's joystick sits on the right of the screen (left otherwise).
+    pub joystick_right: bool,
 }
 
 /// The profile columns, for queries that read a whole profile.
 const PROFILE_COLUMNS: &str =
-    "id, name, colour, can_build, can_teach, can_stop, can_camera, can_sound";
+    "id, name, colour, can_build, can_teach, can_stop, can_camera, can_sound, joystick_right";
 
 /// A profile from a row with its columns.
 fn profile_row(r: &sqlx::postgres::PgRow) -> Profile {
@@ -243,6 +245,7 @@ fn profile_row(r: &sqlx::postgres::PgRow) -> Profile {
         can_stop: r.get("can_stop"),
         can_camera: r.get("can_camera"),
         can_sound: r.get("can_sound"),
+        joystick_right: r.get("joystick_right"),
     }
 }
 
@@ -305,6 +308,7 @@ pub async fn add_profile(
             can_stop: false,
             can_camera: false,
             can_sound: false,
+            joystick_right: false,
         }),
         _ => None,
     }))
@@ -323,6 +327,8 @@ pub struct Switches {
     pub can_camera: Option<bool>,
     /// Sees the Sound button.
     pub can_sound: Option<bool>,
+    /// Joystick on the right.
+    pub joystick_right: Option<bool>,
 }
 
 /// Changes a kid's name, colour and/or picture code. `false` when there is no such profile in
@@ -348,7 +354,7 @@ pub async fn edit_profile(
                 picture_code_hash = coalesce($5, picture_code_hash),
                 can_build = coalesce($6, can_build), can_teach = coalesce($7, can_teach),
                 can_stop = coalesce($8, can_stop), can_camera = coalesce($9, can_camera),
-                can_sound = coalesce($10, can_sound)
+                can_sound = coalesce($10, can_sound), joystick_right = coalesce($11, joystick_right)
          WHERE id = $1 AND family_id = $2",
     )
     .bind(id)
@@ -361,6 +367,7 @@ pub async fn edit_profile(
     .bind(switches.can_stop)
     .bind(switches.can_camera)
     .bind(switches.can_sound)
+    .bind(switches.joystick_right)
     .execute(db)
     .await;
     Ok(Ok(matches!(done, Ok(r) if r.rows_affected() == 1)))
@@ -425,7 +432,7 @@ pub async fn session_profile(
     session_raw: &str,
 ) -> StoreResult<Option<Profile>> {
     let row = sqlx::query(
-        "SELECT p.id, p.name, p.colour, p.can_build, p.can_teach, p.can_stop, p.can_camera, p.can_sound
+        "SELECT p.id, p.name, p.colour, p.can_build, p.can_teach, p.can_stop, p.can_camera, p.can_sound, p.joystick_right
          FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id
          WHERE s.token_hash = $1 AND s.device_token_hash = $2",
     )
