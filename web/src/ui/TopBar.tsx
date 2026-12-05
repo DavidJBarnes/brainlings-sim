@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Mode } from '../sim/types';
 import { useAccount, type Account } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
@@ -143,6 +143,7 @@ export function TopBar() {
           🗺️
         </IconButton>
         <CameraMenu />
+        <FullscreenButton />
         <IconButton
           label={muted ? 'Sound on' : 'Mute'}
           caption="Sound"
@@ -236,5 +237,42 @@ function CameraMenu() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Whether the page can go full screen here (Chrome, Edge, Android, iPadOS 16.4+; not iPhone). */
+export function canFullscreen(): boolean {
+  return Boolean(document.fullscreenEnabled);
+}
+
+/** ⛶ Full screen: fills the screen with the game, and back (Esc works too). Hidden where the
+ *  browser doesn't allow it; "Add to Home Screen" covers iPhones (#157). */
+function FullscreenButton() {
+  const [full, setFull] = useState(() => document.fullscreenElement !== null);
+  useEffect(() => {
+    const changed = () => {
+      setFull(document.fullscreenElement !== null);
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => {
+      document.removeEventListener('fullscreenchange', changed);
+    };
+  }, []);
+  if (!canFullscreen()) return null;
+  return (
+    <IconButton
+      label={full ? 'Leave full screen' : 'Full screen'}
+      caption={full ? 'Exit' : 'Full'}
+      tip={full ? 'Back to the normal window (Esc)' : 'Fill the whole screen with the game'}
+      align="end"
+      active={full}
+      onClick={() => {
+        void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(
+          () => undefined,
+        );
+      }}
+    >
+      ⛶
+    </IconButton>
   );
 }
