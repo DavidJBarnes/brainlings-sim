@@ -208,6 +208,7 @@ pub async fn sign_out(db: &PgPool, raw: &str) -> StoreResult<()> {
 
 /// A kid's profile as the family sees it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[allow(clippy::struct_excessive_bools)] // Independent grown-up switches, one per control.
 pub struct Profile {
     /// Its id.
     pub id: Uuid,
@@ -219,7 +220,17 @@ pub struct Profile {
     pub can_build: bool,
     /// The kid can use Teach mode (Try is always on).
     pub can_teach: bool,
+    /// The kid sees the Stop button in Try.
+    pub can_stop: bool,
+    /// The kid sees the Camera button.
+    pub can_camera: bool,
+    /// The kid sees the Sound button.
+    pub can_sound: bool,
 }
+
+/// The profile columns, for queries that read a whole profile.
+const PROFILE_COLUMNS: &str =
+    "id, name, colour, can_build, can_teach, can_stop, can_camera, can_sound";
 
 /// A profile from a row with its columns.
 fn profile_row(r: &sqlx::postgres::PgRow) -> Profile {
@@ -229,6 +240,9 @@ fn profile_row(r: &sqlx::postgres::PgRow) -> Profile {
         colour: r.get("colour"),
         can_build: r.get("can_build"),
         can_teach: r.get("can_teach"),
+        can_stop: r.get("can_stop"),
+        can_camera: r.get("can_camera"),
+        can_sound: r.get("can_sound"),
     }
 }
 
@@ -241,9 +255,9 @@ pub async fn family_profiles(db: &PgPool, family: Uuid) -> StoreResult<(String, 
         .bind(family)
         .fetch_one(db)
         .await?;
-    let profiles = sqlx::query(
-        "SELECT id, name, colour, can_build, can_teach FROM profiles WHERE family_id = $1 ORDER BY created_at, name",
-    )
+    let profiles = sqlx::query(&format!(
+        "SELECT {PROFILE_COLUMNS} FROM profiles WHERE family_id = $1 ORDER BY created_at, name"
+    ))
     .bind(family)
     .fetch_all(db)
     .await?
@@ -288,6 +302,9 @@ pub async fn add_profile(
             colour: colour.into(),
             can_build: false,
             can_teach: false,
+            can_stop: false,
+            can_camera: false,
+            can_sound: false,
         }),
         _ => None,
     }))
@@ -300,6 +317,12 @@ pub struct Switches {
     pub can_build: Option<bool>,
     /// Can use Teach.
     pub can_teach: Option<bool>,
+    /// Sees the Stop button in Try.
+    pub can_stop: Option<bool>,
+    /// Sees the Camera button.
+    pub can_camera: Option<bool>,
+    /// Sees the Sound button.
+    pub can_sound: Option<bool>,
 }
 
 /// Changes a kid's name, colour and/or picture code. `false` when there is no such profile in
@@ -323,7 +346,9 @@ pub async fn edit_profile(
     let done = sqlx::query(
         "UPDATE profiles SET name = coalesce($3, name), colour = coalesce($4, colour),
                 picture_code_hash = coalesce($5, picture_code_hash),
-                can_build = coalesce($6, can_build), can_teach = coalesce($7, can_teach)
+                can_build = coalesce($6, can_build), can_teach = coalesce($7, can_teach),
+                can_stop = coalesce($8, can_stop), can_camera = coalesce($9, can_camera),
+                can_sound = coalesce($10, can_sound)
          WHERE id = $1 AND family_id = $2",
     )
     .bind(id)
@@ -333,6 +358,9 @@ pub async fn edit_profile(
     .bind(hash)
     .bind(switches.can_build)
     .bind(switches.can_teach)
+    .bind(switches.can_stop)
+    .bind(switches.can_camera)
+    .bind(switches.can_sound)
     .execute(db)
     .await;
     Ok(Ok(matches!(done, Ok(r) if r.rows_affected() == 1)))
@@ -397,7 +425,8 @@ pub async fn session_profile(
     session_raw: &str,
 ) -> StoreResult<Option<Profile>> {
     let row = sqlx::query(
-        "SELECT p.id, p.name, p.colour, p.can_build, p.can_teach FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id
+        "SELECT p.id, p.name, p.colour, p.can_build, p.can_teach, p.can_stop, p.can_camera, p.can_sound
+         FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id
          WHERE s.token_hash = $1 AND s.device_token_hash = $2",
     )
     .bind(hash_token(session_raw))
