@@ -9,6 +9,12 @@ export const ProfileSchema = z.object({
   can_build: z.boolean().default(false),
   /** The kid can use Teach (Try is always on). */
   can_teach: z.boolean().default(false),
+  /** The kid sees the Stop button in Try. */
+  can_stop: z.boolean().default(false),
+  /** The kid sees the Camera button. */
+  can_camera: z.boolean().default(false),
+  /** The kid sees the Sound button. */
+  can_sound: z.boolean().default(false),
 });
 /** A kid's profile. */
 export type Profile = z.infer<typeof ProfileSchema>;
@@ -123,7 +129,16 @@ export class AccountApi {
   /** Changes a kid's name, colour or picture code. */
   async editProfile(
     id: string,
-    change: { name?: string; colour?: string; code?: number[]; canBuild?: boolean; canTeach?: boolean },
+    change: {
+      name?: string;
+      colour?: string;
+      code?: number[];
+      canBuild?: boolean;
+      canTeach?: boolean;
+      canStop?: boolean;
+      canCamera?: boolean;
+      canSound?: boolean;
+    },
   ): Promise<Result<null>> {
     const r = await this.call('PATCH', `/profiles/${id}`, {
       name: change.name,
@@ -131,6 +146,9 @@ export class AccountApi {
       picture_code: change.code,
       can_build: change.canBuild,
       can_teach: change.canTeach,
+      can_stop: change.canStop,
+      can_camera: change.canCamera,
+      can_sound: change.canSound,
     });
     if (!r) return fail('offline');
     if (r.status === 404) return fail('taken');

@@ -69,5 +69,8 @@ test('a kid with Try only sees no modes, and picks a course to try', async ({ pa
     .click();
   await expect(page.getByRole('button', { name: '💾 Save' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Load Fetch' }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // The Try runs; with nothing switched on there's no Stop, Camera or Sound button.
+  await expect(page.getByRole('timer')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Camera' })).toHaveCount(0);
 });

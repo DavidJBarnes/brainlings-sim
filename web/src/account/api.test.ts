@@ -3,7 +3,16 @@ import { AccountApi, FAILURE_TEXT, type FetchLike } from './api';
 
 const res = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
-const profile = { id: 'p1', name: 'Ava', colour: '#3fa7ff', can_build: false, can_teach: false };
+const profile = {
+  id: 'p1',
+  name: 'Ava',
+  colour: '#3fa7ff',
+  can_build: false,
+  can_teach: false,
+  can_stop: false,
+  can_camera: false,
+  can_sound: false,
+};
 
 /** An API whose fetch answers `status`/`body`, recording calls. */
 function api(status: number, body?: unknown) {
@@ -68,10 +77,24 @@ describe('AccountApi', () => {
     expect(await offline.addProfile('Ava', '#3fa7ff', [1])).toEqual({ ok: false, why: 'offline' });
     const { api: a, fetcher } = api(204);
     expect(await a.editProfile('p1', { name: 'Avery' })).toEqual({ ok: true, value: null });
-    await a.editProfile('p1', { canBuild: true, canTeach: false });
+    await a.editProfile('p1', {
+      canBuild: true,
+      canTeach: false,
+      canStop: true,
+      canCamera: false,
+      canSound: true,
+    });
     expect(fetcher).toHaveBeenLastCalledWith(
       '/api/profiles/p1',
-      expect.objectContaining({ body: JSON.stringify({ can_build: true, can_teach: false }) }),
+      expect.objectContaining({
+        body: JSON.stringify({
+          can_build: true,
+          can_teach: false,
+          can_stop: true,
+          can_camera: false,
+          can_sound: true,
+        }),
+      }),
     );
     expect(fetcher).toHaveBeenCalledWith('/api/profiles/p1', expect.objectContaining({ method: 'PATCH' }));
     expect(await api(404).api.editProfile('p1', { code: [1, 2, 3] })).toEqual({ ok: false, why: 'taken' });

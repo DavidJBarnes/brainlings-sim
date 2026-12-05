@@ -556,4 +556,32 @@ async fn grown_ups_switch_build_and_teach_per_kid() {
         .status,
         StatusCode::FORBIDDEN
     );
+    // Stop, Camera and Sound are switches too, off to start with.
+    assert_eq!(
+        (
+            family["profiles"][0]["can_stop"].clone(),
+            family["profiles"][0]["can_camera"].clone(),
+            family["profiles"][0]["can_sound"].clone()
+        ),
+        (json!(false), json!(false), json!(false))
+    );
+    send(
+        &app,
+        Method::PATCH,
+        &path,
+        &[parent.clone()],
+        Some(json!({ "can_stop": true, "can_sound": true })),
+    )
+    .await;
+    let family = send(&app, Method::GET, "/api/family", &[parent.clone()], None)
+        .await
+        .json;
+    assert_eq!(
+        (
+            family["profiles"][0]["can_stop"].clone(),
+            family["profiles"][0]["can_camera"].clone(),
+            family["profiles"][0]["can_sound"].clone()
+        ),
+        (json!(true), json!(false), json!(true))
+    );
 }

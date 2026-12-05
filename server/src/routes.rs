@@ -249,6 +249,9 @@ struct ProfileChange {
     picture_code: Option<Vec<u8>>,
     can_build: Option<bool>,
     can_teach: Option<bool>,
+    can_stop: Option<bool>,
+    can_camera: Option<bool>,
+    can_sound: Option<bool>,
 }
 
 /// Changes a kid's name, colour, picture code, or what they can do (Build, Teach).
@@ -269,6 +272,9 @@ async fn edit_profile(
         auth::Switches {
             can_build: body.can_build,
             can_teach: body.can_teach,
+            can_stop: body.can_stop,
+            can_camera: body.can_camera,
+            can_sound: body.can_sound,
         },
     )
     .await??;
