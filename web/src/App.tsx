@@ -45,8 +45,9 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
                 <ActionBar />
               </div>
             </div>
-            {/* Bottom-left, above the action bar so a wide Build palette never covers it. */}
-            <div className="absolute bottom-24 left-3">
+            {/* A bottom corner (left, or right if a grown-up chose it for this kid, #165), above the
+                action bar so a wide Build palette never covers it. */}
+            <div className={`absolute bottom-24 ${account?.profile.joystick_right ? 'right-3' : 'left-3'}`}>
               <Joystick />
             </div>
           </div>
