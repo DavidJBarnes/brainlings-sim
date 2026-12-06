@@ -17,6 +17,9 @@ export interface GameHandle {
   controls: Controls;
   /** Erases the kid's Brainlings, courses and settings from their account, then reloads. */
   reset: () => Promise<void>;
+  /** A library course's id on the server, once it's saved there (null: not saved). A new course
+   *  has a device-made id until its save comes back (#168). */
+  courseOnServer?: (id: string) => Promise<string | null>;
 }
 
 /** React context carrying the game handle. */

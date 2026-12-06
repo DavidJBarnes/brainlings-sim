@@ -6,6 +6,7 @@ import { attachKeyboard } from './input/controls';
 import { GameContext, type GameHandle } from './scene/GameContext';
 import type { DebugHooks } from './scene/World3D';
 import { ActionBar } from './ui/ActionBar';
+import { RaceProvider } from './race/Races';
 import { Joystick } from './ui/Joystick';
 import { CoursePanel } from './ui/CoursePanel';
 import { CourseCheck, GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
@@ -29,37 +30,39 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
   }, [account, mode, handle.game]);
   return (
     <GameContext.Provider value={handle}>
-      <div className="relative h-full w-full overflow-hidden font-display">
-        <SceneCanvas handle={handle} hooks={hooks} />
-        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-          <div>
-            <TopBar />
-            <GoalChip />
-            <CourseCheck />
-            <Thinking />
-          </div>
-          <div className="flex flex-col items-center">
-            <div className="pointer-events-auto px-3 pb-3">
-              <ActionBar />
+      <RaceProvider>
+        <div className="relative h-full w-full overflow-hidden font-display">
+          <SceneCanvas handle={handle} hooks={hooks} />
+          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+            <div>
+              <TopBar />
+              <GoalChip />
+              <CourseCheck />
+              <Thinking />
+            </div>
+            <div className="flex flex-col items-center">
+              <div className="pointer-events-auto px-3 pb-3">
+                <ActionBar />
+              </div>
+            </div>
+            {/* A bottom corner (left, or right if a grown-up chose it for this kid, #165), above the
+                action bar so a wide Build palette never covers it. */}
+            <div className={`absolute bottom-24 ${account?.profile.joystick_right ? 'right-3' : 'left-3'}`}>
+              <Joystick />
             </div>
           </div>
-          {/* A bottom corner (left, or right if a grown-up chose it for this kid, #165), above the
-              action bar so a wide Build palette never covers it. */}
-          <div className={`absolute bottom-24 ${account?.profile.joystick_right ? 'right-3' : 'left-3'}`}>
-            <Joystick />
-          </div>
+          <ResultModal />
+          <GoalReview />
+          <NeedsGoal />
+          <Notice />
+          <NewCourseDialog />
+          <Confetti />
+          <GetReady />
+          <SlotPanel />
+          <CoursePanel />
+          <ParentPanel />
         </div>
-        <ResultModal />
-        <GoalReview />
-        <NeedsGoal />
-        <Notice />
-        <NewCourseDialog />
-        <Confetti />
-        <GetReady />
-        <SlotPanel />
-        <CoursePanel />
-        <ParentPanel />
-      </div>
+      </RaceProvider>
     </GameContext.Provider>
   );
 }

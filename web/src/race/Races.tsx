@@ -1,0 +1,369 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useAccount } from '../account/Gate';
+import { useGame, useUi } from '../scene/GameContext';
+import { IconButton } from '../ui/IconButton';
+import { NO_BRAINLING, useRaceBackend, type RaceSummary, type RaceView, type Sibling } from './api';
+
+/** How often a tablet asks the server what race it's in. */
+export const POLL_MS = 2000;
+/** How often the countdown redraws. */
+const TICK_MS = 100;
+/** The countdown shows 3, 2, 1 over its last this many ms (before: "Get ready"). */
+const COUNT_MS = 3000;
+/** How long "Go!" shows before the race. */
+export const GO_MS = 1000;
+
+type Picking = null | { step: 'who' } | { step: 'course'; opponent: Sibling };
+
+interface Races {
+  /** Other kids to race (empty: no Race button). */
+  siblings: Sibling[];
+  pick: () => void;
+}
+
+const RacesContext = createContext<Races | null>(null);
+
+/** A kid's initial in their colour: how the race screens show who's who. */
+function Face({ name, colour, big = false }: { name: string; colour: string; big?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`inline-flex items-center justify-center rounded-full font-extrabold text-white shadow ${big ? 'h-16 w-16 text-3xl' : 'h-10 w-10 text-xl'}`}
+      style={{ backgroundColor: colour }}
+    >
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+function Card({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-sky-900/30 p-4">
+      <div
+        role="dialog"
+        aria-label={label}
+        className="pointer-events-auto w-full max-w-sm rounded-3xl bg-white/95 p-5 text-center shadow-2xl ring-4 ring-amber-300"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const BIG = 'w-full rounded-2xl px-4 py-3 text-lg font-extrabold shadow active:scale-95';
+
+/** Who won, in words, from the server's official result. */
+export function resultText(race: RaceView): { title: string; lines: string[] } {
+  const who = (side: number) => {
+    const r = race.racers[side];
+    return r ? `${r.name}'s ${r.brainling ?? 'Brainling'}` : '';
+  };
+  const lines = race.racers.map((r, side) => {
+    const o = r.outcome;
+    return `${who(side)}: ${o?.complete ? `${(o.ticks / 10).toFixed(1)} s` : "didn't make it"}`;
+  });
+  if (race.winner === 0 || race.winner === 1) return { title: `🏆 ${who(race.winner)} wins!`, lines };
+  const anyDone = race.racers.some((r) => r.outcome?.complete);
+  return { title: anyDone ? "🤝 It's a tie!" : '🤝 Neither made it this time!', lines };
+}
+
+/** Races between kids in the family (#168): the 🏁 Race button, picking a sibling and a course,
+ *  waiting for them, the "wants to race you!" pop-up, and the countdown both tablets show at the
+ *  same moment. The server is the one source of truth: each tablet asks it every couple of seconds
+ *  what race it's in. */
+export function RaceProvider({ children }: { children: ReactNode }) {
+  const backend = useRaceBackend();
+  const account = useAccount();
+  const me = account?.profile.id;
+  const courses = useUi((s) => s.courses);
+  const handle = useGame();
+  const [siblings, setSiblings] = useState<Sibling[]>([]);
+  const [picking, setPicking] = useState<Picking>(null);
+  const [current, setCurrent] = useState<RaceSummary | null>(null);
+  const [race, setRace] = useState<{ view: RaceView; start: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [problem, setProblem] = useState<string | null>(null);
+  // Races this tablet is done with (answered, cancelled, or watched to the end).
+  const done = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!backend || !me) return;
+    let live = true;
+    void backend.siblings(me).then((s) => {
+      if (live && s) setSiblings(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [backend, me]);
+
+  const show = useCallback((view: RaceView) => {
+    setRace({ view, start: Date.now() + (view.starts_in_ms ?? 0) });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!backend) return;
+    const c = await backend.current();
+    if (c === undefined) return; // couldn't ask: keep what we had, ask again soon
+    const fresh = c && !done.current.has(c.id) ? c : null;
+    setCurrent(fresh);
+    if (fresh?.status === 'racing') {
+      const view = await backend.race(fresh.id);
+      if (view)
+        setRace((r) => (r?.view.id === view.id ? r : { view, start: Date.now() + (view.starts_in_ms ?? 0) }));
+    }
+  }, [backend]);
+
+  useEffect(() => {
+    if (!backend || !me) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const loop = () => {
+      void refresh().finally(() => {
+        if (live) timer = setTimeout(loop, POLL_MS);
+      });
+    };
+    loop();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [backend, me, refresh]);
+
+  // The countdown's clock.
+  useEffect(() => {
+    if (!race) return;
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, TICK_MS);
+    setNow(Date.now());
+    return () => {
+      clearInterval(id);
+    };
+  }, [race]);
+
+  const finish = (id: string) => {
+    done.current.add(id);
+    setCurrent(null);
+    setRace(null);
+  };
+
+  const value: Races = {
+    siblings: backend ? siblings : [],
+    pick: () => {
+      setProblem(null);
+      setPicking(
+        siblings.length === 1 && siblings[0] ? { step: 'course', opponent: siblings[0] } : { step: 'who' },
+      );
+    },
+  };
+
+  let overlay: ReactNode = null;
+  if (backend && race) {
+    const { view } = race;
+    const left = race.start - now;
+    const [a, b] = view.racers;
+    if (left > -GO_MS) {
+      const big = left > COUNT_MS ? null : left > 0 ? String(Math.ceil(left / 1000)) : 'Go!';
+      overlay = (
+        <Card label="Race countdown">
+          <h2 className="font-display text-2xl font-extrabold text-sky-900">🏁 {view.course_name}</h2>
+          <div className="my-3 flex items-center justify-center gap-4">
+            {a && <Face name={a.name} colour={a.colour} big />}
+            <span className="text-2xl font-extrabold text-slate-500">vs</span>
+            {b && <Face name={b.name} colour={b.colour} big />}
+          </div>
+          <p aria-live="polite" className="text-6xl font-extrabold text-amber-500">
+            {big ?? 'Get ready…'}
+          </p>
+        </Card>
+      );
+    } else {
+      const result = resultText(view);
+      overlay = (
+        <Card label="Race result">
+          <h2 className="font-display text-2xl font-extrabold text-sky-900">{result.title}</h2>
+          <ul className="my-3 space-y-1 font-bold text-slate-700">
+            {result.lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className={`${BIG} bg-amber-400 text-amber-950`}
+            onClick={() => {
+              finish(view.id);
+            }}
+          >
+            👍 OK
+          </button>
+        </Card>
+      );
+    }
+  } else if (backend && current?.status === 'waiting' && current.mine) {
+    overlay = (
+      <Card label="Waiting">
+        <Face name={current.opponent} colour={current.opponent_colour} big />
+        <h2 className="mt-2 font-display text-2xl font-extrabold text-sky-900">
+          Waiting for {current.opponent}…
+        </h2>
+        <p className="my-2 text-slate-700">🏁 {current.course}</p>
+        <button
+          type="button"
+          className={`${BIG} bg-slate-200 text-slate-800`}
+          onClick={() => {
+            finish(current.id);
+            void backend.decline(current.id);
+          }}
+        >
+          Cancel
+        </button>
+      </Card>
+    );
+  } else if (backend && current?.status === 'waiting') {
+    overlay = (
+      <Card label="Race challenge">
+        <Face name={current.challenger} colour={current.challenger_colour} big />
+        <h2 className="mt-2 font-display text-2xl font-extrabold text-sky-900">
+          {current.challenger} wants to race you on {current.course}!
+        </h2>
+        {problem && (
+          <p role="alert" className="mt-2 font-bold text-red-700">
+            {problem}
+          </p>
+        )}
+        <div className="mt-4 flex gap-3">
+          <button
+            type="button"
+            className={`${BIG} bg-amber-400 text-amber-950`}
+            onClick={() => {
+              void backend.accept(current.id).then((r) => {
+                if (r === NO_BRAINLING) setProblem('You need a Brainling to race!');
+                else if (r) {
+                  setProblem(null);
+                  show(r);
+                } else setProblem("Couldn't start the race. Try again!");
+              });
+            }}
+          >
+            🏁 Race!
+          </button>
+          <button
+            type="button"
+            className={`${BIG} bg-slate-200 text-slate-800`}
+            onClick={() => {
+              finish(current.id);
+              void backend.decline(current.id);
+            }}
+          >
+            Not now
+          </button>
+        </div>
+      </Card>
+    );
+  } else if (backend && picking) {
+    const library = courses;
+    overlay = (
+      <Card label={picking.step === 'who' ? 'Who do you want to race?' : 'Pick a race course'}>
+        {picking.step === 'who' ? (
+          <>
+            <h2 className="mb-3 font-display text-2xl font-extrabold text-sky-900">
+              🏁 Who do you want to race?
+            </h2>
+            <div className="flex flex-wrap justify-center gap-3">
+              {siblings.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="flex flex-col items-center gap-1 rounded-2xl bg-sky-50 p-3 font-extrabold text-sky-900 shadow active:scale-95"
+                  onClick={() => {
+                    setPicking({ step: 'course', opponent: s });
+                  }}
+                >
+                  <Face name={s.name} colour={s.colour} big />
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="mb-3 font-display text-2xl font-extrabold text-sky-900">
+              🏁 Race {picking.opponent.name} on…
+            </h2>
+            {library.length === 0 ? (
+              <p className="my-3 text-slate-700">No courses yet! Save a course first.</p>
+            ) : (
+              <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+                {library.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`${BIG} bg-sky-100 text-sky-900`}
+                    onClick={() => {
+                      const opponent = picking.opponent;
+                      setPicking(null);
+                      // A course saved a moment ago may still be on its way to the server.
+                      void (handle.courseOnServer?.(c.id) ?? Promise.resolve(c.id))
+                        .then((course) => (course ? backend.challenge(opponent.id, course) : null))
+                        .then((id) => {
+                          if (id) void refresh();
+                          else setProblem("Couldn't send the challenge. Try again!");
+                        });
+                    }}
+                  >
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <button
+          type="button"
+          className={`${BIG} mt-3 bg-slate-200 text-slate-800`}
+          onClick={() => {
+            setPicking(null);
+          }}
+        >
+          Close
+        </button>
+      </Card>
+    );
+  } else if (backend && problem) {
+    overlay = (
+      <Card label="Race problem">
+        <p role="alert" className="font-bold text-red-700">
+          {problem}
+        </p>
+        <button
+          type="button"
+          className={`${BIG} mt-3 bg-slate-200 text-slate-800`}
+          onClick={() => {
+            setProblem(null);
+          }}
+        >
+          OK
+        </button>
+      </Card>
+    );
+  }
+
+  return (
+    <RacesContext.Provider value={value}>
+      {children}
+      {overlay}
+    </RacesContext.Provider>
+  );
+}
+
+/** 🏁 Race: for a kid with a brother or sister in the family. */
+export function RaceButton() {
+  const races = useContext(RacesContext);
+  if (!races || races.siblings.length === 0) return null;
+  return (
+    <IconButton label="Race" caption="Race" tip="Race a brother or sister!" align="end" onClick={races.pick}>
+      🏁
+    </IconButton>
+  );
+}
