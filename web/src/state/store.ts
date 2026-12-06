@@ -93,6 +93,8 @@ export interface UiState {
   result: TryResult | null;
   /** "Good job! Try again" was pressed: the next Try starts once training finishes. */
   retryAfterTraining: boolean;
+  /** The "Learning… 3, 2, 1, Go!" countdown after "Good job! Try again" is showing (#171). */
+  getReady: boolean;
   /** Increments on every celebration (confetti, happy wiggle). */
   celebrate: number;
   /** Loss of the most recent training run. */
@@ -141,6 +143,7 @@ export function createAppStore(
     madeIt: false,
     result: null,
     retryAfterTraining: false,
+    getReady: false,
     ticksLeft: 0,
     celebrate: 0,
     lastLoss: null,
