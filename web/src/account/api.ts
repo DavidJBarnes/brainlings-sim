@@ -15,6 +15,8 @@ export const ProfileSchema = z.object({
   can_camera: z.boolean().default(false),
   /** The kid sees the Sound button. */
   can_sound: z.boolean().default(false),
+  /** The kid's joystick sits on the right of the screen (left otherwise). */
+  joystick_right: z.boolean().default(false),
 });
 /** A kid's profile. */
 export type Profile = z.infer<typeof ProfileSchema>;
@@ -138,6 +140,7 @@ export class AccountApi {
       canStop?: boolean;
       canCamera?: boolean;
       canSound?: boolean;
+      joystickRight?: boolean;
     },
   ): Promise<Result<null>> {
     const r = await this.call('PATCH', `/profiles/${id}`, {
@@ -149,6 +152,7 @@ export class AccountApi {
       can_stop: change.canStop,
       can_camera: change.canCamera,
       can_sound: change.canSound,
+      joystick_right: change.joystickRight,
     });
     if (!r) return fail('offline');
     if (r.status === 404) return fail('taken');

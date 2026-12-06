@@ -252,6 +252,7 @@ struct ProfileChange {
     can_stop: Option<bool>,
     can_camera: Option<bool>,
     can_sound: Option<bool>,
+    joystick_right: Option<bool>,
 }
 
 /// Changes a kid's name, colour, picture code, or what they can do (Build, Teach).
@@ -275,6 +276,7 @@ async fn edit_profile(
             can_stop: body.can_stop,
             can_camera: body.can_camera,
             can_sound: body.can_sound,
+            joystick_right: body.joystick_right,
         },
     )
     .await??;

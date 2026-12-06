@@ -584,4 +584,18 @@ async fn grown_ups_switch_build_and_teach_per_kid() {
         ),
         (json!(true), json!(false), json!(true))
     );
+    // The joystick is on the left unless a grown-up moves it.
+    assert_eq!(family["profiles"][0]["joystick_right"], json!(false));
+    send(
+        &app,
+        Method::PATCH,
+        &path,
+        &[parent.clone()],
+        Some(json!({ "joystick_right": true })),
+    )
+    .await;
+    let family = send(&app, Method::GET, "/api/family", &[parent.clone()], None)
+        .await
+        .json;
+    assert_eq!(family["profiles"][0]["joystick_right"], json!(true));
 }
