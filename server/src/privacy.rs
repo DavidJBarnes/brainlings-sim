@@ -44,6 +44,9 @@ pub struct KidExport {
     pub settings: Option<serde_json::Value>,
     pub brainlings: Vec<serde_json::Value>,
     pub courses: Vec<serde_json::Value>,
+    /// Their races (#167): how many, how many won, and each one's result.
+    pub race_record: crate::races::Record,
+    pub races: Vec<serde_json::Value>,
 }
 
 /// A signed-in device.
@@ -98,7 +101,9 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
             }));
         }
         let mut courses = Vec::new();
-        for r in sqlx::query("SELECT id, in_library FROM courses WHERE profile_id = $1 ORDER BY created_at, id")
+        for r in sqlx::query("SELECT id, in_library FROM courses c WHERE profile_id = $1
+                                    AND NOT EXISTS (SELECT 1 FROM races r WHERE r.course_id = c.id)
+                                    ORDER BY created_at, id")
             .bind(profile)
             .fetch_all(db)
             .await?
@@ -112,6 +117,8 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
                 })
             }));
         }
+        let races = crate::races::export(db, profile).await?;
+        let race_record = crate::races::record(db, profile).await?;
         kids.push(KidExport {
             name: p.get("name"),
             colour: p.get("colour"),
@@ -119,6 +126,8 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
             settings,
             brainlings,
             courses,
+            race_record,
+            races,
         });
     }
     let devices = sqlx::query("SELECT created_at, last_seen_at, revoked_at IS NOT NULL AS signed_out FROM devices WHERE family_id = $1 ORDER BY created_at")

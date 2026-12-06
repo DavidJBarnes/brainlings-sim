@@ -9,6 +9,7 @@ pub mod mail;
 pub mod pairing;
 pub mod play;
 pub mod privacy;
+pub mod races;
 pub mod routes;
 pub mod store;
 
