@@ -7,7 +7,7 @@ const saved = (page: Page) =>
     (window as unknown as { __brainlings: { saved: () => Promise<void> } }).__brainlings.saved(),
   );
 
-test('two kids race from their own tablets: challenge, accept, the same countdown and winner', async ({
+test('two kids race from their own tablets: challenge, accept, countdown, split-screen race, the same winner', async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -19,6 +19,9 @@ test('two kids race from their own tablets: challenge, accept, the same countdow
   await addPlayer(avaTablet, 'Ava', ['Dog', 'Cat', 'Fox']);
   await addPlayer(avaTablet, 'Leo', ['Fox', 'Cat', 'Dog']);
   await play(avaTablet, 'Ava', ['Dog', 'Cat', 'Fox']);
+  // A short race: the shortest Try time (15 s).
+  for (let i = 0; i < 3; i++) await avaTablet.getByRole('button', { name: 'Less time' }).click();
+  await expect(avaTablet.getByLabel('Try time')).toContainText('15');
   await avaTablet.getByRole('button', { name: 'Courses' }).click();
   await avaTablet.getByLabel('Course name').fill('Ava maze');
   await avaTablet.getByRole('button', { name: '💾 Save' }).click();
@@ -43,10 +46,21 @@ test('two kids race from their own tablets: challenge, accept, the same countdow
   for (const tablet of [avaTablet, leoTablet]) {
     await expect(tablet.getByRole('dialog', { name: 'Race countdown' })).toBeVisible({ timeout: 10_000 });
   }
+  // The race, split screen, each kid's own Brainling on the left.
+  for (const [tablet, me, them] of [
+    [avaTablet, 'Ava', 'Leo'],
+    [leoTablet, 'Leo', 'Ava'],
+  ] as const) {
+    const race = tablet.getByRole('region', { name: 'Race', exact: true });
+    await expect(race).toBeVisible({ timeout: 10_000 });
+    const sides = race.getByRole('region');
+    await expect(sides.nth(0)).toHaveAccessibleName(`${me}'s race`);
+    await expect(sides.nth(1)).toHaveAccessibleName(`${them}'s race`);
+  }
   const results = await Promise.all(
     [avaTablet, leoTablet].map(async (tablet) => {
       const result = tablet.getByRole('dialog', { name: 'Race result' });
-      await expect(result).toBeVisible({ timeout: 15_000 });
+      await expect(result).toBeVisible({ timeout: 30_000 });
       return result.getByRole('heading').textContent();
     }),
   );

@@ -1,3 +1,4 @@
+import type { Sfx } from '../audio/sfx';
 import { createContext, useContext } from 'react';
 import { useStore } from 'zustand';
 import type { Controls } from '../input/controls';
@@ -20,6 +21,8 @@ export interface GameHandle {
   /** A library course's id on the server, once it's saved there (null: not saved). A new course
    *  has a device-made id until its save comes back (#168). */
   courseOnServer?: (id: string) => Promise<string | null>;
+  /** Sound player (the app's; absent in some tests). */
+  sfx?: Sfx;
 }
 
 /** React context carrying the game handle. */
