@@ -15,6 +15,7 @@ const ava: Profile = {
   can_stop: false,
   can_camera: false,
   can_sound: false,
+  joystick_right: false,
 };
 const leo: Profile = {
   id: 'p2',
@@ -25,6 +26,7 @@ const leo: Profile = {
   can_stop: false,
   can_camera: false,
   can_sound: false,
+  joystick_right: false,
 };
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 
@@ -49,6 +51,7 @@ function fakeApi() {
         can_stop: false,
         can_camera: false,
         can_sound: false,
+        joystick_right: false,
       };
       family = { ...family, profiles: [...family.profiles, p] };
       return Promise.resolve(ok(p));
@@ -384,6 +387,12 @@ describe("Kids' tablets", () => {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(fake.editProfile).toHaveBeenLastCalledWith('p1', change);
     }
+    // The joystick side: left to start with, a tap moves it right.
+    expect(screen.getByRole('button', { name: "Ava's joystick is on the left" }).textContent).toContain(
+      'Left',
+    );
+    fireEvent.click(screen.getByRole('button', { name: "Ava's joystick is on the left" }));
+    expect(fake.editProfile).toHaveBeenLastCalledWith('p1', { joystickRight: true });
     fireEvent.click(screen.getByRole('button', { name: 'What can Ava use?' }));
     expect(screen.queryByRole('list', { name: 'What can Ava use?' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'What can Ava use?' }));
