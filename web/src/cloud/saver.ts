@@ -2,7 +2,7 @@ import type { Slot } from '../storage/brainlingFile';
 import type { Course } from '../storage/courses';
 import type { AppStore, UiState } from '../state/store';
 import type { CourseData, PlayBackend, PlayResult } from './backend';
-import { lessonsDelta } from './lessons';
+import { lessonsDelta, splitLessons } from './lessons';
 
 /** What the account keeps, as the store holds it. */
 export interface Snapshot {
@@ -184,13 +184,17 @@ export class CloudSaver {
     }
     const delta = lessonsDelta(before.dataset, after.dataset);
     if (delta.kind !== 'none') {
-      this.push({
-        run: () => {
-          const id = this.ids[i];
-          return id
-            ? this.backend.writeLessons(id, delta.lessons, delta.kind === 'replace')
-            : Promise.resolve(skipped);
-        },
+      // In chunks under the server's request limit, each its own job so a retry never repeats one
+      // (#174); a replace clears with its first chunk and appends the rest.
+      splitLessons(delta.lessons).forEach((chunk, k) => {
+        this.push({
+          run: () => {
+            const id = this.ids[i];
+            return id
+              ? this.backend.writeLessons(id, chunk, delta.kind === 'replace' && k === 0)
+              : Promise.resolve(skipped);
+          },
+        });
       });
     }
   }
@@ -199,7 +203,12 @@ export class CloudSaver {
     if (before === after) return;
     const old = new Map(before.map((c) => [c.id, c]));
     const now = new Set(after.map((c) => c.id));
-    const data = (c: Course): CourseData => ({ name: c.name, layout: c.layout, tryTicks });
+    // A course keeps its own time limit; older ones take the current one.
+    const data = (c: Course): CourseData => ({
+      name: c.name,
+      layout: c.layout,
+      tryTicks: c.tryTicks ?? tryTicks,
+    });
     for (const c of after) {
       const was = old.get(c.id);
       if (was === c) continue;

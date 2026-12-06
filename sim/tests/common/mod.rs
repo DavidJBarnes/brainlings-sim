@@ -447,3 +447,37 @@ pub fn goal_demos(course: &World, n: u32, seed: u64) -> brainlings_sim::train::D
     }
     data
 }
+
+/// A race on a generated course with a fresh brain, hashed tick by tick (positions and outcome):
+/// the same on the server (native) and on the tablets (WASM), #166.
+#[allow(dead_code)] // Used by the race tests natively and in WASM.
+pub fn race_hash(seed: u32) -> u64 {
+    use brainlings_sim::mlp::{Mlp, ARCHITECTURE};
+    use brainlings_sim::race::Race;
+    use brainlings_sim::rng::Pcg32;
+    use brainlings_sim::serialize::brain_to_b64;
+    let brain = brain_to_b64(&Mlp::new(&ARCHITECTURE, &mut Pcg32::new(u64::from(seed))));
+    let course = brainlings_sim::course::generate(u64::from(seed)).to_json();
+    let mut race = Race::new(&course, &brain, seed, 200).unwrap();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |v: u32| {
+        hash ^= u64::from(v);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    };
+    while let Some(r) = race.step() {
+        mix(r.brainling_x().to_bits());
+        mix(r.brainling_z().to_bits());
+        mix(r.brainling_heading().to_bits());
+        mix(u32::from(r.action()));
+    }
+    let o = race.outcome();
+    mix(o.ticks);
+    mix(o.progress);
+    mix(u32::from(o.complete));
+    mix(u32::from(o.trapped));
+    hash
+}
+
+/// The race hash shared by the native and WASM race tests (#166).
+#[allow(dead_code)]
+pub const RACE_HASH: u64 = 0xccf5_f5d1_a86d_6e89;

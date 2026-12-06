@@ -48,7 +48,13 @@ export class MemoryPlay implements PlayBackend {
   load(): Promise<PlayResult<Loaded>> {
     return this.result('load', null, () => ({
       brainlings: [...this.brainlings].map(([id, slot]) => ({ id, slot: { ...slot, createdAt: '' } })),
-      courses: [...this.courses].map(([id, c]) => ({ id, name: c.name, layout: c.layout, savedAt: '' })),
+      courses: [...this.courses].map(([id, c]) => ({
+        id,
+        name: c.name,
+        layout: c.layout,
+        savedAt: '',
+        tryTicks: c.tryTicks,
+      })),
       settings: { ...this.settings },
       current: this.current ? { layout: this.current.layout, tryTicks: this.current.tryTicks } : null,
     }));
@@ -126,7 +132,9 @@ export function appendLessons(dataset: string, delta: string): string {
   out.set(d.subarray(12), a.length);
   const view = new DataView(out.buffer);
   view.setUint32(8, view.getUint32(8, true) + new DataView(d.buffer).getUint32(8, true), true);
-  return btoa(String.fromCharCode(...out));
+  let text = '';
+  for (let i = 0; i < out.length; i += 0x8000) text += String.fromCharCode(...out.subarray(i, i + 0x8000));
+  return btoa(text);
 }
 
 /** A worker stand-in that trains with the real WASM trainer asynchronously. */

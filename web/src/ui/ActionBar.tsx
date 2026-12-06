@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { TICKS_PER_SECOND, TRY_SECONDS_MAX, TRY_SECONDS_MIN, TRY_SECONDS_STEP } from '../state/game';
 import type { ObjectKind } from '../sim/types';
 import { COLOURS, SYMBOLS } from '../state/goal';
 import { useAccount } from '../account/Gate';
@@ -113,6 +114,7 @@ export function ActionBar() {
             </IconButton>
           ))}
           <span className="mx-1 w-px self-stretch bg-white/60" aria-hidden />
+          <TimeControl />
           <IconButton
             label="New course"
             caption="New"
@@ -241,5 +243,50 @@ function BuildHint() {
     <p role="status" className="rounded-2xl bg-amber-100 px-3 py-2 text-sm font-bold text-amber-900 shadow">
       ✋ {hint}
     </p>
+  );
+}
+
+/** Build: the course's Try time limit in seconds, with − and +. */
+function TimeControl() {
+  const { game } = useGame();
+  const seconds = useUi((s) => Math.round(s.tryLimit / TICKS_PER_SECOND));
+  const step = (by: number) => {
+    game.changeTryTime(by);
+  };
+  return (
+    <div className="flex flex-col items-center">
+      <div
+        className="flex items-center gap-1 rounded-2xl bg-white/90 px-1 shadow"
+        role="group"
+        aria-label="Try time"
+      >
+        <button
+          type="button"
+          aria-label="Less time"
+          disabled={seconds <= TRY_SECONDS_MIN}
+          className="px-2 text-xl font-extrabold text-sky-900 disabled:opacity-30"
+          onClick={() => {
+            step(-TRY_SECONDS_STEP);
+          }}
+        >
+          −
+        </button>
+        <span className="min-w-16 text-center font-bold text-sky-900" aria-live="polite">
+          ⏱️ {seconds} s
+        </span>
+        <button
+          type="button"
+          aria-label="More time"
+          disabled={seconds >= TRY_SECONDS_MAX}
+          className="px-2 text-xl font-extrabold text-sky-900 disabled:opacity-30"
+          onClick={() => {
+            step(TRY_SECONDS_STEP);
+          }}
+        >
+          +
+        </button>
+      </div>
+      <span className="mt-0.5 rounded-full bg-white/80 px-1.5 text-xs font-bold text-sky-900">Time</span>
+    </div>
   );
 }

@@ -15,6 +15,7 @@ pub mod mlp;
 pub mod objective;
 pub mod policy;
 pub mod practice;
+pub mod race;
 pub mod recorder;
 pub mod rng;
 pub mod saliency;

@@ -24,6 +24,12 @@ import type { AppStore, TryResult } from './store';
 export const TICK_MS = 100;
 /** Default Try time limit in ticks (60 s); courses can change it. */
 export const TRY_TICKS = 600;
+/** Simulation ticks per second. */
+export const TICKS_PER_SECOND = 10;
+/** Shortest and longest Try a course designer can choose (seconds), and the step. */
+export const TRY_SECONDS_MIN = 15;
+export const TRY_SECONDS_MAX = 300;
+export const TRY_SECONDS_STEP = 15;
 /** The cells after `from` up to and including `to`, stepping one edge at a time (never corner to
  *  corner). */
 export function cellsBetween(from: [number, number], to: [number, number]): [number, number][] {
@@ -61,6 +67,13 @@ export const COURSE_LIMITS: Record<string, { max: number; name: string }> = {
 export function limitHint(kind: string): string {
   const l = COURSE_LIMITS[kind] ?? { max: 0, name: 'of those' };
   return `That's as many ${l.name} as a course can have (${String(l.max)}).`;
+}
+
+/** Runs `fn` after the browser has painted the current state (so a tap's response shows first). */
+export function afterPaint(fn: () => void): void {
+  requestAnimationFrame(() => {
+    setTimeout(fn, 0);
+  });
 }
 
 /** A blank course: an empty field with the Brainling in the middle, the kid's avatar, and no goal. */
@@ -488,6 +501,7 @@ export class Game {
       layout: this.s.layout,
       savedAt: this.d.nowIso(),
       mine: true,
+      tryTicks: this.s.tryLimit,
     };
     const courses = same
       ? this.s.courses.map((c) => (c.id === same.id ? course : c))
@@ -507,7 +521,7 @@ export class Game {
       return false;
     }
     this.refreshWorld(true);
-    this.d.store.setState({ coursesOpen: false });
+    this.d.store.setState({ coursesOpen: false, tryLimit: course.tryTicks ?? TRY_TICKS });
     this.log('course_load', { name: course.name, starter: id.startsWith('starter-') });
     return true;
   }
@@ -528,6 +542,15 @@ export class Game {
     this.refreshWorld(true);
     this.d.store.setState({ tryLimit: TRY_TICKS, coursesOpen: false, newCourseOpen: false });
     this.log('course_new');
+  }
+
+  /** Build: changes the course's Try time limit by `seconds` (in steps, kept within limits). */
+  changeTryTime(seconds: number): void {
+    const now = Math.round(this.s.tryLimit / TICKS_PER_SECOND);
+    const next = Math.min(TRY_SECONDS_MAX, Math.max(TRY_SECONDS_MIN, now + seconds));
+    if (next === now) return;
+    this.d.store.setState({ tryLimit: next * TICKS_PER_SECOND });
+    this.log('course_time', { seconds: next });
   }
 
   /** The 🆕 button: a new course right away when nothing would be lost, otherwise ask first. */
@@ -635,10 +658,29 @@ export class Game {
     this.requestTraining();
   }
 
-  /** "Good job! Try again": praise this Try, then start the next one once the Brainling has learned,
-   *  so the new attempt uses the updated brain. */
+  /** "Good job! Try again": answers the tap at once (the card closes, cheering, the get-ready
+   *  countdown), then, after the screen has updated, adds the lessons and trains. The next Try
+   *  starts from [`Game.readyToGo`] once the countdown and the learning are both done (#171). */
   praiseAndRetry(): void {
-    this.goodJob();
+    const frames = this.autonomous.length;
+    const praise = frames > 0 && !this.s.helped;
+    this.d.store.setState({
+      result: null,
+      getReady: true,
+      ...(praise ? { praiseFrames: 0, celebrate: this.s.celebrate + 1 } : {}),
+    });
+    if (!praise) return;
+    this.cue('good-job');
+    this.log('good_job', { frames });
+    afterPaint(() => {
+      this.appendFrames(this.autonomous, SampleKind.GoodJob);
+      this.requestTraining();
+    });
+  }
+
+  /** The get-ready countdown ended: start the next Try, or once learning finishes. */
+  readyToGo(): void {
+    this.d.store.setState({ getReady: false });
     if (this.s.training) this.d.store.setState({ retryAfterTraining: true });
     else this.startTry();
   }
