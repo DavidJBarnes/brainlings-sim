@@ -77,6 +77,11 @@ export class CloudSaver {
     for (const c of courses) this.courseIds.set(c.id, c.id);
   }
 
+  /** The server id of library course `id`, once it has been saved there. */
+  serverCourseId(id: string): string | undefined {
+    return this.courseIds.get(id);
+  }
+
   /** Saves what differs between what the account has (`saved`) and the store, then keeps saving. */
   start(saved: Snapshot): void {
     this.sync(saved, snapshotOf(this.store.getState()));

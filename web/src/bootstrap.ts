@@ -178,6 +178,10 @@ export async function bootstrap(
       trainer.dispose();
     },
     saved: () => saver.idle(),
+    courseOnServer: async (id) => {
+      await saver.idle();
+      return saver.serverCourseId(id) ?? null;
+    },
   };
   return { ok: true, handle };
 }

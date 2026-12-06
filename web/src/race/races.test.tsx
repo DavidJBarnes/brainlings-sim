@@ -1,0 +1,220 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProfileSchema } from '../account/api';
+import { AccountContext, type Account } from '../account/Gate';
+import { makeHandle, withGame } from '../test/harness';
+import { TopBar } from '../ui/TopBar';
+import { NO_BRAINLING, RaceContext, type RaceBackend, type RaceSummary, type RaceView } from './api';
+import { summary, view, racer } from './api.test';
+import { GO_MS, POLL_MS, RaceProvider, resultText } from './Races';
+
+const account: Account = {
+  // Through the schema, so fields added later get their defaults.
+  profile: ProfileSchema.parse({ id: 'me', name: 'Leo', colour: '#ff4f6d' }),
+  switchPlayer: vi.fn(),
+  grownUp: false,
+  toGrownUps: vi.fn(),
+};
+
+function fake(over: Partial<RaceBackend> = {}) {
+  let now: RaceSummary | null | undefined = null;
+  const backend = {
+    siblings: vi.fn(() => Promise.resolve([{ id: 'p0', name: 'Ava', colour: '#3fa7ff' }])),
+    challenge: vi.fn(() => Promise.resolve('r1' as string | null)),
+    current: vi.fn(() => Promise.resolve(now)),
+    accept: vi.fn(() => Promise.resolve(view as RaceView | typeof NO_BRAINLING | null)),
+    decline: vi.fn(() => Promise.resolve(true)),
+    race: vi.fn(() => Promise.resolve(view as RaceView | null)),
+    ...over,
+  };
+  return {
+    backend,
+    set: (s: RaceSummary | null | undefined) => {
+      now = s;
+    },
+  };
+}
+
+async function setup(
+  backend: RaceBackend | null,
+  courses = [{ id: 'c1', name: 'Ava maze', layout: '{}', savedAt: '' }],
+) {
+  const h = await makeHandle();
+  h.store.setState({ courses });
+  vi.useFakeTimers();
+  const ui = (node: ReactNode) => (
+    <RaceContext.Provider value={backend}>
+      <AccountContext.Provider value={account}>
+        {withGame(h, <RaceProvider>{node}</RaceProvider>)}
+      </AccountContext.Provider>
+    </RaceContext.Provider>
+  );
+  render(ui(<TopBar />));
+  await flush();
+  return h;
+}
+
+/** Lets pending promises (and React updates) settle. */
+async function flush() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
+
+async function wait(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('Races (#168)', () => {
+  it('challenges a sibling on a course, waits, and can cancel', async () => {
+    const f = fake();
+    await setup(f.backend);
+    // One sibling: straight to picking the course.
+    fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+    expect(screen.getByRole('dialog', { name: 'Pick a race course' }).textContent).toContain('Race Ava on…');
+    f.set({ ...summary, mine: true, opponent: 'Ava' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ava maze' }));
+    await flush();
+    // The course's id on the server (it was saved to the account first).
+    const [opponent, course] = vi.mocked(f.backend.challenge).mock.calls[0] ?? [];
+    expect(opponent).toBe('p0');
+    expect(course).not.toBe('c1');
+    expect(screen.getByRole('dialog', { name: 'Waiting' }).textContent).toContain('Waiting for Ava…');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(f.backend.decline).toHaveBeenCalledWith('r1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The server still says waiting for a moment: this tablet is done with it.
+    await wait(POLL_MS);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('picks who to race when there are several, and says when there are no courses', async () => {
+    const f = fake({
+      siblings: vi.fn(() =>
+        Promise.resolve([
+          { id: 'p0', name: 'Ava', colour: '#3fa7ff' },
+          { id: 'p2', name: 'Mia', colour: '#00aa00' },
+        ]),
+      ),
+    });
+    await setup(f.backend, []);
+    fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mia' }));
+    expect(screen.getByText('No courses yet! Save a course first.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it("says when a challenge couldn't be sent, and hides Race with no siblings or server", async () => {
+    const f = fake({ challenge: vi.fn(() => Promise.resolve(null)) });
+    await setup(f.backend);
+    fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ava maze' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't send the challenge");
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('hides Race without a sibling', async () => {
+    await setup(fake({ siblings: vi.fn(() => Promise.resolve(null)) }).backend);
+    expect(screen.queryByRole('button', { name: 'Race' })).toBeNull();
+  });
+
+  it('hides Race without a race server', async () => {
+    await setup(null);
+    expect(screen.queryByRole('button', { name: 'Race' })).toBeNull();
+  });
+
+  it('pops up a challenge; accepting counts down 3, 2, 1, Go! in step with the server, then shows who won', async () => {
+    const f = fake({
+      accept: vi
+        .fn<() => Promise<RaceView | typeof NO_BRAINLING | null>>()
+        .mockResolvedValueOnce(NO_BRAINLING)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(view),
+    });
+    f.set(undefined); // the server can't be reached for a moment
+    await setup(f.backend);
+    f.set(summary);
+    await wait(POLL_MS);
+    const pop = screen.getByRole('dialog', { name: 'Race challenge' });
+    expect(pop.textContent).toContain('Ava wants to race you on Ava maze!');
+    fireEvent.click(screen.getByRole('button', { name: '🏁 Race!' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe('You need a Brainling to race!');
+    fireEvent.click(screen.getByRole('button', { name: '🏁 Race!' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't start the race");
+    fireEvent.click(screen.getByRole('button', { name: '🏁 Race!' }));
+    await flush();
+    const shown = () => screen.getByRole('dialog', { name: 'Race countdown' }).textContent;
+    expect(shown()).toContain('Get ready…');
+    expect(shown()).toContain('Ava maze');
+    await wait(2100);
+    expect(shown()).toContain('3');
+    await wait(1000);
+    expect(shown()).toContain('2');
+    await wait(1000);
+    expect(shown()).toContain('1');
+    await wait(1000);
+    expect(shown()).toContain('Go!');
+    // The server says racing now; this tablet already has the race.
+    f.set({ ...summary, status: 'racing', starts_in_ms: 0 });
+    await wait(GO_MS);
+    const result = screen.getByRole('dialog', { name: 'Race result' }).textContent;
+    expect(result).toContain("🏆 Ava's Blip wins!");
+    expect(result).toContain("Ava's Blip: 12.3 s");
+    expect(result).toContain("Leo's Zip: didn't make it");
+    expect(f.backend.race).not.toHaveBeenCalledWith('nope');
+    fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await wait(POLL_MS);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it("the challenger's tablet picks the race up from the server, and Not now declines", async () => {
+    const f = fake({
+      race: vi
+        .fn<() => Promise<RaceView | null>>()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({ ...view, starts_in_ms: 400 }),
+    });
+    f.set({ ...summary, status: 'racing', mine: true, starts_in_ms: 400 });
+    await setup(f.backend);
+    expect(screen.queryByRole('dialog', { name: 'Race countdown' })).toBeNull(); // the first fetch failed
+    await wait(POLL_MS);
+    expect(screen.getByRole('dialog', { name: 'Race countdown' }).textContent).toContain('1');
+    await wait(POLL_MS); // a later poll keeps the same countdown
+    expect(f.backend.race).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
+    f.set({ ...summary, id: 'r2' });
+    await wait(POLL_MS);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(f.backend.decline).toHaveBeenCalledWith('r2');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('words ties and races nobody finished', () => {
+    const tie = resultText({
+      ...view,
+      winner: 2,
+      racers: [racer(0, 'Ava', true, 50), racer(1, 'Leo', true, 50)],
+    });
+    expect(tie.title).toBe("🤝 It's a tie!");
+    const none = resultText({
+      ...view,
+      winner: 2,
+      racers: [racer(0, 'Ava', false, 300), { ...racer(1, 'Leo', false, 300), brainling: null }],
+    });
+    expect(none.title).toBe('🤝 Neither made it this time!');
+    expect(none.lines[1]).toBe("Leo's Brainling: didn't make it");
+  });
+});

@@ -6,6 +6,7 @@ import { browserAudio } from './audio/sfx';
 import type { AppHandle, Env } from './bootstrap';
 import { PlayApi } from './cloud/backend';
 import { Playing } from './Playing';
+import { RaceApi, RaceContext } from './race/api';
 import type { DebugHooks } from './scene/World3D';
 import { createTrainerWorker } from './sim/trainerClient';
 import './index.css';
@@ -13,6 +14,8 @@ import './index.css';
 const root = createRoot(document.getElementById('root') as HTMLElement);
 const hooks: DebugHooks = {};
 const fetcher = (url: string, init?: RequestInit) => fetch(url, init);
+
+const races = new RaceApi(fetcher);
 
 const env: Env = {
   play: new PlayApi(fetcher),
@@ -50,7 +53,9 @@ function Game() {
 root.render(
   <StrictMode>
     <AccountGate api={new AccountApi(fetcher)}>
-      <Game />
+      <RaceContext.Provider value={races}>
+        <Game />
+      </RaceContext.Provider>
     </AccountGate>
   </StrictMode>,
 );
