@@ -30,17 +30,18 @@ describe('Set goal controls', () => {
     expect(h.store.getState().mode).toBe('build');
   });
 
-  it('shows the course goal as a chip', async () => {
+  it('shows the course goal as a chip while building only', async () => {
     const h = await makeHandle();
     render(withGame(h, <GoalChip />));
     // A course without its own goal says so while building (only).
     expect(screen.getByLabelText('Course goal').textContent).toBe(
       '🎯 🔴→⭐ 🏆 (default goal: tap 🎯 Set goal to change it)',
     );
+    // Hidden while playing: the kids ignored it (#177).
     act(() => {
       h.store.setState({ mode: 'teach' });
     });
-    expect(screen.getByLabelText('Course goal').textContent).toBe('🎯 🔴→⭐ 🏆');
+    expect(screen.queryByLabelText('Course goal')).toBeNull();
     act(() => {
       h.store.setState({ mode: 'build', world: { ...h.store.getState().world, goal } });
     });
