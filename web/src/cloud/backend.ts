@@ -44,6 +44,8 @@ export type BrainlingChange = Partial<
 /** Where a kid's things are kept: the server in the app, memory in tests. */
 export interface PlayBackend {
   load(): Promise<PlayResult<Loaded>>;
+  /** The family's course library as it is on the server now (#178). */
+  listCourses(): Promise<PlayResult<Course[]>>;
   createBrainling(slot: Slot): Promise<PlayResult<string>>;
   changeBrainling(id: string, change: BrainlingChange): Promise<PlayResult<null>>;
   /** Appends lessons (dataset base64), or replaces them all. */
@@ -144,11 +146,25 @@ export class PlayApi implements PlayBackend {
         },
       });
     }
+    const courses = await this.listCourses();
+    if (!courses.ok) return courses;
+    const current = await this.call('GET', '/current', undefined, CurrentJson);
+    if (!current.ok) return current;
+    const { settings: s, course } = current.value;
+    return ok({
+      brainlings,
+      courses: courses.value,
+      settings: { muted: s.muted, glow: s.glow, pads: s.pads, activeBrainling: s.active_brainling },
+      current: course ? { layout: course.world, tryTicks: course.try_ticks } : null,
+    });
+  }
+
+  async listCourses(): Promise<PlayResult<Course[]>> {
     // The family's library: each course says who made it and whether it's this kid's own.
-    const courseList = await this.call('GET', '/courses', undefined, z.array(CourseListJson));
-    if (!courseList.ok) return courseList;
+    const list = await this.call('GET', '/courses', undefined, z.array(CourseListJson));
+    if (!list.ok) return list;
     const courses: Course[] = [];
-    for (const { id, by, mine } of courseList.value) {
+    for (const { id, by, mine } of list.value) {
       const c = await this.call('GET', `/courses/${id}`, undefined, CourseJson);
       if (!c.ok) return c;
       courses.push({
@@ -161,15 +177,7 @@ export class PlayApi implements PlayBackend {
         tryTicks: c.value.try_ticks,
       });
     }
-    const current = await this.call('GET', '/current', undefined, CurrentJson);
-    if (!current.ok) return current;
-    const { settings: s, course } = current.value;
-    return ok({
-      brainlings,
-      courses,
-      settings: { muted: s.muted, glow: s.glow, pads: s.pads, activeBrainling: s.active_brainling },
-      current: course ? { layout: course.world, tryTicks: course.try_ticks } : null,
-    });
+    return ok(courses);
   }
 
   async createBrainling(slot: Slot): Promise<PlayResult<string>> {

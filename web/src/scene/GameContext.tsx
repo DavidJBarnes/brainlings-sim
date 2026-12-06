@@ -21,6 +21,8 @@ export interface GameHandle {
   /** A library course's id on the server, once it's saved there (null: not saved). A new course
    *  has a device-made id until its save comes back (#168). */
   courseOnServer?: (id: string) => Promise<string | null>;
+  /** Brings in the family's latest courses (#178). */
+  refreshCourses?: () => Promise<boolean>;
   /** Sound player (the app's; absent in some tests). */
   sfx?: Sfx;
 }
