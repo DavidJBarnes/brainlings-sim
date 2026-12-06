@@ -15,12 +15,14 @@ import {
 
 const LINK = 'text-sm font-bold text-sky-700 underline';
 
-/** The course's goal at a glance, under the logo. */
+/** The course's goal at a glance, under the logo, while building. Kids playing ignored it, so it's
+ *  hidden outside Build (#177). */
 export function GoalChip() {
   const goal = useUi((s) => s.world.goal ?? DEFAULT_GOAL);
   const own = useUi((s) => s.world.goal !== undefined);
   const building = useUi((s) => s.mode === 'build');
   const progress = useUi((s) => s.goalProgress);
+  if (!building) return null;
   return (
     <div
       className="pointer-events-none ml-3 mt-1 inline-block rounded-full bg-white/85 px-3 py-1 text-sm font-bold text-sky-900 shadow"
@@ -35,7 +37,7 @@ export function GoalChip() {
           {goalIcons({ rules: [rule] })}
         </span>
       ))}
-      {!own && building && <span className="font-normal"> (default goal: tap 🎯 Set goal to change it)</span>}
+      {!own && <span className="font-normal"> (default goal: tap 🎯 Set goal to change it)</span>}
     </div>
   );
 }
