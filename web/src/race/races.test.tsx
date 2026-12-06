@@ -8,6 +8,7 @@ import { TopBar } from '../ui/TopBar';
 import { NO_BRAINLING, RaceContext, type RaceBackend, type RaceSummary, type RaceView } from './api';
 import { summary, view, racer } from './api.test';
 import { GO_MS, POLL_MS, RaceProvider, resultText } from './Races';
+import { END_PAUSE_MS } from './RaceScreen';
 
 const account: Account = {
   // Through the schema, so fields added later get their defaults.
@@ -165,10 +166,15 @@ describe('Races (#168)', () => {
     await wait(1000);
     expect(shown()).toContain('1');
     await wait(1000);
-    expect(shown()).toContain('Go!');
+    // Go! over the race (#169), which can't be played back from this fake: straight to the result.
+    expect(screen.getByRole('region', { name: 'Race' })).toBeTruthy();
+    expect(screen.getByText('Go!')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Race countdown' })).toBeNull();
     // The server says racing now; this tablet already has the race.
     f.set({ ...summary, status: 'racing', starts_in_ms: 0 });
     await wait(GO_MS);
+    expect(screen.queryByText('Go!')).toBeNull();
+    await wait(END_PAUSE_MS);
     const result = screen.getByRole('dialog', { name: 'Race result' }).textContent;
     expect(result).toContain("🏆 Ava's Blip wins!");
     expect(result).toContain("Ava's Blip: 12.3 s");
@@ -192,8 +198,9 @@ describe('Races (#168)', () => {
     expect(screen.queryByRole('dialog', { name: 'Race countdown' })).toBeNull(); // the first fetch failed
     await wait(POLL_MS);
     expect(screen.getByRole('dialog', { name: 'Race countdown' }).textContent).toContain('1');
-    await wait(POLL_MS); // a later poll keeps the same countdown
-    expect(f.backend.race).toHaveBeenCalledTimes(3);
+    await wait(POLL_MS); // later polls keep the same race
+    await wait(END_PAUSE_MS);
+    expect(vi.mocked(f.backend.race).mock.calls.length).toBeGreaterThanOrEqual(3);
     fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
     f.set({ ...summary, id: 'r2' });
     await wait(POLL_MS);

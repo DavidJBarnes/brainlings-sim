@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from '../ui/IconButton';
+import { RaceScreen } from './RaceScreen';
 import { NO_BRAINLING, useRaceBackend, type RaceSummary, type RaceView, type Sibling } from './api';
 
 /** How often a tablet asks the server what race it's in. */
@@ -10,7 +11,7 @@ export const POLL_MS = 2000;
 const TICK_MS = 100;
 /** The countdown shows 3, 2, 1 over its last this many ms (before: "Get ready"). */
 const COUNT_MS = 3000;
-/** How long "Go!" shows before the race. */
+/** How long "Go!" shows over the start of the race. */
 export const GO_MS = 1000;
 
 type Picking = null | { step: 'who' } | { step: 'course'; opponent: Sibling };
@@ -83,6 +84,8 @@ export function RaceProvider({ children }: { children: ReactNode }) {
   const [race, setRace] = useState<{ view: RaceView; start: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [problem, setProblem] = useState<string | null>(null);
+  // The race this tablet has watched to the end (then its result shows).
+  const [ended, setEnded] = useState<string | null>(null);
   // Races this tablet is done with (answered, cancelled, or watched to the end).
   const done = useRef(new Set<string>());
 
@@ -142,6 +145,11 @@ export function RaceProvider({ children }: { children: ReactNode }) {
     };
   }, [race]);
 
+  // Cheering when a race ends.
+  useEffect(() => {
+    if (ended) handle.sfx?.play('goal-complete');
+  }, [ended, handle]);
+
   const finish = (id: string) => {
     done.current.add(id);
     setCurrent(null);
@@ -163,8 +171,8 @@ export function RaceProvider({ children }: { children: ReactNode }) {
     const { view } = race;
     const left = race.start - now;
     const [a, b] = view.racers;
-    if (left > -GO_MS) {
-      const big = left > COUNT_MS ? null : left > 0 ? String(Math.ceil(left / 1000)) : 'Go!';
+    if (left > 0) {
+      const big = left > COUNT_MS ? null : String(Math.ceil(left / 1000));
       overlay = (
         <Card label="Race countdown">
           <h2 className="font-display text-2xl font-extrabold text-sky-900">🏁 {view.course_name}</h2>
@@ -177,6 +185,20 @@ export function RaceProvider({ children }: { children: ReactNode }) {
             {big ?? 'Get ready…'}
           </p>
         </Card>
+      );
+    } else if (ended !== view.id) {
+      overlay = (
+        <>
+          <RaceScreen view={view} start={race.start} me={me} now={now} onDone={setEnded} />
+          {left > -GO_MS && (
+            <p
+              aria-live="polite"
+              className="pointer-events-none fixed inset-x-0 top-1/3 z-50 text-center text-8xl font-extrabold text-amber-400 drop-shadow-lg"
+            >
+              Go!
+            </p>
+          )}
+        </>
       );
     } else {
       const result = resultText(view);

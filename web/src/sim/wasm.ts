@@ -1,6 +1,8 @@
 import init, {
   Session,
   Trainer,
+  Race,
+  race_winner,
   check_course,
   dataset_append,
   dataset_len,
@@ -8,7 +10,7 @@ import init, {
   type InitInput,
 } from '@sim';
 
-export { Session, Trainer, check_course, dataset_append, dataset_len, fresh_brain };
+export { Session, Trainer, Race, race_winner, check_course, dataset_append, dataset_len, fresh_brain };
 
 let ready: Promise<void> | null = null;
 
