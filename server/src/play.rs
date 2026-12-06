@@ -26,7 +26,7 @@ use crate::AppState;
 type ApiResult<T> = Result<T, ApiError>;
 
 /// The kid playing on this device, or 401.
-async fn playing(state: &AppState, jar: &CookieJar) -> ApiResult<Uuid> {
+pub(crate) async fn playing(state: &AppState, jar: &CookieJar) -> ApiResult<Uuid> {
     let unauthorized = || ApiError::Status(StatusCode::UNAUTHORIZED);
     let device = jar
         .get(DEVICE_COOKIE)
@@ -353,7 +353,7 @@ fn parse_course(c: CourseBody) -> ApiResult<StoredCourse> {
     })
 }
 
-fn course_body(id: Uuid, c: StoredCourse) -> CourseBody {
+pub(crate) fn course_body(id: Uuid, c: StoredCourse) -> CourseBody {
     CourseBody {
         id: Some(id),
         name: c.name,
@@ -374,7 +374,7 @@ struct CourseSummary {
 
 /// True when the playing kid may load course `id`: any library course in their family, or their own
 /// arena course.
-async fn can_load(db: &PgPool, profile: Uuid, id: Uuid) -> StoreResult<bool> {
+pub(crate) async fn can_load(db: &PgPool, profile: Uuid, id: Uuid) -> StoreResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM courses c JOIN profiles p ON p.id = c.profile_id
                          WHERE c.id = $1
