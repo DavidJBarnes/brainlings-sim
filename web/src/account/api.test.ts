@@ -12,6 +12,7 @@ const profile = {
   can_stop: false,
   can_camera: false,
   can_sound: false,
+  joystick_right: false,
 };
 
 /** An API whose fetch answers `status`/`body`, recording calls. */
