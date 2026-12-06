@@ -1,3 +1,4 @@
+import type { Course } from '../storage/courses';
 import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import type { AudioLike } from '../audio/sfx';
@@ -45,16 +46,22 @@ export class MemoryPlay implements PlayBackend {
     return `${prefix}-${this.next}`;
   }
 
+  private courseList(): Course[] {
+    return [...this.courses].map(([id, c]) => ({
+      id,
+      name: c.name,
+      layout: c.layout,
+      savedAt: '',
+      tryTicks: c.tryTicks,
+    }));
+  }
+  listCourses(): Promise<PlayResult<Course[]>> {
+    return this.result('listCourses', null, () => this.courseList());
+  }
   load(): Promise<PlayResult<Loaded>> {
     return this.result('load', null, () => ({
       brainlings: [...this.brainlings].map(([id, slot]) => ({ id, slot: { ...slot, createdAt: '' } })),
-      courses: [...this.courses].map(([id, c]) => ({
-        id,
-        name: c.name,
-        layout: c.layout,
-        savedAt: '',
-        tryTicks: c.tryTicks,
-      })),
+      courses: this.courseList(),
       settings: { ...this.settings },
       current: this.current ? { layout: this.current.layout, tryTicks: this.current.tryTicks } : null,
     }));

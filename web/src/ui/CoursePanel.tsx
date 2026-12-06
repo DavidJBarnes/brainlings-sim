@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
 import { allowedMode } from './TopBar';
@@ -102,12 +102,18 @@ function CourseRow({ course, starter }: { course: Course; starter: boolean }) {
 
 /** The course library: save the current course, load a starter or a saved one. */
 export function CoursePanel() {
-  const { game, store } = useGame();
+  const handle = useGame();
+  const { game, store } = handle;
   const open = useUi((s) => s.coursesOpen);
   const courses = useUi((s) => s.courses);
   const [name, setName] = useState('');
   // Saving and new courses are building; a kid without Build only picks courses.
   const canBuild = allowedMode(useAccount(), 'build');
+  // Opening the library fetches the family's latest courses (#178): ones saved on another tablet
+  // appear without reloading the page. What's here shows at once and updates when they arrive.
+  useEffect(() => {
+    if (open) void handle.refreshCourses?.();
+  }, [open, handle]);
   if (!open) return null;
   const close = () => {
     store.setState({ coursesOpen: false });
@@ -117,7 +123,7 @@ export function CoursePanel() {
       <div
         role="dialog"
         aria-label="Courses"
-        className="max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl"
+        className="flex max-h-full w-full max-w-md flex-col rounded-3xl bg-white p-5 shadow-2xl"
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -163,22 +169,29 @@ export function CoursePanel() {
             🆕 New course (an empty field)
           </button>
         )}
-        <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Your courses</h3>
-        {courses.length === 0 ? (
-          <p className="mb-3 text-sm text-slate-500">None yet. Build one, then save it here.</p>
-        ) : (
-          <ul className="mb-3 flex flex-col gap-2">
-            {courses.map((c) => (
-              <CourseRow key={c.id} course={c} starter={false} />
+        {/* The lists scroll under the header (touch too: the page itself never pans). */}
+        <div
+          aria-label="Course list"
+          role="group"
+          className="-mx-1 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1"
+        >
+          <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Your courses</h3>
+          {courses.length === 0 ? (
+            <p className="mb-3 text-sm text-slate-500">None yet. Build one, then save it here.</p>
+          ) : (
+            <ul className="mb-3 flex flex-col gap-2">
+              {courses.map((c) => (
+                <CourseRow key={c.id} course={c} starter={false} />
+              ))}
+            </ul>
+          )}
+          <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Starter courses</h3>
+          <ul className="flex flex-col gap-2">
+            {STARTERS.map((c) => (
+              <CourseRow key={c.id} course={c} starter />
             ))}
           </ul>
-        )}
-        <h3 className="mb-1 text-sm font-extrabold uppercase text-sky-700">Starter courses</h3>
-        <ul className="flex flex-col gap-2">
-          {STARTERS.map((c) => (
-            <CourseRow key={c.id} course={c} starter />
-          ))}
-        </ul>
+        </div>
       </div>
     </div>
   );

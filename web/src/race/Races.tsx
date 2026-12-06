@@ -316,7 +316,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
             {library.length === 0 ? (
               <p className="my-3 text-slate-700">No courses yet! Save a course first.</p>
             ) : (
-              <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+              <div className="flex max-h-[50vh] touch-pan-y flex-col gap-2 overflow-y-auto overscroll-contain">
                 {library.map((c) => (
                   <button
                     key={c.id}

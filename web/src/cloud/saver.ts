@@ -65,6 +65,8 @@ export class CloudSaver {
   /** Local course id → server id (the same for courses loaded from the account). */
   private readonly courseIds = new Map<string, string>();
   private unsubscribe: (() => void) | null = null;
+  /** Set while the store takes in courses from the server, which are saved already. */
+  private adopting = false;
 
   /** `ids` are the server ids of the Brainlings in each slot. */
   constructor(
@@ -86,8 +88,46 @@ export class CloudSaver {
   start(saved: Snapshot): void {
     this.sync(saved, snapshotOf(this.store.getState()));
     this.unsubscribe = this.store.subscribe((s, p) => {
-      this.sync(snapshotOf(p), snapshotOf(s));
+      if (!this.adopting) this.sync(snapshotOf(p), snapshotOf(s));
     });
+  }
+
+  /** Brings in the family's latest courses from the server (#178): ones another kid or device
+   *  saved appear, changed ones update, deleted ones go. This device's own course saves are sent
+   *  first, and a course not yet saved from here is kept. Nothing taken in is saved back. False
+   *  when the server couldn't be asked. */
+  async refreshCourses(): Promise<boolean> {
+    await this.idle();
+    const r = await this.backend.listCourses();
+    if (!r.ok || this.stopped) return false;
+    const local = new Map([...this.courseIds].map(([here, there]) => [there, here]));
+    const now = this.store.getState().courses;
+    const byId = new Map(now.map((c) => [c.id, c]));
+    const same = (a: Course, b: Course) =>
+      a.name === b.name &&
+      a.layout === b.layout &&
+      a.tryTicks === b.tryTicks &&
+      a.by === b.by &&
+      a.mine === b.mine;
+    const fresh = r.value.map((c) => {
+      const id = local.get(c.id) ?? c.id;
+      this.courseIds.set(id, c.id);
+      const mine = byId.get(id);
+      return mine && same(mine, { ...c, id }) ? mine : { ...c, id };
+    });
+    const onServer = new Set(r.value.map((c) => c.id));
+    // Saved courses no longer on the server were deleted elsewhere; unsaved ones stay.
+    for (const [here, there] of [...this.courseIds]) if (!onServer.has(there)) this.courseIds.delete(here);
+    const unsaved = now.filter((c) => !this.courseIds.has(c.id) && !local.has(c.id));
+    const courses = [...fresh, ...unsaved];
+    if (courses.length === now.length && courses.every((c, i) => c === now[i])) return true;
+    this.adopting = true;
+    try {
+      this.store.setState({ courses });
+    } finally {
+      this.adopting = false;
+    }
+    return true;
   }
 
   /** Stops watching and sending (the kid stopped playing here). */
