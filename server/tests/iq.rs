@@ -141,7 +141,18 @@ async fn tests_of(app: &App, id: &str) -> i64 {
         .unwrap()
 }
 
-#[tokio::test]
+/// Waits (up to 30 s) until Brainling `id` has had `n` IQ tests in the background (#194).
+async fn tested(app: &App, id: &str, n: i64) {
+    for _ in 0..300 {
+        if tests_of(app, id).await >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("IQ test {n} never ran");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn each_new_brain_is_iq_tested_and_kept_as_history() {
     let app = app().await;
     let me = &kid(&app, "Ava").await;
@@ -159,6 +170,7 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
     let id = made.json["id"].as_str().unwrap().to_owned();
     // Tested on arrival: the same IQ a tablet computes for the same brain.
     let expected = |b: &str| i64::from(brainlings_sim::iq::iq_test(b).unwrap().iq);
+    tested(&app, &id, 1).await;
     let list = send(&app, Method::GET, "/api/brainlings", me, None)
         .await
         .json;
@@ -208,6 +220,7 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
         .status,
         StatusCode::NO_CONTENT
     );
+    tested(&app, &id, 2).await;
     let got = send(&app, Method::GET, &path, me, None).await.json;
     assert_eq!(got["iq"].as_i64(), Some(expected(&brain(2))));
     let history = got["iq_history"].as_array().unwrap();
@@ -230,6 +243,7 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
     )
     .await;
     let sneaky_id = sneaky.json["id"].as_str().unwrap().to_owned();
+    tested(&app, &sneaky_id, 1).await;
     let zip = send(
         &app,
         Method::GET,
@@ -256,6 +270,16 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
             .map(Vec::len),
         Some(2)
     );
+    // A brain the test can't read is logged and skipped; a Brainling gone before its turn is skipped.
+    sqlx::query("UPDATE brainlings SET brain = '\\x00' WHERE id = $1")
+        .bind(Uuid::parse_str(&sneaky_id).unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    brainlings_server::iq::schedule(&app.db, Uuid::parse_str(&sneaky_id).unwrap());
+    brainlings_server::iq::schedule(&app.db, Uuid::new_v4());
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(tests_of(&app, &sneaky_id).await, 1);
     // Deleting the Brainling deletes its tests.
     send(&app, Method::DELETE, &path, me, None).await;
     assert_eq!(tests_of(&app, &id).await, 0);

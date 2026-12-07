@@ -14,6 +14,34 @@ use crate::store::{StoreError, StoreResult};
 /// How many past tests the API returns.
 pub const HISTORY: i64 = 30;
 
+/// IQ tests run one at a time in the background (#194), so they never starve requests.
+static ONE_AT_A_TIME: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// Tests Brainling `id`'s brain in the background, after the save that changed it has answered.
+/// The test reads the brain as it is when its turn comes: if the Brainling was retrained
+/// meanwhile, only its newest brain is tested (an already-tested brain is skipped).
+pub fn schedule(db: &PgPool, id: Uuid) {
+    let db = db.clone();
+    tokio::spawn(async move {
+        let _turn = ONE_AT_A_TIME.acquire().await;
+        let _ = test_current(&db, id)
+            .await
+            .inspect_err(|e| tracing::error!(error = %e, brainling = %id, "IQ test failed"));
+    });
+}
+
+/// Tests Brainling `id`'s brain as stored now (nothing when it has been deleted).
+async fn test_current(db: &PgPool, id: Uuid) -> StoreResult<()> {
+    let brain: Option<Vec<u8>> = sqlx::query_scalar("SELECT brain FROM brainlings WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    match brain {
+        Some(b) => test(db, id, &b).await,
+        None => Ok(()),
+    }
+}
+
 /// One IQ test, as the API and the family download show it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct IqPoint {
