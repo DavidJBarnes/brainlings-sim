@@ -132,6 +132,15 @@ export function TopBar() {
                 </span>
               )}
               <TrophyBadge />
+              {slot?.iq !== undefined && (
+                <span
+                  role="img"
+                  aria-label={`${slot.name}'s IQ is ${String(slot.iq)}`}
+                  className="absolute -bottom-2 -left-4 whitespace-nowrap rounded-full bg-sky-600 px-1 text-xs font-extrabold text-white shadow ring-2 ring-white"
+                >
+                  🧠{slot.iq}
+                </span>
+              )}
             </span>
           </IconButton>
         )}

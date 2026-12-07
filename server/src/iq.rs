@@ -1,6 +1,10 @@
 //! Every Brainling has an IQ (#187): when its brain is saved and has changed, the server runs the
 //! IQ test (the simulation's, the same as on the tablets) and keeps the result as a history.
 
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use axum_extra::extract::cookie::CookieJar;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::Serialize;
@@ -9,7 +13,9 @@ use sqlx::{PgPool, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::routes::{grown_up, ApiError};
 use crate::store::{StoreError, StoreResult};
+use crate::AppState;
 
 /// How many past tests the API returns.
 pub const HISTORY: i64 = 30;
@@ -139,4 +145,45 @@ pub async fn history(db: &PgPool, id: Uuid, limit: i64) -> StoreResult<Vec<IqPoi
             at: r.get("tested_at"),
         })
         .collect())
+}
+
+/// A Brainling's IQ over time, for the grown-ups' chart.
+#[derive(Debug, Serialize)]
+struct BrainlingIq {
+    /// The kid it belongs to.
+    profile: Uuid,
+    name: String,
+    colour: String,
+    history: Vec<IqPoint>,
+}
+
+/// Every Brainling in the family with its IQ history (#188): grown-ups' devices only.
+async fn family_iq(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<Vec<BrainlingIq>>, ApiError> {
+    let (_, family) = grown_up(&state, &jar).await?;
+    let rows = sqlx::query(
+        "SELECT b.id, b.profile_id, b.name, b.colour FROM brainlings b JOIN profiles p ON p.id = b.profile_id
+         WHERE p.family_id = $1 ORDER BY p.created_at, p.id, b.created_at, b.id",
+    )
+    .bind(family)
+    .fetch_all(&state.db)
+    .await
+    .map_err(StoreError::from)?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(BrainlingIq {
+            profile: r.get("profile_id"),
+            name: r.get("name"),
+            colour: r.get("colour"),
+            history: history(&state.db, r.get("id"), HISTORY).await?,
+        });
+    }
+    Ok(Json(out))
+}
+
+/// The IQ API, mounted under `/api`.
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/family/iq", get(family_iq))
 }

@@ -1,4 +1,4 @@
-import { TRAIN_BUDGET_MS, WorkerResponseSchema, type Trained } from './protocol';
+import { TRAIN_BUDGET_MS, WorkerResponseSchema, type IqMeasured, type Trained } from './protocol';
 
 /** The subset of `Worker` the client needs. */
 export interface WorkerLike {
@@ -13,7 +13,10 @@ export interface WorkerLike {
 /** Sends training jobs to the worker and resolves them by id. */
 export class TrainerClient {
   private nextId = 1;
-  private readonly pending = new Map<number, { resolve: (t: Trained) => void; reject: (e: Error) => void }>();
+  private readonly pending = new Map<
+    number,
+    { resolve: (t: Trained | IqMeasured) => void; reject: (e: Error) => void }
+  >();
 
   /** Wraps a worker and starts listening for responses. */
   constructor(private readonly worker: WorkerLike) {
@@ -35,7 +38,7 @@ export class TrainerClient {
   }
 
   /** Sends a request and resolves with the worker's reply. */
-  private request<T extends Trained>(msg: Record<string, unknown>): Promise<T> {
+  private request<T extends Trained | IqMeasured>(msg: Record<string, unknown>): Promise<T> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, {
@@ -56,6 +59,11 @@ export class TrainerClient {
   /** Trains `brain` on `dataset` in the worker. */
   train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained> {
     return this.request<Trained>({ type: 'train', brain, dataset, budgetMs: TRAIN_BUDGET_MS, maxEpochs });
+  }
+
+  /** Runs the IQ test on `brain` in the worker (#188). */
+  async iq(brain: string): Promise<number> {
+    return (await this.request<IqMeasured>({ type: 'iq', brain })).iq;
   }
 }
 

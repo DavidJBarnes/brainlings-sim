@@ -64,6 +64,22 @@ function fakeApi() {
     claimCode: vi.fn(() => Promise.resolve(ok(null))),
     playAs: vi.fn(() => Promise.resolve(ok(null))),
     exportFamily: vi.fn(() => Promise.resolve(ok('{"parent_email":"mum@example.com"}'))),
+    familyIq: vi.fn(() =>
+      Promise.resolve(
+        ok([
+          {
+            profile: 'p1',
+            name: 'Blip',
+            colour: '#3fa7ff',
+            history: [
+              { iq: 12, lessons: 10, at: '2026-12-07T10:00:00Z' },
+              { iq: 40, lessons: 80, at: '2026-12-07T11:00:00Z' },
+            ],
+          },
+          { profile: 'p1', name: 'Zip', colour: '#ff4f6d', history: [] },
+        ]),
+      ),
+    ),
     deleteFamily: vi.fn(() => Promise.resolve(ok(null))),
   };
   return { api: api as unknown as AccountApi, fake: api };
@@ -369,6 +385,14 @@ describe("Kids' tablets", () => {
     tap('to grown-ups');
     await screen.findByRole('region', { name: 'Grown-ups' });
     expect(fake.lock.mock.calls.length).toBe(locks + 1);
+  });
+
+  it("shows each kid's Brainlings' IQ over time (#188)", async () => {
+    await grownUps();
+    const iq = await screen.findByRole('list', { name: 'IQ' });
+    expect(iq.textContent).toContain('Blip🧠 IQ 40');
+    expect(iq.textContent).toContain('ZipIQ not tested yet');
+    expect(iq.querySelectorAll('svg')).toHaveLength(1); // one test isn't a line yet
   });
 
   it("turns each kid's switches on and off, behind ⚙️", async () => {

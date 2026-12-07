@@ -12,6 +12,8 @@ export type TrainFn = (
 export interface HandlerDeps {
   /** Runs one training job. */
   train: TrainFn;
+  /** Runs the IQ test on a brain (the WASM `iq_test`). */
+  iq: (brain: string) => number;
   /** Monotonic clock in ms. */
   now: () => number;
   /** Posts a response to the main thread. */
@@ -29,6 +31,10 @@ export function createTrainerHandler(deps: HandlerDeps): (data: unknown) => void
     const req = parsed.data;
     const start = deps.now();
     try {
+      if (req.type === 'iq') {
+        deps.post({ type: 'iq', id: req.id, iq: deps.iq(req.brain) });
+        return;
+      }
       const r = deps.train(req.brain, req.dataset, req.budgetMs, req.maxEpochs);
       deps.post({
         type: 'trained',

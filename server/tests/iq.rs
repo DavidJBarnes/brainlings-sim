@@ -270,6 +270,30 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
             .map(Vec::len),
         Some(2)
     );
+    // Grown-ups see every Brainling's IQ over time; without signing in, nothing.
+    let chart = send(
+        &app,
+        Method::GET,
+        "/api/family/iq",
+        &[grown_up.clone()],
+        None,
+    )
+    .await
+    .json;
+    assert_eq!(chart.as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        (
+            chart[0]["name"].as_str(),
+            chart[0]["history"].as_array().map(Vec::len)
+        ),
+        (Some("Blippy"), Some(2))
+    );
+    assert_eq!(
+        send(&app, Method::GET, "/api/family/iq", &[], None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
     // A brain the test can't read is logged and skipped; a Brainling gone before its turn is skipped.
     sqlx::query("UPDATE brainlings SET brain = '\\x00' WHERE id = $1")
         .bind(Uuid::parse_str(&sneaky_id).unwrap())
