@@ -7,7 +7,7 @@ const saved = (page: Page) =>
     (window as unknown as { __brainlings: { saved: () => Promise<void> } }).__brainlings.saved(),
   );
 
-test('two kids race from their own tablets: challenge, accept, countdown, split-screen race, the same winner', async ({
+test('two kids race from their own tablets: challenge, accept, countdown, split-screen race, the same winner, trophies, rematch', async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -66,6 +66,22 @@ test('two kids race from their own tablets: challenge, accept, countdown, split-
   );
   expect(results[0]).toMatch(/wins!|tie|Neither/);
   expect(results[1]).toBe(results[0]);
-  await avaTablet.getByRole('button', { name: '👍 OK' }).click();
-  await expect(avaTablet.getByRole('dialog', { name: 'Race result' })).toHaveCount(0);
+  // The winner's icon shows a trophy (#184); nobody gets a 🏆 0.
+  const winner =
+    /Ava's/.test(results[0] ?? '') && /wins!/.test(results[0] ?? '')
+      ? avaTablet
+      : /wins!/.test(results[0] ?? '')
+        ? leoTablet
+        : null;
+  if (winner) await expect(winner.getByRole('img', { name: '1 race win' })).toBeVisible({ timeout: 10_000 });
+  for (const tablet of [avaTablet, leoTablet].filter((t) => t !== winner)) {
+    await expect(tablet.getByRole('img', { name: /race win/ })).toHaveCount(0);
+  }
+  // Rematch: Leo asks first and waits; Ava's Rematch then just starts it on both tablets.
+  await leoTablet.getByRole('button', { name: '🔁 Rematch' }).click();
+  await expect(leoTablet.getByRole('dialog', { name: 'Waiting' })).toContainText('Waiting for Ava…');
+  await avaTablet.getByRole('button', { name: '🔁 Rematch' }).click();
+  for (const tablet of [avaTablet, leoTablet]) {
+    await expect(tablet.getByRole('dialog', { name: 'Race countdown' })).toBeVisible({ timeout: 10_000 });
+  }
 });

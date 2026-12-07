@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RaceButton } from '../race/Races';
+import { RaceButton, TrophyBadge } from '../race/Races';
 import type { Mode } from '../sim/types';
 import { useAccount, type Account } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
@@ -131,6 +131,7 @@ export function TopBar() {
                   {slot.stars}
                 </span>
               )}
+              <TrophyBadge />
             </span>
           </IconButton>
         )}

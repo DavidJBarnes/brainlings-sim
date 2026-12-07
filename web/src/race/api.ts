@@ -68,6 +68,19 @@ export type RaceView = z.infer<typeof ViewSchema>;
 /** Accepting failed because the kid has no Brainling to race with. */
 export const NO_BRAINLING = 'no-brainling';
 
+/** A kid's races so far. */
+export interface RaceRecord {
+  races: number;
+  wins: number;
+}
+
+/** A rematch asked for: the new challenge (waiting for the other kid), or the other kid's own
+ *  rematch, which this started. */
+export interface Rematch {
+  id: string;
+  started: boolean;
+}
+
 /** The race server, or a fake in tests. Every call resolves (null when it failed). */
 export interface RaceBackend {
   /** The other kids in the family. */
@@ -80,6 +93,10 @@ export interface RaceBackend {
   /** Declines (or, for the challenger, cancels) a waiting challenge. */
   decline(id: string): Promise<boolean>;
   race(id: string): Promise<RaceView | null>;
+  /** Asks for a rematch of race `id` (same opponent, same course). */
+  rematch(id: string): Promise<Rematch | typeof NO_BRAINLING | null>;
+  /** The kid's races and wins. */
+  record(): Promise<RaceRecord | null>;
 }
 
 /** The race server over HTTP. */
@@ -140,6 +157,19 @@ export class RaceApi implements RaceBackend {
 
   async race(id: string): Promise<RaceView | null> {
     return this.read(await this.call('GET', `/races/${id}`), ViewSchema);
+  }
+
+  async rematch(id: string): Promise<Rematch | typeof NO_BRAINLING | null> {
+    const res = await this.call('POST', `/races/${id}/rematch`);
+    if (res?.status === 409) return NO_BRAINLING;
+    return this.read(res, z.object({ id: z.string(), started: z.boolean() }));
+  }
+
+  async record(): Promise<RaceRecord | null> {
+    return this.read(
+      await this.call('GET', '/races/record'),
+      z.object({ races: z.number(), wins: z.number() }),
+    );
   }
 }
 

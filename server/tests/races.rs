@@ -584,3 +584,108 @@ async fn two_kids_race_and_the_server_keeps_the_official_result() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn either_racer_asks_for_a_rematch_and_two_rematches_just_start_it() {
+    let app = app().await;
+    let (_, kids) = family(&app).await;
+    let (ava, _) = &kids[0];
+    let (leo, leo_id) = &kids[1];
+    let world = brainlings_sim::course::generate(5).to_json();
+    let course = send(
+        &app,
+        Method::POST,
+        "/api/courses",
+        ava,
+        Some(json!({ "name": "Loop", "try_ticks": 150, "world": world })),
+    )
+    .await
+    .json["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    hatch(&app, ava, "Blip", 1).await;
+    hatch(&app, leo, "Zip", 2).await;
+    let first = send(
+        &app,
+        Method::POST,
+        "/api/races",
+        ava,
+        Some(json!({ "opponent": leo_id, "course": course })),
+    )
+    .await
+    .json["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rematch = |id: &str| format!("/api/races/{id}/rematch");
+    // Not before it was raced, and not by another family.
+    assert_eq!(
+        send(&app, Method::POST, &rematch(&first), ava, None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    send(
+        &app,
+        Method::POST,
+        &format!("/api/races/{first}/accept"),
+        leo,
+        None,
+    )
+    .await;
+    let (_, strangers) = family(&app).await;
+    assert_eq!(
+        send(&app, Method::POST, &rematch(&first), &strangers[0].0, None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Ava asks: Leo sees the challenge, same course.
+    let asked = send(&app, Method::POST, &rematch(&first), ava, None).await;
+    assert_eq!(asked.status, StatusCode::CREATED);
+    assert_eq!(asked.json["started"], false);
+    let again = asked.json["id"].as_str().unwrap().to_owned();
+    let pop = send(&app, Method::GET, "/api/races/current", leo, None)
+        .await
+        .json;
+    assert_eq!(
+        (
+            pop["id"].as_str(),
+            pop["challenger"].as_str(),
+            pop["course"].as_str()
+        ),
+        (Some(again.as_str()), Some("Ava"), Some("Loop"))
+    );
+    // Leo taps Rematch too: that starts Ava's.
+    let both = send(&app, Method::POST, &rematch(&first), leo, None).await;
+    assert_eq!(both.status, StatusCode::OK);
+    assert_eq!(
+        (both.json["id"].as_str(), both.json["started"].as_bool()),
+        (Some(again.as_str()), Some(true))
+    );
+    let race = send(&app, Method::GET, &format!("/api/races/{again}"), ava, None)
+        .await
+        .json;
+    assert_eq!(race["status"], "racing");
+    assert_eq!(race["course"]["world"].as_str(), Some(world.as_str()));
+    let rec = send(&app, Method::GET, "/api/races/record", ava, None)
+        .await
+        .json;
+    assert_eq!(rec["races"], 2);
+
+    // A race whose course copy is gone can't be raced again.
+    sql(
+        &app,
+        "DELETE FROM courses WHERE id = (SELECT course_id FROM races WHERE id = $1)",
+        &again,
+    )
+    .await;
+    assert_eq!(
+        send(&app, Method::POST, &rematch(&again), leo, None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}

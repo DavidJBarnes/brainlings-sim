@@ -67,6 +67,16 @@ describe('RaceApi', () => {
     expect(await api.race('r1')).toEqual(view);
     fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect(await api.decline('r1')).toBe(true);
+    fetcher.mockResolvedValueOnce(json({ id: 'r2', started: false }, 201));
+    expect(await api.rematch('r1')).toEqual({ id: 'r2', started: false });
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/races/r1/rematch',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    expect(await api.rematch('r1')).toBe(NO_BRAINLING);
+    fetcher.mockResolvedValueOnce(json({ races: 4, wins: 3 }));
+    expect(await api.record()).toEqual({ races: 4, wins: 3 });
   });
 
   it('says when it failed', async () => {
