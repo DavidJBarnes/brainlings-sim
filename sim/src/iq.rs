@@ -1,0 +1,288 @@
+//! The IQ test (#186): how well a Brainling does on courses it has never trained on.
+//!
+//! A fixed set of hidden fetch courses at rising levels, made from reserved seeds so every
+//! Brainling takes the same test. Each course is run exactly as a Try (or a race) runs, so IQ
+//! measures how the Brainling really behaves. The score rewards completing courses, harder levels
+//! more, and finishing quickly; a trap ends a run with nothing. An untrained Brainling scores about
+//! 0 and a well-taught one about 100; there is no top, so new levels can raise it later.
+
+use serde::Serialize;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+use crate::course::{generate, generate_varied, solvable};
+use crate::goal::{Condition, Effect, Goal, Rule};
+use crate::race::Race;
+use crate::rng::Pcg32;
+use crate::world::{Colour, EditOp, ObjectKind, Symbol, World};
+
+/// Levels in the test.
+pub const LEVELS: usize = 5;
+/// Courses per level.
+pub const COURSES_PER_LEVEL: usize = 6;
+/// First seed of the IQ test's courses (inside the seeds reserved for benchmarks, past the
+/// "unseen" courses).
+pub const IQ_SEED_START: u64 = 2_000_000_000;
+/// Time limit per level, in ticks (10 per second).
+pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900];
+/// Turns raw points into IQ: chosen so a Brainling taught and trained on five varied kid courses
+/// scores about 100. Measured in `tests/iq_gate.rs` (2026-12-07, mean of four seeds): untrained 0,
+/// taught 60, then trained 99; the same teaching and training in one open room 80.
+pub const SCALE: f64 = 1.15;
+
+/// How a Brainling did on the IQ test.
+#[wasm_bindgen]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct IqReport {
+    /// The IQ: 0 for no skill, about 100 for a well-taught Brainling, no top.
+    pub iq: u32,
+    /// Courses completed, out of [`LEVELS`] × [`COURSES_PER_LEVEL`].
+    pub completed: u32,
+    /// Runs that ended on a trap.
+    pub trapped: u32,
+    #[wasm_bindgen(skip)]
+    /// Courses completed at each level.
+    pub levels: Vec<u32>,
+}
+
+#[wasm_bindgen]
+impl IqReport {
+    /// Courses completed at each level (level 1 first).
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn levels(&self) -> Vec<u32> {
+        self.levels.clone()
+    }
+}
+
+fn cell(rng: &mut Pcg32, z_from: u32, z_to: u32) -> (i32, i32) {
+    let x = i32::try_from(rng.below(20)).unwrap_or(0);
+    let z = i32::try_from(z_from + rng.below(z_to - z_from)).unwrap_or(0);
+    (x, z)
+}
+
+fn far(a: (i32, i32), b: (i32, i32), at_least: i32) -> bool {
+    (a.0 - b.0).abs() + (a.1 - b.1).abs() >= at_least
+}
+
+fn place(w: &mut World, kind: ObjectKind, c: (i32, i32), colour: Colour, symbol: Symbol) -> Option<u32> {
+    w.edit(&EditOp::Place {
+        kind,
+        x: c.0,
+        z: c.1,
+        colour,
+        symbol,
+    })
+    .ok()?;
+    w.objects.last().map(|o| o.id)
+}
+
+#[allow(clippy::cast_precision_loss)] // Cells are below 20.
+fn start_at(w: &mut World, c: (i32, i32), rng: &mut Pcg32) -> Option<()> {
+    w.edit(&EditOp::MoveBrainling {
+        x: c.0 as f32 + 0.5,
+        z: c.1 as f32 + 0.5,
+    })
+    .ok()?;
+    w.brainling.heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+    Some(())
+}
+
+/// Level 1 (an open field) and level 2 (one or two walls): a red ball and the star pad.
+fn simple(rng: &mut Pcg32, walls: u32) -> Option<World> {
+    let mut w = World::default();
+    w.edit(&EditOp::MoveAvatar { x: 1.0, z: 19.0 }).ok()?;
+    for _ in 0..walls {
+        let (mut x, mut z) = cell(rng, 0, 20);
+        let (dx, dz) = if rng.next_f32() < 0.5 { (1, 0) } else { (0, 1) };
+        for _ in 0..3 + rng.below(4) {
+            let _ = place(&mut w, ObjectKind::Wall, (x, z), Colour::Red, Symbol::Star);
+            x += dx;
+            z += dz;
+        }
+    }
+    let home = cell(rng, 0, 20);
+    let ball = cell(rng, 0, 20);
+    let start = cell(rng, 0, 20);
+    if !far(ball, home, 5) || !far(start, ball, 4) {
+        return None;
+    }
+    place(&mut w, ObjectKind::HomePad, home, Colour::Red, Symbol::Star)?;
+    place(&mut w, ObjectKind::Ball, ball, Colour::Red, Symbol::Star)?;
+    start_at(&mut w, start, rng)?;
+    solvable(&w).then_some(w)
+}
+
+/// Level 5: two steps. A wall crosses the field with a door in it; the red ball on the star pad
+/// (this side) opens the door, then the blue ball (the far side) on the moon pad completes it.
+fn doors(rng: &mut Pcg32) -> Option<World> {
+    let mut w = World::default();
+    w.edit(&EditOp::MoveAvatar { x: 1.0, z: 19.0 }).ok()?;
+    // The Brainling first (it starts mid-field, where the wall goes).
+    let start = cell(rng, 0, 9);
+    start_at(&mut w, start, rng)?;
+    let gap = i32::try_from(2 + rng.below(16)).unwrap_or(10);
+    for x in 0..20 {
+        if x != gap {
+            place(&mut w, ObjectKind::Wall, (x, 10), Colour::Red, Symbol::Star)?;
+        }
+    }
+    let door = place(&mut w, ObjectKind::Door, (gap, 10), Colour::Red, Symbol::Star)?;
+    let (pad1, ball1) = (cell(rng, 0, 10), cell(rng, 0, 10));
+    let (pad2, ball2) = (cell(rng, 11, 20), cell(rng, 11, 20));
+    if !far(ball1, pad1, 4) || !far(start, ball1, 3) || !far(ball2, pad2, 4) {
+        return None;
+    }
+    place(&mut w, ObjectKind::HomePad, pad1, Colour::Red, Symbol::Star)?;
+    place(&mut w, ObjectKind::Ball, ball1, Colour::Red, Symbol::Star)?;
+    place(&mut w, ObjectKind::HomePad, pad2, Colour::Red, Symbol::Moon)?;
+    place(&mut w, ObjectKind::Ball, ball2, Colour::Blue, Symbol::Star)?;
+    w.goal = Some(Goal {
+        rules: vec![
+            Rule {
+                when: vec![Condition::BallOnPad {
+                    colour: Colour::Red,
+                    symbol: Symbol::Star,
+                }],
+                then: Effect::OpenDoor { door },
+            },
+            Rule {
+                when: vec![Condition::BallOnPad {
+                    colour: Colour::Blue,
+                    symbol: Symbol::Moon,
+                }],
+                then: Effect::Complete,
+            },
+        ],
+    });
+    // Both steps can be done: the first now, the second once the door is open.
+    let mut after = w.clone();
+    after.progress = 1;
+    for o in &mut after.objects {
+        o.open = o.kind == ObjectKind::Door;
+    }
+    (w.validate().is_ok() && solvable(&w) && solvable(&after)).then_some(w)
+}
+
+/// The test course `index` (0-based) of `level` (1-based).
+#[must_use]
+pub fn test_course(level: usize, index: usize) -> World {
+    let seed = IQ_SEED_START + (level * 1000 + index) as u64;
+    match level {
+        3 => generate(seed),
+        4 => generate_varied(seed),
+        _ => {
+            let mut attempt = 0;
+            loop {
+                let mut rng = Pcg32::with_stream(seed, 9000 + attempt);
+                attempt += 1;
+                let made = match level {
+                    1 => simple(&mut rng, 0),
+                    2 => {
+                        let walls = 1 + rng.below(2);
+                        simple(&mut rng, walls)
+                    }
+                    _ => doors(&mut rng),
+                };
+                if let Some(w) = made {
+                    return w;
+                }
+            }
+        }
+    }
+}
+
+/// Points for one run: completing scores the level (harder levels more), plus up to half again for
+/// speed; a two-step course half done scores a little. A trap scores nothing.
+#[allow(clippy::cast_precision_loss)]
+fn points(level: usize, complete: bool, progress: u32, steps: usize, ticks: u32, limit: u32) -> f64 {
+    let weight = level as f64;
+    if complete {
+        weight * (1.0 + 0.5 * (1.0 - f64::from(ticks) / f64::from(limit.max(1))))
+    } else {
+        weight * 0.5 * f64::from(progress) / steps.max(1) as f64
+    }
+}
+
+/// Runs the IQ test on a brain (base64, as saved).
+///
+/// # Errors
+/// Returns a message when the brain can't be read.
+pub fn iq_test(brain_b64: &str) -> Result<IqReport, String> {
+    let mut report = IqReport {
+        levels: vec![0; LEVELS],
+        ..IqReport::default()
+    };
+    let mut raw = 0.0;
+    for level in 1..=LEVELS {
+        let limit = LIMITS[level - 1];
+        for index in 0..COURSES_PER_LEVEL {
+            let course = test_course(level, index);
+            let steps = course.goal_or_default().rules.len();
+            let seed = u32::try_from(level * 100 + index).unwrap_or(0);
+            let o = Race::new(&course.to_json(), brain_b64, seed, limit)?.run();
+            if o.complete {
+                report.completed += 1;
+                report.levels[level - 1] += 1;
+            }
+            if o.trapped {
+                report.trapped += 1;
+            } else {
+                raw += points(level, o.complete, o.progress, steps, o.ticks, limit);
+            }
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Small and positive.
+    let iq = (raw * SCALE).round() as u32;
+    report.iq = iq;
+    Ok(report)
+}
+
+/// The IQ test, for the tablet.
+///
+/// # Errors
+/// Returns a message when the brain can't be read.
+#[wasm_bindgen(js_name = iq_test)]
+pub fn iq_test_wasm(brain_b64: &str) -> Result<IqReport, String> {
+    iq_test(brain_b64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mlp::{Mlp, ARCHITECTURE};
+    use crate::serialize::brain_to_b64;
+
+    #[test]
+    fn every_test_course_is_solvable_and_fixed() {
+        for level in 1..=LEVELS {
+            for index in 0..COURSES_PER_LEVEL {
+                let c = test_course(level, index);
+                assert!(solvable(&c), "level {level} course {index}");
+                assert_eq!(c.to_json(), test_course(level, index).to_json());
+            }
+        }
+        let door = test_course(5, 0);
+        assert_eq!(door.goal_or_default().rules.len(), 2);
+        assert!(door.objects.iter().any(|o| o.kind == ObjectKind::Door));
+        assert!(test_course(1, 0).objects.iter().all(|o| o.kind != ObjectKind::Wall));
+    }
+
+    #[test]
+    fn scoring_rewards_harder_faster_and_half_done() {
+        assert!(points(3, true, 1, 1, 100, 600) > points(1, true, 1, 1, 100, 300));
+        assert!(points(1, true, 1, 1, 50, 300) > points(1, true, 1, 1, 250, 300));
+        assert!((points(5, false, 1, 2, 900, 900) - 1.25).abs() < 1e-9);
+        assert!(points(2, false, 0, 1, 400, 400).abs() < 1e-9);
+    }
+
+    #[test]
+    fn same_brain_same_iq_and_bad_brains_refused() {
+        let b = brain_to_b64(&Mlp::new(&ARCHITECTURE, &mut Pcg32::new(3)));
+        let r = iq_test(&b).unwrap();
+        assert_eq!(r, iq_test(&b).unwrap());
+        assert_eq!(r.levels().len(), LEVELS);
+        assert_eq!(r.levels.iter().sum::<u32>(), r.completed);
+        assert!(iq_test("nope").is_err());
+        assert_eq!(iq_test_wasm(&b).unwrap(), r);
+    }
+}

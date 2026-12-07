@@ -481,3 +481,114 @@ pub fn race_hash(seed: u32) -> u64 {
 /// The race hash shared by the native and WASM race tests (#166).
 #[allow(dead_code)]
 pub const RACE_HASH: u64 = 0xccf5_f5d1_a86d_6e89;
+
+/// A course from objects `(kind, x, z, colour, symbol)`, a start cell and a goal.
+pub fn kid_course(
+    objects: &[(
+        brainlings_sim::world::ObjectKind,
+        i32,
+        i32,
+        brainlings_sim::world::Colour,
+        brainlings_sim::world::Symbol,
+    )],
+    start: (f32, f32),
+    goal: &[(brainlings_sim::world::Colour, brainlings_sim::world::Symbol)],
+) -> brainlings_sim::world::World {
+    use brainlings_sim::goal::{Condition, Effect, Goal, Rule};
+    use brainlings_sim::world::{EditOp, World};
+    let mut w = World::default();
+    w.edit(&EditOp::MoveBrainling { x: start.0, z: start.1 }).unwrap();
+    w.edit(&EditOp::MoveAvatar { x: 1.0, z: 19.0 }).unwrap();
+    for &(kind, x, z, colour, symbol) in objects {
+        w.edit(&EditOp::Place {
+            kind,
+            x,
+            z,
+            colour,
+            symbol,
+        })
+        .unwrap();
+    }
+    w.goal = Some(Goal {
+        rules: vec![Rule {
+            when: goal
+                .iter()
+                .map(|&(colour, symbol)| Condition::BallOnPad { colour, symbol })
+                .collect(),
+            then: Effect::Complete,
+        }],
+    });
+    w.validate().unwrap();
+    assert!(brainlings_sim::course::solvable(&w));
+    w
+}
+
+/// Five courses a kid might build: an open room, walls, ghosts, two balls, and a decoy.
+pub fn kid_courses() -> Vec<brainlings_sim::world::World> {
+    use brainlings_sim::world::Colour::{Blue, Green, Red, Yellow};
+    use brainlings_sim::world::ObjectKind::{Ball, HomePad, Spooky, Wall};
+    use brainlings_sim::world::Symbol::{Heart, Moon, Star, Sun};
+    let r = Red;
+    let s = Star;
+    let wall_line: Vec<_> = (5..15).map(|z| (Wall, 10, z, r, s)).collect();
+    let mut walls = vec![(Ball, 4, 10, Green, s), (HomePad, 16, 10, r, Heart)];
+    walls.extend(wall_line);
+    vec![
+        kid_course(
+            &[(Ball, 14, 5, Blue, s), (HomePad, 5, 14, r, Moon)],
+            (10.5, 10.5),
+            &[(Blue, Moon)],
+        ),
+        kid_course(&walls, (4.5, 15.5), &[(Green, Heart)]),
+        kid_course(
+            &[
+                (Ball, 15, 15, Yellow, s),
+                (HomePad, 4, 4, r, Sun),
+                (Spooky, 10, 10, r, s),
+                (Spooky, 9, 9, r, s),
+                (Spooky, 11, 11, r, s),
+                (Spooky, 12, 6, r, s),
+            ],
+            (4.5, 15.5),
+            &[(Yellow, Sun)],
+        ),
+        kid_course(
+            &[
+                (Ball, 4, 15, Red, s),
+                (Ball, 15, 4, Blue, s),
+                (HomePad, 4, 4, r, Star),
+                (HomePad, 15, 15, r, Moon),
+            ],
+            (10.5, 10.5),
+            &[(Red, Star), (Blue, Moon)],
+        ),
+        kid_course(
+            &[
+                (Ball, 15, 5, Red, s),
+                (Ball, 5, 15, Green, s),
+                (HomePad, 15, 15, r, Star),
+                (HomePad, 5, 5, r, Heart),
+                (Wall, 10, 8, r, s),
+                (Wall, 10, 9, r, s),
+                (Wall, 10, 10, r, s),
+            ],
+            (8.5, 10.5),
+            &[(Green, Star)],
+        ),
+    ]
+}
+
+/// The IQ report of a fixed taught Brainling (two demonstrations on each kid course, seed 1):
+/// IQ, completed, trapped, and completions per level. The same natively and in WASM.
+pub fn iq_fingerprint() -> (u32, u32, u32, Vec<u32>) {
+    use brainlings_sim::mlp::{Mlp, ARCHITECTURE};
+    use brainlings_sim::rng::Pcg32;
+    let mut lessons = brainlings_sim::train::Dataset::default();
+    for (i, c) in kid_courses().iter().enumerate() {
+        lessons.samples.extend(goal_demos(c, 2, 100 + i as u64).samples);
+    }
+    let mut net = Mlp::new(&ARCHITECTURE, &mut Pcg32::new(1));
+    brainlings_sim::train::train(&mut net, &lessons, &mut Pcg32::new(1), f64::INFINITY, &mut || 0.0);
+    let r = brainlings_sim::iq::iq_test(&brainlings_sim::serialize::brain_to_b64(&net)).unwrap();
+    (r.iq, r.completed, r.trapped, r.levels)
+}
