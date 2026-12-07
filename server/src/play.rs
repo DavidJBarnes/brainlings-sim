@@ -162,7 +162,7 @@ async fn create_brainling(
     let id = store::save_brainling(&state.db, profile, &stored)
         .await
         .map_err(|_| bad("refused"))?;
-    crate::iq::test(&state.db, id, &store::brain_bytes(&stored.brain)).await?;
+    crate::iq::schedule(&state.db, id);
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
@@ -235,9 +235,9 @@ async fn change_brainling(
     .await;
     match done {
         Ok(r) if r.rows_affected() == 1 => {
-            // A new brain: its IQ is tested now.
-            if let Some(b) = &brain {
-                crate::iq::test(&state.db, id, b).await?;
+            // A new brain: its IQ is tested in the background.
+            if brain.is_some() {
+                crate::iq::schedule(&state.db, id);
             }
             Ok(StatusCode::NO_CONTENT)
         }

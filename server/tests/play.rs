@@ -207,7 +207,7 @@ async fn only_the_kid_playing_gets_in() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn brainlings_and_their_lessons_round_trip() {
     let app = app().await;
     let me = kid(&app, "Ava").await;
@@ -239,6 +239,16 @@ async fn brainlings_and_their_lessons_round_trip() {
     let r = send(&app, Method::POST, "/api/brainlings", &me, Some(new)).await;
     assert_eq!(r.status, StatusCode::CREATED);
     let id = r.json["id"].as_str().unwrap().to_owned();
+    // Its IQ is tested in the background (#194): wait for it.
+    for _ in 0..300 {
+        let l = send(&app, Method::GET, "/api/brainlings", &me, None)
+            .await
+            .json;
+        if !l[0]["iq"].is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     let list = send(&app, Method::GET, "/api/brainlings", &me, None)
         .await
         .json;
