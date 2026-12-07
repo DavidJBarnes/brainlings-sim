@@ -1,0 +1,114 @@
+//! Every Brainling has an IQ (#187): when its brain is saved and has changed, the server runs the
+//! IQ test (the simulation's, the same as on the tablets) and keeps the result as a history.
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::store::{StoreError, StoreResult};
+
+/// How many past tests the API returns.
+pub const HISTORY: i64 = 30;
+
+/// One IQ test, as the API and the family download show it.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct IqPoint {
+    pub iq: i32,
+    /// Lessons the Brainling had then.
+    pub lessons: i32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+/// Tests Brainling `id`'s brain (stored bytes) unless this very brain was tested last. Runs the
+/// simulation off the async threads.
+///
+/// # Errors
+/// Storage failures.
+pub async fn test(db: &PgPool, id: Uuid, brain: &[u8]) -> StoreResult<()> {
+    let hash = Sha256::digest(brain).to_vec();
+    let last: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT brain_hash FROM iq_tests WHERE brainling_id = $1 ORDER BY tested_at DESC, id LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    if last.as_deref() == Some(hash.as_slice()) {
+        return Ok(());
+    }
+    let b64 = STANDARD.encode(brain);
+    // A brain that couldn't be read was refused before it was stored, so the test runs.
+    let report = tokio::task::spawn_blocking(move || brainlings_sim::iq::iq_test(&b64))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(StoreError::Corrupt(
+            "the IQ test couldn't run on this brain".into(),
+        ))?;
+    let n = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    let mut tx = db.begin().await?;
+    let test: Uuid = sqlx::query_scalar(
+        "INSERT INTO iq_tests (brainling_id, iq, completed, trapped, lessons, brain_hash)
+         VALUES ($1, $2, $3, $4, (SELECT count(*)::int FROM lesson_samples WHERE brainling_id = $1), $5)
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(n(report.iq))
+    .bind(n(report.completed))
+    .bind(n(report.trapped))
+    .bind(&hash)
+    .fetch_one(&mut *tx)
+    .await?;
+    for (level, completed) in (1_i16..).zip(&report.levels) {
+        sqlx::query("INSERT INTO iq_test_levels (test_id, level, completed) VALUES ($1, $2, $3)")
+            .bind(test)
+            .bind(level)
+            .bind(i16::try_from(*completed).unwrap_or(i16::MAX))
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Brainling `id`'s latest IQ (None before its first test).
+///
+/// # Errors
+/// Storage failures.
+pub async fn latest(db: &PgPool, id: Uuid) -> StoreResult<Option<i32>> {
+    Ok(sqlx::query_scalar(
+        "SELECT iq FROM iq_tests WHERE brainling_id = $1 ORDER BY tested_at DESC, id LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// Brainling `id`'s IQ tests, oldest first: the latest `limit`.
+///
+/// # Errors
+/// Storage failures.
+pub async fn history(db: &PgPool, id: Uuid, limit: i64) -> StoreResult<Vec<IqPoint>> {
+    let rows = sqlx::query(
+        "SELECT iq, lessons, tested_at FROM
+           (SELECT iq, lessons, tested_at, id FROM iq_tests WHERE brainling_id = $1
+            ORDER BY tested_at DESC, id LIMIT $2) t
+         ORDER BY tested_at, id",
+    )
+    .bind(id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| IqPoint {
+            iq: r.get("iq"),
+            lessons: r.get("lessons"),
+            at: r.get("tested_at"),
+        })
+        .collect())
+}

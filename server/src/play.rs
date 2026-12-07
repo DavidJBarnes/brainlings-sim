@@ -80,6 +80,8 @@ pub struct BrainlingSummary {
     stars: i32,
     teaches: i32,
     practiced: i32,
+    /// Its latest IQ (null before its first test).
+    iq: Option<i32>,
 }
 
 /// A whole Brainling, as the game holds it (brain and lessons in the simulation's base64 formats).
@@ -98,6 +100,11 @@ pub struct BrainlingBody {
     teaches: u32,
     #[serde(default)]
     practiced: u32,
+    /// Its latest IQ, and its recent IQ tests (the server's; never sent in).
+    #[serde(default, skip_deserializing)]
+    iq: Option<i32>,
+    #[serde(default, skip_deserializing)]
+    iq_history: Vec<crate::iq::IqPoint>,
 }
 
 fn decode_brain(b64: &str) -> ApiResult<Mlp> {
@@ -114,7 +121,9 @@ async fn list_brainlings(
 ) -> ApiResult<Json<Vec<BrainlingSummary>>> {
     let profile = playing(&state, &jar).await?;
     let rows = sqlx::query(
-        "SELECT id, name, colour, stars, teaches, practiced FROM brainlings WHERE profile_id = $1 ORDER BY created_at, id",
+        "SELECT b.id, b.name, b.colour, b.stars, b.teaches, b.practiced,
+                (SELECT iq FROM iq_tests t WHERE t.brainling_id = b.id ORDER BY tested_at DESC, t.id LIMIT 1) AS iq
+         FROM brainlings b WHERE b.profile_id = $1 ORDER BY b.created_at, b.id",
     )
     .bind(profile)
     .fetch_all(&state.db)
@@ -129,6 +138,7 @@ async fn list_brainlings(
                 stars: r.get("stars"),
                 teaches: r.get("teaches"),
                 practiced: r.get("practiced"),
+                iq: r.get("iq"),
             })
             .collect(),
     ))
@@ -152,6 +162,7 @@ async fn create_brainling(
     let id = store::save_brainling(&state.db, profile, &stored)
         .await
         .map_err(|_| bad("refused"))?;
+    crate::iq::test(&state.db, id, &store::brain_bytes(&stored.brain)).await?;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
@@ -176,6 +187,8 @@ async fn get_brainling(
         stars: b.stars,
         teaches: b.teaches,
         practiced: b.practiced,
+        iq: crate::iq::latest(&state.db, id).await?,
+        iq_history: crate::iq::history(&state.db, id, crate::iq::HISTORY).await?,
     }))
 }
 
@@ -214,14 +227,20 @@ async fn change_brainling(
     .bind(profile)
     .bind(c.name)
     .bind(c.colour)
-    .bind(brain)
+    .bind(brain.as_deref())
     .bind(opt(c.stars)?)
     .bind(opt(c.teaches)?)
     .bind(opt(c.practiced)?)
     .execute(&state.db)
     .await;
     match done {
-        Ok(r) if r.rows_affected() == 1 => Ok(StatusCode::NO_CONTENT),
+        Ok(r) if r.rows_affected() == 1 => {
+            // A new brain: its IQ is tested now.
+            if let Some(b) = &brain {
+                crate::iq::test(&state.db, id, b).await?;
+            }
+            Ok(StatusCode::NO_CONTENT)
+        }
         Ok(_) => Err(not_found()),
         Err(_) => Err(bad("refused")),
     }

@@ -223,7 +223,7 @@ async fn brainlings_and_their_lessons_round_trip() {
         .json;
     assert_eq!(
         list,
-        json!([{ "id": id, "name": "Blip", "colour": "#ff4f6d", "stars": 2, "teaches": 0, "practiced": 0 }])
+        json!([{ "id": id, "name": "Blip", "colour": "#ff4f6d", "stars": 2, "teaches": 0, "practiced": 0, "iq": brainlings_sim::iq::iq_test(&brain(1)).unwrap().iq }])
     );
     let path = format!("/api/brainlings/{id}");
     let got = send(&app, Method::GET, &path, &me, None).await.json;
