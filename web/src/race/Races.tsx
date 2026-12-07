@@ -3,7 +3,14 @@ import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from '../ui/IconButton';
 import { RaceScreen } from './RaceScreen';
-import { NO_BRAINLING, useRaceBackend, type RaceSummary, type RaceView, type Sibling } from './api';
+import {
+  NO_BRAINLING,
+  useRaceBackend,
+  type RaceRecord,
+  type RaceSummary,
+  type RaceView,
+  type Sibling,
+} from './api';
 
 /** How often a tablet asks the server what race it's in. */
 export const POLL_MS = 2000;
@@ -19,6 +26,8 @@ type Picking = null | { step: 'who' } | { step: 'course'; opponent: Sibling };
 interface Races {
   /** Other kids to race (empty: no Race button). */
   siblings: Sibling[];
+  /** The kid's races and wins (null until known). */
+  record: RaceRecord | null;
   pick: () => void;
 }
 
@@ -86,6 +95,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
   const [problem, setProblem] = useState<string | null>(null);
   // The race this tablet has watched to the end (then its result shows).
   const [ended, setEnded] = useState<string | null>(null);
+  const [record, setRecord] = useState<RaceRecord | null>(null);
   // Races this tablet is done with (answered, cancelled, or watched to the end).
   const done = useRef(new Set<string>());
 
@@ -150,6 +160,18 @@ export function RaceProvider({ children }: { children: ReactNode }) {
     if (ended) handle.sfx?.play('goal-complete');
   }, [ended, handle]);
 
+  // The kid's trophies: when they start playing, and after each race.
+  useEffect(() => {
+    if (!backend || !me) return;
+    let live = true;
+    void backend.record().then((r) => {
+      if (live && r) setRecord(r);
+    });
+    return () => {
+      live = false;
+    };
+  }, [backend, me, ended]);
+
   const finish = (id: string) => {
     done.current.add(id);
     setCurrent(null);
@@ -158,6 +180,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
 
   const value: Races = {
     siblings: backend ? siblings : [],
+    record: backend ? record : null,
     pick: () => {
       setProblem(null);
       setPicking(
@@ -210,15 +233,36 @@ export function RaceProvider({ children }: { children: ReactNode }) {
               <li key={l}>{l}</li>
             ))}
           </ul>
-          <button
-            type="button"
-            className={`${BIG} bg-amber-400 text-amber-950`}
-            onClick={() => {
-              finish(view.id);
-            }}
-          >
-            👍 OK
-          </button>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              className={`${BIG} bg-amber-400 text-amber-950`}
+              onClick={() => {
+                finish(view.id);
+                // Same opponent, same course (#184). If they asked first, this starts it.
+                void backend.rematch(view.id).then((r) => {
+                  if (r === NO_BRAINLING) setProblem('You need a Brainling to race!');
+                  else if (!r) setProblem("Couldn't ask for a rematch. Try again!");
+                  else if (r.started) {
+                    void backend.race(r.id).then((v) => {
+                      if (v) show(v);
+                    });
+                  } else void refresh();
+                });
+              }}
+            >
+              🔁 Rematch
+            </button>
+            <button
+              type="button"
+              className={`${BIG} bg-slate-200 text-slate-800`}
+              onClick={() => {
+                finish(view.id);
+              }}
+            >
+              👍 OK
+            </button>
+          </div>
         </Card>
       );
     }
@@ -376,6 +420,21 @@ export function RaceProvider({ children }: { children: ReactNode }) {
       {children}
       {overlay}
     </RacesContext.Provider>
+  );
+}
+
+/** The kid's race wins (#184): 🏆 N once they've won a race (never a sad 🏆 0). */
+export function TrophyBadge() {
+  const record = useContext(RacesContext)?.record;
+  if (!record?.wins) return null;
+  return (
+    <span
+      role="img"
+      aria-label={`${String(record.wins)} race ${record.wins === 1 ? 'win' : 'wins'}`}
+      className="absolute -bottom-2 -right-4 whitespace-nowrap rounded-full bg-violet-500 px-1 text-xs font-extrabold text-white shadow ring-2 ring-white"
+    >
+      🏆{record.wins}
+    </span>
   );
 }
 

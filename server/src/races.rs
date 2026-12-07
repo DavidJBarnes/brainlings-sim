@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::play::{can_load, course_body, playing, CourseBody};
 use crate::routes::ApiError;
-use crate::store::{self, StoreError, StoreResult};
+use crate::store::{self, StoreError, StoreResult, StoredCourse};
 use crate::AppState;
 
 type ApiResult<T> = Result<T, ApiError>;
@@ -109,10 +109,23 @@ async fn challenge(
     if !sibling || !can_load(&state.db, me, c.course).await? {
         return Err(status(StatusCode::NOT_FOUND));
     }
-    let (name, colour, brain) = active_brainling(&state.db, me).await?;
     let course = store::load_course(&state.db, c.course)
         .await?
         .ok_or(status(StatusCode::NOT_FOUND))?;
+    let id = create(&state, me, family, c.opponent, &course).await?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+}
+
+/// Sends a challenge from `me` to `opponent` on `course`: freezes `me`'s active Brainling (409
+/// without one) and a copy of the course. A kid has one challenge out at a time.
+async fn create(
+    state: &AppState,
+    me: Uuid,
+    family: Uuid,
+    opponent: Uuid,
+    course: &StoredCourse,
+) -> ApiResult<Uuid> {
+    let (name, colour, brain) = active_brainling(&state.db, me).await?;
     prune(&state.db).await?;
     // A kid has one challenge out at a time: a new one replaces the old.
     sqlx::query(
@@ -124,7 +137,7 @@ async fn challenge(
     .await
     .map_err(StoreError::from)?;
     // The course is frozen as it is now (a copy kept out of the library).
-    let copy = store::save_course(&state.db, me, &course).await?;
+    let copy = store::save_course(&state.db, me, course).await?;
     let mut tx = state.db.begin().await.map_err(StoreError::from)?;
     sqlx::query("UPDATE courses SET in_library = false WHERE id = $1")
         .bind(copy)
@@ -152,12 +165,12 @@ async fn challenge(
     .bind(&name)
     .bind(&colour)
     .bind(&brain)
-    .bind(c.opponent)
+    .bind(opponent)
     .execute(&mut *tx)
     .await
     .map_err(StoreError::from)?;
     tx.commit().await.map_err(StoreError::from)?;
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+    Ok(id)
 }
 
 /// A race at a glance: who, where, and where it's up to.
@@ -236,6 +249,12 @@ async fn accept(
     UrlPath(id): UrlPath<Uuid>,
 ) -> ApiResult<Json<RaceView>> {
     let me = playing(&state, &jar).await?;
+    Ok(Json(run(&state, me, id).await?))
+}
+
+/// `me` accepts waiting challenge `id`: their Brainling is frozen (409 without one), the race is
+/// run and its official result stored, and the start set a few seconds ahead.
+async fn run(state: &AppState, me: Uuid, id: Uuid) -> ApiResult<RaceView> {
     let (name, colour, brain) = active_brainling(&state.db, me).await?;
     let mut tx = state.db.begin().await.map_err(StoreError::from)?;
     // Only a waiting, unexpired challenge to this kid; the row lock stops a double accept.
@@ -303,10 +322,63 @@ async fn accept(
     }
     tx.commit().await.map_err(StoreError::from)?;
     let family = family_of(&state.db, me).await?;
-    Ok(Json(
-        view(&state.db, family, id)
-            .await?
-            .ok_or(status(StatusCode::NOT_FOUND))?,
+    view(&state.db, family, id)
+        .await?
+        .ok_or(status(StatusCode::NOT_FOUND))
+}
+
+/// Either racer asks for a rematch of a race they ran (#184): the same opponent, on the same
+/// course. If the other racer already asked (their rematch is waiting for this kid), this starts
+/// it instead, so two kids tapping Rematch don't send each other crossing challenges.
+async fn rematch(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    UrlPath(id): UrlPath<Uuid>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    let me = playing(&state, &jar).await?;
+    let family = family_of(&state.db, me).await?;
+    let race = sqlx::query(
+        "SELECT r.course_id, o.profile_id AS opponent FROM races r
+         JOIN race_racers x ON x.race_id = r.id AND x.profile_id = $2
+         JOIN race_racers o ON o.race_id = r.id AND o.side <> x.side
+         WHERE r.id = $1 AND r.family_id = $3 AND r.status = 'racing'",
+    )
+    .bind(id)
+    .bind(me)
+    .bind(family)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(StoreError::from)?
+    .ok_or(status(StatusCode::NOT_FOUND))?;
+    let opponent: Uuid = race.get("opponent");
+    let theirs: Option<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT r.id FROM races r
+         JOIN race_racers a ON a.race_id = r.id AND a.side = 0 AND a.profile_id = $2
+         JOIN race_racers b ON b.race_id = r.id AND b.side = 1 AND b.profile_id = $1
+         WHERE r.status = 'waiting' AND r.created_at > now() - interval '{CHALLENGE_SECONDS} seconds'
+         ORDER BY r.created_at DESC LIMIT 1"
+    ))
+    .bind(me)
+    .bind(opponent)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(StoreError::from)?;
+    if let Some(theirs) = theirs {
+        run(&state, me, theirs).await?;
+        return Ok((
+            StatusCode::OK,
+            Json(serde_json::json!({ "id": theirs, "started": true })),
+        ));
+    }
+    let course = match race.get::<Option<Uuid>, _>("course_id") {
+        Some(c) => store::load_course(&state.db, c).await?,
+        None => None,
+    }
+    .ok_or(status(StatusCode::NOT_FOUND))?;
+    let new = create(&state, me, family, opponent, &course).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "id": new, "started": false })),
     ))
 }
 
@@ -533,4 +605,5 @@ pub fn routes() -> Router<AppState> {
         .route("/races/{id}", get(get_race))
         .route("/races/{id}/accept", post(accept))
         .route("/races/{id}/decline", post(decline))
+        .route("/races/{id}/rematch", post(rematch))
 }

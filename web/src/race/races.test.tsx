@@ -1,11 +1,19 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProfileSchema } from '../account/api';
 import { AccountContext, type Account } from '../account/Gate';
 import { makeHandle, withGame } from '../test/harness';
 import { TopBar } from '../ui/TopBar';
-import { NO_BRAINLING, RaceContext, type RaceBackend, type RaceSummary, type RaceView } from './api';
+import {
+  NO_BRAINLING,
+  RaceContext,
+  type RaceBackend,
+  type RaceRecord,
+  type RaceSummary,
+  type RaceView,
+  type Rematch,
+} from './api';
 import { summary, view, racer } from './api.test';
 import { GO_MS, POLL_MS, RaceProvider, resultText } from './Races';
 import { END_PAUSE_MS } from './RaceScreen';
@@ -27,6 +35,10 @@ function fake(over: Partial<RaceBackend> = {}) {
     accept: vi.fn(() => Promise.resolve(view as RaceView | typeof NO_BRAINLING | null)),
     decline: vi.fn(() => Promise.resolve(true)),
     race: vi.fn(() => Promise.resolve(view as RaceView | null)),
+    rematch: vi.fn(() =>
+      Promise.resolve({ id: 'r9', started: false } as Rematch | typeof NO_BRAINLING | null),
+    ),
+    record: vi.fn(() => Promise.resolve({ races: 0, wins: 0 } as RaceRecord | null)),
     ...over,
   };
   return {
@@ -223,5 +235,92 @@ describe('Races (#168)', () => {
     });
     expect(none.title).toBe('🤝 Neither made it this time!');
     expect(none.lines[1]).toBe("Leo's Brainling: didn't make it");
+  });
+
+  it("shows the kid's race wins on their icon once they've raced", async () => {
+    const f = fake({ record: vi.fn(() => Promise.resolve({ races: 3, wins: 1 })) });
+    await setup(f.backend);
+    expect(screen.getByRole('img', { name: '1 race win' }).textContent).toBe('🏆1');
+  });
+
+  it('shows no trophies before the first win, or when the record is unknown', async () => {
+    await setup(fake({ record: vi.fn(() => Promise.resolve({ races: 2, wins: 0 })) }).backend);
+    expect(screen.queryByRole('img', { name: /race win/ })).toBeNull();
+    cleanup();
+    await setup(fake({ record: vi.fn(() => Promise.resolve(null)) }).backend);
+    expect(screen.queryByRole('img', { name: /race win/ })).toBeNull();
+  });
+
+  it('Rematch asks for the same race again, or starts the one the other kid asked for', async () => {
+    const quick = { ...view, starts_in_ms: 0 };
+    const f = fake({
+      race: vi.fn(() => Promise.resolve(quick as RaceView | null)),
+      record: vi.fn(() => Promise.resolve({ races: 2, wins: 2 })),
+      rematch: vi
+        .fn<() => Promise<Rematch | typeof NO_BRAINLING | null>>()
+        .mockResolvedValueOnce({ id: 'r2', started: false })
+        .mockResolvedValueOnce(NO_BRAINLING)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'r3', started: true }),
+    });
+    f.set({ ...summary, status: 'racing', starts_in_ms: 0 });
+    await setup(f.backend);
+    expect(screen.getByRole('img', { name: '2 race wins' })).toBeTruthy();
+    const toResult = async () => {
+      await wait(GO_MS + END_PAUSE_MS);
+      expect(screen.getByRole('dialog', { name: 'Race result' })).toBeTruthy();
+    };
+    await toResult();
+    // 1: a new challenge: the waiting screen.
+    f.set({ ...summary, id: 'r2', mine: true });
+    fireEvent.click(screen.getByRole('button', { name: '🔁 Rematch' }));
+    await flush();
+    expect(f.backend.rematch).toHaveBeenLastCalledWith('r1');
+    expect(screen.getByRole('dialog', { name: 'Waiting' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // 2 and 3: no Brainling, or the server can't be reached.
+    for (const [id, message] of [
+      ['r4', 'You need a Brainling to race!'],
+      ['r5', "Couldn't ask for a rematch"],
+    ] as const) {
+      vi.mocked(f.backend.race).mockResolvedValue({ ...quick, id });
+      f.set({ ...summary, id, status: 'racing', starts_in_ms: 0 });
+      await wait(POLL_MS);
+      await toResult();
+      fireEvent.click(screen.getByRole('button', { name: '🔁 Rematch' }));
+      await flush();
+      expect(screen.getByRole('alert').textContent).toContain(message);
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    }
+    // 4: the other kid asked first: it starts right away.
+    vi.mocked(f.backend.race).mockResolvedValue({ ...quick, id: 'r6' });
+    f.set({ ...summary, id: 'r6', status: 'racing', starts_in_ms: 0 });
+    await wait(POLL_MS);
+    await toResult();
+    vi.mocked(f.backend.race).mockResolvedValue({ ...quick, id: 'r3', starts_in_ms: 5000 });
+    f.set(null);
+    fireEvent.click(screen.getByRole('button', { name: '🔁 Rematch' }));
+    await flush();
+    expect(f.backend.race).toHaveBeenLastCalledWith('r3');
+    expect(screen.getByRole('dialog', { name: 'Race countdown' })).toBeTruthy();
+  });
+
+  it("doesn't start a rematch it can't load", async () => {
+    const f = fake({
+      race: vi
+        .fn<() => Promise<RaceView | null>>()
+        .mockResolvedValueOnce({ ...view, starts_in_ms: 0 })
+        .mockResolvedValue(null),
+      rematch: vi.fn(() =>
+        Promise.resolve({ id: 'r3', started: true } as Rematch | typeof NO_BRAINLING | null),
+      ),
+    });
+    f.set({ ...summary, status: 'racing', starts_in_ms: 0 });
+    await setup(f.backend);
+    await wait(GO_MS + END_PAUSE_MS);
+    f.set(null);
+    fireEvent.click(screen.getByRole('button', { name: '🔁 Rematch' }));
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
