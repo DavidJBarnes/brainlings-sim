@@ -88,12 +88,18 @@ afterEach(() => {
 describe('Races (#168)', () => {
   it('challenges a sibling on a course, waits, and can cancel', async () => {
     const f = fake();
-    await setup(f.backend);
-    // One sibling: straight to picking the course.
+    const h = await setup(f.backend);
+    // One sibling: straight to picking the course, each with its suggested IQ (#189).
+    h.store.setState({
+      courses: [
+        { id: 'c1', name: 'Ava maze', layout: '{}', savedAt: '', suggestedIq: 47, suggestedPlus: false },
+      ],
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Race' }));
     expect(screen.getByRole('dialog', { name: 'Pick a race course' }).textContent).toContain('Race Ava on…');
     f.set({ ...summary, mine: true, opponent: 'Ava' });
-    fireEvent.click(screen.getByRole('button', { name: 'Ava maze' }));
+    expect(screen.getByRole('button', { name: /^Ava maze/ }).textContent).toBe('Ava maze🧠 47');
+    fireEvent.click(screen.getByRole('button', { name: /^Ava maze/ }));
     await flush();
     // The course's id on the server (it was saved to the account first).
     const [opponent, course] = vi.mocked(f.backend.challenge).mock.calls[0] ?? [];
