@@ -71,7 +71,13 @@ const BrainlingJson = z.object({
   /** Its latest IQ, tested by the server (#187); null before its first test. */
   iq: z.number().nullable().optional(),
 });
-const CourseListJson = z.object({ id: z.string(), by: z.string(), mine: z.boolean() });
+const CourseListJson = z.object({
+  id: z.string(),
+  by: z.string(),
+  mine: z.boolean(),
+  suggested_iq: z.number().nullable().optional(),
+  suggested_plus: z.boolean().optional(),
+});
 const CourseJson = z.object({ id: z.string(), name: z.string(), try_ticks: z.number(), world: z.string() });
 const CurrentJson = z.object({
   settings: z.object({
@@ -167,7 +173,7 @@ export class PlayApi implements PlayBackend {
     const list = await this.call('GET', '/courses', undefined, z.array(CourseListJson));
     if (!list.ok) return list;
     const courses: Course[] = [];
-    for (const { id, by, mine } of list.value) {
+    for (const { id, by, mine, suggested_iq: iq, suggested_plus: plus } of list.value) {
       const c = await this.call('GET', `/courses/${id}`, undefined, CourseJson);
       if (!c.ok) return c;
       courses.push({
@@ -178,6 +184,7 @@ export class PlayApi implements PlayBackend {
         by,
         mine,
         tryTicks: c.value.try_ticks,
+        ...(iq == null ? {} : { suggestedIq: iq, suggestedPlus: plus ?? false }),
       });
     }
     return ok(courses);

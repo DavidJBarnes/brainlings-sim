@@ -78,7 +78,10 @@ describe('PlayApi', () => {
     const { api: a } = api({
       'GET /api/brainlings': { status: 200, body: [{ id: 'b1' }] },
       'GET /api/brainlings/b1': { status: 200, body: { id: 'b1', ...brainling, iq: 42 } },
-      'GET /api/courses': { status: 200, body: [{ id: 'c1', by: 'Ava', mine: true }] },
+      'GET /api/courses': {
+        status: 200,
+        body: [{ id: 'c1', by: 'Ava', mine: true, suggested_iq: 47, suggested_plus: false }],
+      },
       'GET /api/courses/c1': { status: 200, body: { id: 'c1', ...course } },
       'GET /api/current': {
         status: 200,
@@ -108,7 +111,17 @@ describe('PlayApi', () => {
           },
         ],
         courses: [
-          { id: 'c1', name: 'Maze', layout: '{}', savedAt: '', by: 'Ava', mine: true, tryTicks: 300 },
+          {
+            id: 'c1',
+            name: 'Maze',
+            layout: '{}',
+            savedAt: '',
+            by: 'Ava',
+            mine: true,
+            tryTicks: 300,
+            suggestedIq: 47,
+            suggestedPlus: false,
+          },
         ],
         settings: { muted: true, glow: false, pads: true, activeBrainling: 'b1' },
         current: { layout: '{}', tryTicks: 300 },

@@ -21,6 +21,17 @@ test("a course one kid saves is in the whole family's library", async ({ page })
   await page.getByRole('button', { name: 'Courses' }).click();
   await expect(page.getByText('by Ava')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rename Ava maze' })).toHaveCount(0);
+  // The server estimates its suggested IQ in the background (#189); reopening Courses shows it.
+  await expect
+    .poll(
+      async () => {
+        await page.getByRole('button', { name: 'Close' }).click();
+        await page.getByRole('button', { name: 'Courses' }).click();
+        return page.getByLabel(/^Needs IQ \d+\+?$/).count();
+      },
+      { timeout: 60_000, intervals: [1000] },
+    )
+    .toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Load Ava maze' }).click();
   await expect(page.getByRole('dialog', { name: 'Courses' })).toHaveCount(0);
 });

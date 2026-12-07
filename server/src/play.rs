@@ -389,6 +389,10 @@ struct CourseSummary {
     name: String,
     by: String,
     mine: bool,
+    /// The IQ a Brainling usually needs to complete it (#189); null until estimated.
+    suggested_iq: Option<i32>,
+    /// Even the strongest reference Brainling couldn't: shown as that IQ with a plus ("IQ 102+").
+    suggested_plus: bool,
 }
 
 /// True when the playing kid may load course `id`: any library course in their family, or their own
@@ -413,7 +417,7 @@ async fn list_courses(
     let profile = playing(&state, &jar).await?;
     // The whole family's library (#146).
     let rows = sqlx::query(
-        "SELECT c.id, c.name, p.name AS by, c.profile_id = $1 AS mine
+        "SELECT c.id, c.name, p.name AS by, c.profile_id = $1 AS mine, c.suggested_iq, c.suggested_plus
          FROM courses c JOIN profiles p ON p.id = c.profile_id
          WHERE c.in_library AND p.family_id = (SELECT family_id FROM profiles WHERE id = $1)
          ORDER BY c.created_at, c.id",
@@ -429,6 +433,8 @@ async fn list_courses(
                 name: r.get("name"),
                 by: r.get("by"),
                 mine: r.get("mine"),
+                suggested_iq: r.get("suggested_iq"),
+                suggested_plus: r.get("suggested_plus"),
             })
             .collect(),
     ))
@@ -444,6 +450,7 @@ async fn create_course(
     let id = store::save_course(&state.db, profile, &course)
         .await
         .map_err(|_| bad("refused"))?;
+    crate::suggest::schedule(&state.db, id);
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
@@ -476,6 +483,7 @@ async fn update_course(
     store::update_course(&state.db, id, &course)
         .await
         .map_err(|_| bad("refused"))?;
+    crate::suggest::schedule(&state.db, id);
     Ok(StatusCode::NO_CONTENT)
 }
 

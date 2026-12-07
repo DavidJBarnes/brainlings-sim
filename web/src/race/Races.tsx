@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useAccount } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
 import { IconButton } from '../ui/IconButton';
+import { suggestedIqText } from '../ui/CoursePanel';
 import { RaceScreen } from './RaceScreen';
 import {
   NO_BRAINLING,
@@ -379,6 +380,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
                     }}
                   >
                     {c.name}
+                    {suggestedIqText(c) && <span className="ml-2 text-sky-700">{suggestedIqText(c)}</span>}
                   </button>
                 ))}
               </div>
