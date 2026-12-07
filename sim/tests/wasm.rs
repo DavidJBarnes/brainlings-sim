@@ -16,3 +16,9 @@ fn wasm_trajectory_matches_native() {
 fn wasm_race_matches_native() {
     assert_eq!(race_hash(1234), RACE_HASH);
 }
+
+#[wasm_bindgen_test]
+fn wasm_iq_matches_native() {
+    // Same report as `tests/iq.rs` natively.
+    assert_eq!(common::iq_fingerprint(), (59, 17, 2, vec![6, 5, 3, 3, 0]));
+}

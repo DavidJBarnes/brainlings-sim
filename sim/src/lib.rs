@@ -11,6 +11,7 @@ pub mod brainling;
 pub mod check;
 pub mod course;
 pub mod goal;
+pub mod iq;
 pub mod mlp;
 pub mod objective;
 pub mod policy;
