@@ -36,6 +36,15 @@ const MeSchema = z.object({
   grown_up: z.boolean(),
   profile: ProfileSchema.nullable(),
 });
+const BrainlingIqSchema = z.object({
+  profile: z.string(),
+  name: z.string(),
+  colour: z.string(),
+  history: z.array(z.object({ iq: z.number(), lessons: z.number(), at: z.string() })),
+});
+/** A Brainling's IQ over time. */
+export type BrainlingIq = z.infer<typeof BrainlingIqSchema>;
+
 /** Who is here: the family's email and the kid playing, if any. */
 export type Me = z.infer<typeof MeSchema>;
 
@@ -176,6 +185,14 @@ export class AccountApi {
   }
 
   /** Everything stored about the family, as JSON text (for the parent to download). */
+  /** Every Brainling in the family with its IQ over time (grown-ups only, #188). */
+  async familyIq(): Promise<Result<BrainlingIq[]>> {
+    const r = await this.call('GET', '/family/iq');
+    if (!r?.ok) return fail('offline');
+    const parsed = z.array(BrainlingIqSchema).safeParse(await r.json().catch(() => undefined));
+    return parsed.success ? ok(parsed.data) : fail('offline');
+  }
+
   async exportFamily(): Promise<Result<string>> {
     const r = await this.call('GET', '/family/export');
     if (!r?.ok) return fail('offline');

@@ -68,6 +68,8 @@ const BrainlingJson = z.object({
   stars: z.number(),
   teaches: z.number(),
   practiced: z.number(),
+  /** Its latest IQ, tested by the server (#187); null before its first test. */
+  iq: z.number().nullable().optional(),
 });
 const CourseListJson = z.object({ id: z.string(), by: z.string(), mine: z.boolean() });
 const CourseJson = z.object({ id: z.string(), name: z.string(), try_ticks: z.number(), world: z.string() });
@@ -143,6 +145,7 @@ export class PlayApi implements PlayBackend {
           stars: v.stars,
           teaches: v.teaches,
           practiced: v.practiced,
+          ...(v.iq == null ? {} : { iq: v.iq }),
         },
       });
     }

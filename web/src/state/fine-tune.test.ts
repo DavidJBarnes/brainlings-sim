@@ -21,7 +21,7 @@ describe('Lessons after practice are a short fine-tune', () => {
 
   it('passes the epoch cap through the worker handler', () => {
     const train = vi.fn(() => ({ brain: 'b', final_loss: 0, epochs: 3, samples: 1 }));
-    createTrainerHandler({ train, now: () => 0, post: vi.fn() })({
+    createTrainerHandler({ train, iq: () => 0, now: () => 0, post: vi.fn() })({
       type: 'train',
       id: 1,
       brain: 'b',

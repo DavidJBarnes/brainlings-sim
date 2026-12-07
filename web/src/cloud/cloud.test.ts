@@ -77,7 +77,7 @@ describe('PlayApi', () => {
   it('loads everything the kid has', async () => {
     const { api: a } = api({
       'GET /api/brainlings': { status: 200, body: [{ id: 'b1' }] },
-      'GET /api/brainlings/b1': { status: 200, body: { id: 'b1', ...brainling } },
+      'GET /api/brainlings/b1': { status: 200, body: { id: 'b1', ...brainling, iq: 42 } },
       'GET /api/courses': { status: 200, body: [{ id: 'c1', by: 'Ava', mine: true }] },
       'GET /api/courses/c1': { status: 200, body: { id: 'c1', ...course } },
       'GET /api/current': {
@@ -103,6 +103,7 @@ describe('PlayApi', () => {
               stars: 1,
               teaches: 2,
               practiced: 0,
+              iq: 42,
             },
           },
         ],

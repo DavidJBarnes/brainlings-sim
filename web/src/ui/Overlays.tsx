@@ -100,3 +100,38 @@ export function GetReady() {
     </div>
   );
 }
+
+/** How long the "IQ went up" banner shows. */
+export const IQ_UP_MS = 3500;
+
+/** "🧠 IQ 35 → 42!": a cheerful banner when training made the Brainling smarter (#188). It
+ *  doesn't stop the game: it shows at the top for a moment and goes. */
+export function IqUp() {
+  const { store } = useGame();
+  const up = useUi((s) => s.iqUp);
+  const name = useUi((s) => s.slots[s.activeSlot]?.name ?? 'Your Brainling');
+  useEffect(() => {
+    if (!up) return;
+    const t = setTimeout(() => {
+      store.setState({ iqUp: null });
+    }, IQ_UP_MS);
+    return () => {
+      clearTimeout(t);
+    };
+  }, [up, store]);
+  if (!up) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-20 z-40 flex justify-center px-4">
+      <div
+        role="status"
+        aria-label="IQ went up"
+        className="rounded-3xl bg-sky-600 px-6 py-3 text-center font-display text-white shadow-2xl ring-4 ring-white"
+      >
+        <p className="text-3xl font-extrabold">
+          🧠 IQ {up.from} → {up.to}!
+        </p>
+        <p className="font-bold">{name} got smarter!</p>
+      </div>
+    </div>
+  );
+}

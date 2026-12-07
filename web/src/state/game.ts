@@ -137,6 +137,8 @@ export interface GameDeps {
   session: SessionLike;
   trainer: {
     train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained>;
+    /** Runs the IQ test on a brain (#188). */
+    iq(brain: string): Promise<number>;
   };
   datasetAppend: (dataset: string, obs: Float32Array, actions: Uint8Array, kind: number) => string;
   freshBrain: (seed: number) => string;
@@ -709,6 +711,29 @@ export class Game {
     this.d.store.setState({ slots });
   }
 
+  /** Measures a newly trained brain's IQ in the worker, without holding up the game (#188). A
+   *  rise is celebrated; a drop just updates the number (kids shouldn't feel punished for
+   *  experimenting). */
+  private measureIq(index: number, brain: string): void {
+    void this.d.trainer
+      .iq(brain)
+      .then((iq) => {
+        const slot = this.s.slots[index];
+        // Trained again (or replaced) meanwhile: that brain gets its own measurement.
+        if (slot?.brain !== brain) return;
+        const before = slot.iq;
+        this.updateSlot((s) => ({ ...s, iq }), index);
+        this.d.log.log('iq_measured', index, { iq, before: before ?? null });
+        if (before !== undefined && iq > before) {
+          this.d.store.setState({ iqUp: { from: before, to: iq } });
+          this.cue('goal-complete');
+        }
+      })
+      .catch((e: unknown) => {
+        console.error('IQ test failed', e);
+      });
+  }
+
   /** Trains the active slot's brain in the worker (queued if one is running). */
   requestTraining(): void {
     const index = this.s.activeSlot;
@@ -734,6 +759,7 @@ export class Game {
           ms: Math.round(res.ms),
         });
         this.cue('learn-done');
+        this.measureIq(index, res.brain);
       })
       .catch((e: unknown) => {
         console.error('training failed', e);

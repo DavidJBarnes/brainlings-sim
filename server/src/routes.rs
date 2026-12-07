@@ -394,6 +394,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .merge(crate::privacy::routes())
         .merge(crate::pairing::routes())
         .merge(crate::races::routes())
+        .merge(crate::iq::routes())
         .fallback(api_not_found);
     let web = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     Router::new()

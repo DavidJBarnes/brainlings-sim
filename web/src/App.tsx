@@ -10,7 +10,7 @@ import { RaceProvider } from './race/Races';
 import { Joystick } from './ui/Joystick';
 import { CoursePanel } from './ui/CoursePanel';
 import { CourseCheck, GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
-import { Confetti, GetReady, Thinking } from './ui/Overlays';
+import { Confetti, GetReady, IqUp, Thinking } from './ui/Overlays';
 import { NewCourseDialog } from './ui/NewCourse';
 import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
@@ -58,6 +58,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
           <NewCourseDialog />
           <Confetti />
           <GetReady />
+          <IqUp />
           <SlotPanel />
           <CoursePanel />
           <ParentPanel />

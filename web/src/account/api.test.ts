@@ -22,6 +22,22 @@ function api(status: number, body?: unknown) {
 }
 const offline = new AccountApi(() => Promise.reject(new Error('down')));
 
+describe('AccountApi: IQ (#188)', () => {
+  it("reads the family's IQ chart, and says when it can't", async () => {
+    const chart = [
+      { profile: 'p1', name: 'Blip', colour: '#3fa7ff', history: [{ iq: 3, lessons: 1, at: 'x' }] },
+    ];
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+    const a = new AccountApi(fetcher);
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify(chart)));
+    expect(await a.familyIq()).toEqual({ ok: true, value: chart });
+    fetcher.mockResolvedValueOnce(new Response('nope'));
+    expect((await a.familyIq()).ok).toBe(false);
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    expect((await a.familyIq()).ok).toBe(false);
+  });
+});
+
 describe('AccountApi', () => {
   it('asks who is here', async () => {
     expect(await api(401).api.me()).toEqual({ ok: true, value: { signedIn: false } });
