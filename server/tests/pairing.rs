@@ -25,6 +25,10 @@ struct Res {
     json: Value,
 }
 
+/// The tests here share the site-wide limit on wrong code guesses (#227): one hits it on purpose, so
+/// they take turns, and that one clears its guesses when done.
+static TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn app() -> App {
     let db = connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL"))
         .await
@@ -97,6 +101,7 @@ fn codes_are_unambiguous_and_typing_is_forgiving() {
 
 #[tokio::test]
 async fn a_kids_tablet_joins_with_a_code_and_a_grown_up_can_play_as_a_kid() {
+    let _turn = TURNS.lock().await;
     let app = app().await;
     // A parent signs in by email and adds a kid.
     let email = format!("p-{}@example.com", Uuid::new_v4());
@@ -417,6 +422,7 @@ async fn a_kids_tablet_joins_with_a_code_and_a_grown_up_can_play_as_a_kid() {
 
 #[tokio::test]
 async fn grown_ups_switch_build_and_teach_per_kid() {
+    let _turn = TURNS.lock().await;
     let app = app().await;
     let email = format!("p-{}@example.com", Uuid::new_v4());
     send(
