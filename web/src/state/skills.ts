@@ -11,6 +11,12 @@ export const SKILLS = [
   { pic: '🎨', name: 'Colours', hint: 'take the right colour ball to the right pad' },
   { pic: '🚪', name: 'Doors', hint: 'open a door, then finish behind it' },
   { pic: '📦', name: 'Boxes', hint: 'find the way out of a box' },
+  // Learned by exploring, not by being shown the way (#218, #223).
+  {
+    pic: '🔀',
+    name: 'Forks',
+    hint: 'explore: try one way, and if it is a dead end, come back and try the other',
+  },
 ] as const;
 
 /** 0-3 stars for each skill: the average courses completed at its level over the latest tests

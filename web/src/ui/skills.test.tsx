@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ProfileSchema } from '../account/api';
 import { AccountContext } from '../account/Gate';
 import { makeHandle, withGame } from '../test/harness';
-import { skillStars, weakestSkill } from '../state/skills';
+import { SKILLS, skillStars, weakestSkill } from '../state/skills';
 import { SkillsPanel } from './Skills';
 import { TopBar } from './TopBar';
 
@@ -25,18 +25,20 @@ const account = {
 describe('Skills (#217)', () => {
   it('turns courses completed into steady stars, and picks the skill to teach next', () => {
     // Courses completed (of 6) at each level, in the latest tests.
-    expect(skillStars([[6, 4, 1, 0, 0, 0]])).toEqual([3, 2, 1, 0, 0, 0]);
-    // Averaged over the latest three; an older test without the box level doesn't count against it.
+    expect(skillStars([[6, 4, 1, 0, 0, 0, 0]])).toEqual([3, 2, 1, 0, 0, 0, 0]);
+    // Averaged over the latest three; older tests without the newer levels don't count against them.
     expect(
       skillStars([
         [6, 6, 6, 6, 6],
-        [6, 6, 6, 6, 6, 6],
-        [5, 5, 5, 5, 5, 0],
+        [6, 6, 6, 6, 6, 6, 6],
+        [5, 5, 5, 5, 5, 0, 3],
       ]),
-    ).toEqual([3, 3, 3, 3, 3, 2]);
-    expect(skillStars([])).toEqual([0, 0, 0, 0, 0, 0]);
-    expect(weakestSkill([3, 2, 1, 0, 0, 0])).toBe(3); // the easier of the weakest
-    expect(weakestSkill([3, 3, 3, 3, 3, 3])).toBeNull();
+    ).toEqual([3, 3, 3, 3, 3, 2, 3]);
+    expect(skillStars([])).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(weakestSkill([3, 2, 1, 0, 0, 0, 0])).toBe(3); // the easier of the weakest
+    expect(weakestSkill([3, 3, 3, 3, 3, 3, 3])).toBeNull();
+    // The Forks hint says how to teach it: by exploring.
+    expect(SKILLS[6].hint).toContain('explore');
   });
 
   it('opens from the IQ button: stars for each skill and what to teach next', async () => {
@@ -62,6 +64,8 @@ describe('Skills (#217)', () => {
     expect(screen.getByRole('note').textContent).toBe(
       `Next: show ${name} how to find the way out of a box! 📦`,
     );
+    // Forks are taught by exploring (#223).
+    expect(screen.getByLabelText('Forks: 0 of 3 stars')).toBeTruthy();
     // Tapping outside, or OK, closes it.
     fireEvent.click(panel);
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -71,7 +75,7 @@ describe('Skills (#217)', () => {
 
   it('cheers a Brainling with every skill, and asks for teaching before the first test', async () => {
     const h = await makeHandle();
-    setSkills(h, 130, [[6, 6, 6, 6, 6, 6]]);
+    setSkills(h, 130, [[6, 6, 6, 6, 6, 6, 6]]);
     const name = h.store.getState().slots[0]?.name ?? '';
     h.store.setState({ skillsOpen: true });
     const { unmount } = render(withGame(h, <SkillsPanel />));

@@ -1,7 +1,7 @@
 //! The IQ test (#186): how well a Brainling does on courses it has never trained on.
 //!
 //! A fixed set of hidden fetch courses at rising levels (the sixth, #214: escaping a box the long way
-//! round), made from reserved seeds so every
+//! round; the seventh, #223: dead-end forks, learned by exploring), made from reserved seeds so every
 //! Brainling takes the same test. Each course is run exactly as a Try (or a race) runs, so IQ
 //! measures how the Brainling really behaves. The score rewards completing courses, harder levels
 //! more, and finishing quickly; a trap ends a run with nothing. An untrained Brainling scores about
@@ -17,14 +17,19 @@ use crate::rng::Pcg32;
 use crate::world::{Colour, EditOp, ObjectKind, Symbol, World};
 
 /// Levels in the test.
-pub const LEVELS: usize = 6;
+pub const LEVELS: usize = 7;
 /// Courses per level.
 pub const COURSES_PER_LEVEL: usize = 6;
 /// First seed of the IQ test's courses (inside the seeds reserved for benchmarks, past the
 /// "unseen" courses).
 pub const IQ_SEED_START: u64 = 2_000_000_000;
 /// Time limit per level, in ticks (10 per second).
-pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900, 600];
+pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900, 600, 900];
+/// How much each level's courses count: how hard the skill is, not where it sits in the test.
+/// Levels 1-6 count as they always did (their number); Forks count like Walls (#223): their
+/// corridors guide a Brainling, so even a wanderer gets through some, and counting them as the
+/// hardest level gave a Brainling that can't fetch on an open field an IQ of 96.
+pub const WEIGHTS: [f64; LEVELS] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.0];
 /// Turns raw points into IQ: chosen so a Brainling taught and trained on five varied kid courses
 /// scores about 100. Measured in `tests/iq_gate.rs` (2026-12-07, mean of four seeds): untrained 0,
 /// taught 60, then trained 99; the same teaching and training in one open room 80.
@@ -226,6 +231,107 @@ pub fn box_course(seed: u64) -> World {
         .unwrap_or_default()
 }
 
+/// A fork course and where its dead end is.
+pub struct Fork {
+    /// The course.
+    pub world: World,
+    /// The correct branch is the left one.
+    pub left_open: bool,
+    /// The centre of the left branch's top (the dead end when the right is open).
+    pub left_top: (f32, f32),
+}
+
+/// A dead-end fork for `seed` (level 7, #223; also the #218 experiment's courses): the Brainling
+/// starts by the ball in a corridor; the star pad is straight ahead behind a wall; at a junction two
+/// identical branches go left and right and turn up, and only one (at random) reaches the pad.
+///
+/// # Panics
+/// Never: every cell it touches is inside the 20 × 20 field.
+#[must_use]
+#[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)] // Cells below 20.
+pub fn fork(seed: u64) -> Fork {
+    fork_open(seed, None)
+}
+
+/// A dead-end fork for `seed`, open on the left, the right, or either (`None`, at random).
+///
+/// # Panics
+/// Never: every cell it touches is inside the 20 × 20 field.
+#[must_use]
+#[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)] // Cells below 20.
+pub fn fork_open(seed: u64, left: Option<bool>) -> Fork {
+    let mut rng = Pcg32::with_stream(seed, 88_000);
+    let mut open = [[false; 20]; 20];
+    let mut carve = |x0: i32, x1: i32, z0: i32, z1: i32| {
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                open[x as usize][z as usize] = true;
+            }
+        }
+    };
+    let sx = 8 + rng.below(3) as i32; // stem columns sx, sx+1
+    let jz = 9 + rng.below(3) as i32; // junction rows jz, jz+1
+    let lx = 2 + rng.below(3) as i32; // left branch columns
+    let rx = 14 + rng.below(3) as i32; // right branch columns
+    let coin = rng.below(2) == 0;
+    let left_open = left.unwrap_or(coin);
+    carve(sx, sx + 1, jz, 18); // stem
+    carve(lx, rx + 1, jz, jz + 1); // junction
+    let (good, bad) = if left_open { (lx, rx) } else { (rx, lx) };
+    carve(good, good + 1, 1, jz); // the open branch reaches the top corridor
+    carve(bad, bad + 1, 4, jz); // the dead end stops short of it
+    let (a, b) = if left_open { (lx, sx + 1) } else { (sx, rx + 1) };
+    carve(a, b, 1, 2); // top corridor, from the open branch to the pad
+    let mut w = World::default();
+    let _ = w.edit(&EditOp::MoveAvatar { x: 19.5, z: 19.5 });
+    w.edit(&EditOp::MoveBrainling {
+        x: sx as f32 + 1.0,
+        z: 17.0,
+    })
+    .unwrap();
+    w.brainling.heading = -std::f32::consts::FRAC_PI_2;
+    for x in 0..20 {
+        for z in 0..20 {
+            let near = (-1..=1).any(|dx| {
+                (-1..=1).any(|dz| {
+                    let (nx, nz) = (x + dx, z + dz);
+                    (0..20).contains(&nx) && (0..20).contains(&nz) && open[nx as usize][nz as usize]
+                })
+            });
+            if near && !open[x as usize][z as usize] {
+                let _ = w.edit(&EditOp::Place {
+                    kind: ObjectKind::Wall,
+                    x,
+                    z,
+                    colour: Colour::Red,
+                    symbol: Symbol::Star,
+                });
+            }
+        }
+    }
+    w.edit(&EditOp::Place {
+        kind: ObjectKind::HomePad,
+        x: sx,
+        z: 1,
+        colour: Colour::Red,
+        symbol: Symbol::Star,
+    })
+    .unwrap();
+    w.edit(&EditOp::Place {
+        kind: ObjectKind::Ball,
+        x: sx,
+        z: 15,
+        colour: Colour::Red,
+        symbol: Symbol::Star,
+    })
+    .unwrap();
+    Fork {
+        world: w,
+        left_open,
+        left_top: (lx as f32 + 1.0, 4.5),
+    }
+}
+
 /// The test course `index` (0-based) of `level` (1-based).
 #[must_use]
 pub fn test_course(level: usize, index: usize) -> World {
@@ -234,6 +340,8 @@ pub fn test_course(level: usize, index: usize) -> World {
         3 => generate(seed),
         4 => generate_varied(seed),
         6 => box_course(seed),
+        // Half open on each side, so a Brainling that always turns one way can't score by luck.
+        7 => fork_open(seed, Some(index.is_multiple_of(2))).world,
         _ => {
             let mut attempt = 0;
             loop {
@@ -259,7 +367,7 @@ pub fn test_course(level: usize, index: usize) -> World {
 /// speed; a two-step course half done scores a little. A trap scores nothing.
 #[allow(clippy::cast_precision_loss)]
 fn points(level: usize, complete: bool, progress: u32, steps: usize, ticks: u32, limit: u32) -> f64 {
-    let weight = level as f64;
+    let weight = WEIGHTS.get(level - 1).copied().unwrap_or(0.0);
     if complete {
         weight * (1.0 + 0.5 * (1.0 - f64::from(ticks) / f64::from(limit.max(1))))
     } else {
@@ -347,6 +455,13 @@ mod tests {
                 "course {index}: walk {walk} vs straight {straight}"
             );
         }
+    }
+
+    #[test]
+    fn random_forks_open_on_either_side_and_can_be_done() {
+        let forks: Vec<Fork> = (0..20).map(fork).collect();
+        assert!(forks.iter().any(|f| f.left_open) && forks.iter().any(|f| !f.left_open));
+        assert!(forks.iter().all(|f| solvable(&f.world)));
     }
 
     #[test]
