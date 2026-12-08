@@ -156,7 +156,7 @@ export class FakeWorker implements WorkerLike {
     },
     // Instant: the real IQ test takes seconds here, which made every test that trains slow (and
     // flaky under load). IQ itself is tested natively, in WASM and in the browser tests.
-    iq: () => 0,
+    iq: () => ({ iq: 0, levels: [] }),
     now: () => performance.now(),
     post: (msg) => {
       setTimeout(() => this.onmessage?.({ data: msg } as MessageEvent), 0);

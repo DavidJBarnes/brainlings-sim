@@ -69,6 +69,8 @@ pub struct IqPoint {
     pub lessons: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
+    /// Courses completed at each level of the test (#217: each level is a skill), level 1 first.
+    pub levels: Vec<i32>,
 }
 
 /// Tests Brainling `id`'s brain (stored bytes) unless this very brain was tested last. Runs the
@@ -141,9 +143,10 @@ pub async fn latest(db: &PgPool, id: Uuid) -> StoreResult<Option<i32>> {
 /// Storage failures.
 pub async fn history(db: &PgPool, id: Uuid, limit: i64) -> StoreResult<Vec<IqPoint>> {
     let rows = sqlx::query(
-        "SELECT iq, lessons, tested_at FROM
-           (SELECT iq, lessons, tested_at, id FROM iq_tests WHERE brainling_id = $1
-            ORDER BY tested_at DESC, id LIMIT $2) t
+        "SELECT iq, lessons, tested_at,
+                ARRAY(SELECT completed::int FROM iq_test_levels l WHERE l.test_id = t.id ORDER BY level) AS levels
+         FROM (SELECT iq, lessons, tested_at, id FROM iq_tests WHERE brainling_id = $1
+               ORDER BY tested_at DESC, id LIMIT $2) t
          ORDER BY tested_at, id",
     )
     .bind(id)
@@ -156,6 +159,7 @@ pub async fn history(db: &PgPool, id: Uuid, limit: i64) -> StoreResult<Vec<IqPoi
             iq: r.get("iq"),
             lessons: r.get("lessons"),
             at: r.get("tested_at"),
+            levels: r.get("levels"),
         })
         .collect())
 }

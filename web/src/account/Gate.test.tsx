@@ -73,7 +73,7 @@ function fakeApi() {
             colour: '#3fa7ff',
             history: [
               { iq: 12, lessons: 10, at: '2026-12-07T10:00:00Z' },
-              { iq: 40, lessons: 80, at: '2026-12-07T11:00:00Z' },
+              { iq: 40, lessons: 80, at: '2026-12-07T11:00:00Z', levels: [6, 5, 3, 1, 0, 0] },
             ],
           },
           { profile: 'p1', name: 'Zip', colour: '#ff4f6d', history: [] },
@@ -393,6 +393,8 @@ describe("Kids' tablets", () => {
     expect(iq.textContent).toContain('Blip🧠 IQ 40');
     expect(iq.textContent).toContain('ZipIQ not tested yet');
     expect(iq.querySelectorAll('svg')).toHaveLength(1); // one test isn't a line yet
+    // Each Brainling's skills, as stars (#217).
+    expect(screen.getByLabelText("Blip's skills").textContent).toBe('🟩⭐⭐⭐ 🧱⭐⭐⭐ 👻⭐⭐ 🎨⭐ 🚪☆ 📦☆');
   });
 
   it("turns each kid's switches on and off, behind ⚙️", async () => {

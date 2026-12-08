@@ -22,7 +22,7 @@ function iqWorker(iqs: (number | Error)[], delayMs = 0): WorkerLike {
       const data =
         next instanceof Error
           ? { type: 'error', id: m.id, message: next.message }
-          : { type: 'iq', id: m.id, iq: next };
+          : { type: 'iq', id: m.id, iq: next, levels: [next % 7, 1, 0, 0, 0, 0] };
       setTimeout(() => outer.onmessage?.({ data } as MessageEvent), delayMs);
     },
     terminate() {
@@ -111,7 +111,9 @@ describe('IQ after training (#188)', () => {
         )}
       </AccountContext.Provider>,
     );
-    expect(screen.getByRole('img', { name: `${s?.name ?? ''}'s IQ is 42` }).textContent).toBe('🧠42');
+    expect(screen.getByRole('button', { name: `${s?.name ?? ''}'s IQ is 42: see skills` }).textContent).toBe(
+      '🧠42',
+    );
     expect(screen.queryByRole('status', { name: 'IQ went up' })).toBeNull();
     act(() => {
       h.store.setState({ iqUp: { from: 35, to: 42 } });

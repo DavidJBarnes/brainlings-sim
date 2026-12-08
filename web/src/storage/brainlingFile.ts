@@ -49,6 +49,8 @@ export const SlotSchema = z.object({
   iq: z.number().int().nonnegative().optional(),
   /** Its look (#206); today's when not set. */
   look: LookSchema.optional(),
+  /** Courses completed at each IQ level (its skills, #217) in its latest tests, oldest first. */
+  levelsRecent: z.array(z.array(z.number().int().nonnegative())).optional(),
   /** Its latest raw IQ test results, oldest first (up to {@link STEADY_TESTS}). */
   iqRecent: z.array(z.number().int().nonnegative()).optional(),
 });

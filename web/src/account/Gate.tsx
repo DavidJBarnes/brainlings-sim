@@ -10,6 +10,7 @@ import {
 import { CODE_LENGTH, PICTURES, PROFILE_COLOURS } from './pictures';
 import QRCode from 'qrcode';
 import { downloadText } from '../ui/download';
+import { SKILLS, skillStars } from '../state/skills';
 
 /** The kid playing, and a way to hand the device to someone else. */
 export interface Account {
@@ -302,6 +303,13 @@ function BrainlingIqs({ list }: { list: BrainlingIq[] }) {
             <span className="font-bold">{b.name}</span>
             <span>{now === undefined ? 'IQ not tested yet' : `🧠 IQ ${String(now)}`}</span>
             {b.history.length > 1 && <Sparkline values={b.history.map((p) => p.iq)} />}
+            {now !== undefined && (
+              <span className="text-xs" aria-label={`${b.name}'s skills`}>
+                {skillStars(b.history.slice(-3).map((p) => p.levels ?? []))
+                  .map((n, i) => `${SKILLS[i]?.pic ?? ''}${'⭐'.repeat(n) || '☆'}`)
+                  .join(' ')}
+              </span>
+            )}
           </li>
         );
       })}

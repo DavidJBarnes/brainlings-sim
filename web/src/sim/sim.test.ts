@@ -33,7 +33,7 @@ describe('trainer handler', () => {
     const post = vi.fn();
     createTrainerHandler({
       train: vi.fn(),
-      iq: () => 0,
+      iq: () => ({ iq: 0, levels: [] }),
       now: () => 0,
       post,
     })({ type: 'nope' });
@@ -45,7 +45,7 @@ describe('trainer handler', () => {
     let t = 10;
     const handle = createTrainerHandler({
       train: () => ({ brain: 'b', final_loss: 0.5, epochs: 3, samples: 9 }),
-      iq: () => 0,
+      iq: () => ({ iq: 0, levels: [] }),
       now: () => (t += 5),
       post,
     });
@@ -68,7 +68,7 @@ describe('trainer handler', () => {
       train: () => {
         throw new Error('boom');
       },
-      iq: () => 0,
+      iq: () => ({ iq: 0, levels: [] }),
       now: () => 0,
       post,
     })({ type: 'train', id: 2, brain: 'a', dataset: '', budgetMs: 10 });
@@ -128,7 +128,7 @@ describe('trainer client', () => {
         const r = new Trainer(1).train(b, d, ms);
         return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
       },
-      iq: () => 0,
+      iq: () => ({ iq: 0, levels: [] }),
       now: () => 0,
       post,
     })({ type: 'train', id: 1, brain, dataset: data, budgetMs: 200 });

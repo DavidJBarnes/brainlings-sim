@@ -62,8 +62,9 @@ export class TrainerClient {
   }
 
   /** Runs the IQ test on `brain` in the worker (#188). */
-  async iq(brain: string): Promise<number> {
-    return (await this.request<IqMeasured>({ type: 'iq', brain })).iq;
+  async iq(brain: string): Promise<{ iq: number; levels: number[] }> {
+    const r = await this.request<IqMeasured>({ type: 'iq', brain });
+    return { iq: r.iq, levels: r.levels };
   }
 }
 

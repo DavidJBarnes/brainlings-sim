@@ -35,7 +35,13 @@ export const WorkerResponseSchema = z.discriminatedUnion('type', [
     samples: z.number().int(),
     ms: z.number(),
   }),
-  z.object({ type: z.literal('iq'), id: z.number().int(), iq: z.number().int() }),
+  z.object({
+    type: z.literal('iq'),
+    id: z.number().int(),
+    iq: z.number().int(),
+    /** Courses completed at each level: the skills (#217). */
+    levels: z.array(z.number().int()).default([]),
+  }),
   z.object({ type: z.literal('error'), id: z.number().int(), message: z.string() }),
 ]);
 /** A worker response. */
