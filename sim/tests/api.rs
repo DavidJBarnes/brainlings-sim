@@ -139,6 +139,28 @@ fn brains_load_and_train() {
 }
 
 #[test]
+fn a_bored_brainling_stops_waiting() {
+    // A brain that strongly prefers Wait: after 1 s of its own Waits it must do something else.
+    let mut net = brainlings_sim::mlp::Mlp::new(
+        &brainlings_sim::mlp::ARCHITECTURE,
+        &mut brainlings_sim::rng::Pcg32::new(1),
+    );
+    let n = net.params().len();
+    net.params_mut()[n - 1] = 50.0;
+    let mut s = Session::new(8);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    s.brain_load(&brainlings_sim::serialize::brain_to_b64(&net)).unwrap();
+    let actions: Vec<u8> = (0..12)
+        .map(|_| s.step(None, None, MODE_TRY).unwrap().action())
+        .collect();
+    assert!(actions[..10].iter().all(|&a| a == 5), "{actions:?}");
+    assert_ne!(actions[10], 5);
+    assert_eq!(actions[11], 5, "after acting once it may wait again");
+    s.begin_try();
+    assert_eq!(s.step(None, None, MODE_TRY).unwrap().action(), 5);
+}
+
+#[test]
 fn a_brainling_never_dithers_left_right_for_long() {
     // A brain that loves both turns equally: without the rule it alternates at random forever.
     let mut net = brainlings_sim::mlp::Mlp::new(
