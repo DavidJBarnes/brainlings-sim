@@ -1,6 +1,7 @@
 //! The IQ test (#186): how well a Brainling does on courses it has never trained on.
 //!
-//! A fixed set of hidden fetch courses at rising levels, made from reserved seeds so every
+//! A fixed set of hidden fetch courses at rising levels (the sixth, #214: escaping a box the long way
+//! round), made from reserved seeds so every
 //! Brainling takes the same test. Each course is run exactly as a Try (or a race) runs, so IQ
 //! measures how the Brainling really behaves. The score rewards completing courses, harder levels
 //! more, and finishing quickly; a trap ends a run with nothing. An untrained Brainling scores about
@@ -16,14 +17,14 @@ use crate::rng::Pcg32;
 use crate::world::{Colour, EditOp, ObjectKind, Symbol, World};
 
 /// Levels in the test.
-pub const LEVELS: usize = 5;
+pub const LEVELS: usize = 6;
 /// Courses per level.
 pub const COURSES_PER_LEVEL: usize = 6;
 /// First seed of the IQ test's courses (inside the seeds reserved for benchmarks, past the
 /// "unseen" courses).
 pub const IQ_SEED_START: u64 = 2_000_000_000;
 /// Time limit per level, in ticks (10 per second).
-pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900];
+pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900, 600];
 /// Turns raw points into IQ: chosen so a Brainling taught and trained on five varied kid courses
 /// scores about 100. Measured in `tests/iq_gate.rs` (2026-12-07, mean of four seeds): untrained 0,
 /// taught 60, then trained 99; the same teaching and training in one open room 80.
@@ -163,6 +164,68 @@ fn doors(rng: &mut Pcg32) -> Option<World> {
     (w.validate().is_ok() && solvable(&w) && solvable(&after)).then_some(w)
 }
 
+fn place_at(w: &mut World, kind: ObjectKind, x: i32, z: i32) -> bool {
+    w.edit(&EditOp::Place {
+        kind,
+        x,
+        z,
+        colour: Colour::Red,
+        symbol: Symbol::Star,
+    })
+    .is_ok()
+}
+
+/// A walled box around the start, one 2-cell opening on the side facing away from the star pad
+/// (outside, behind the opposite wall); the ball is inside with the Brainling.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap, clippy::cast_sign_loss)] // Small cell counts.
+fn try_box(rng: &mut Pcg32) -> Option<World> {
+    let mut w = World::default();
+    w.edit(&EditOp::MoveAvatar { x: 0.5, z: 19.5 }).ok()?;
+    let s = 6 + rng.below(4) as i32; // box side 6..9 cells (outer)
+    let x0 = 4 + rng.below((12 - s + 1).max(1) as u32) as i32;
+    let z0 = 4 + rng.below((12 - s + 1).max(1) as u32) as i32;
+    let (x1, z1) = (x0 + s - 1, z0 + s - 1);
+    // Start inside first (the default start may sit on a wall).
+    let sx = x0 + 1 + rng.below((s - 2) as u32) as i32;
+    let sz = z0 + 1 + rng.below((s - 2) as u32) as i32;
+    w.edit(&EditOp::MoveBrainling {
+        x: sx as f32 + 0.5,
+        z: sz as f32 + 0.5,
+    })
+    .ok()?;
+    w.brainling.heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+    let side = rng.below(4); // 0: opening at -x (pad at +x), 1: +x, 2: -z, 3: +z
+    let mid = s / 2;
+    for i in 0..s {
+        for (x, z, wall_side) in [(x0, z0 + i, 0), (x1, z0 + i, 1), (x0 + i, z0, 2), (x0 + i, z1, 3)] {
+            let gap = wall_side == side && (i == mid || i == mid - 1);
+            if !gap {
+                place_at(&mut w, ObjectKind::Wall, x, z);
+            }
+        }
+    }
+    let (px, pz) = match side {
+        0 => (x1 + 2, z0 + mid),
+        1 => (x0 - 2, z0 + mid),
+        2 => (x0 + mid, z1 + 2),
+        _ => (x0 + mid, z0 - 2),
+    };
+    let pad = (0..20).contains(&px) && (0..20).contains(&pz) && place_at(&mut w, ObjectKind::HomePad, px, pz);
+    let bx = x0 + 1 + rng.below((s - 2) as u32) as i32;
+    let bz = z0 + 1 + rng.below((s - 2) as u32) as i32;
+    let ball = pad && place_at(&mut w, ObjectKind::Ball, bx, bz);
+    (ball && crate::course::solvable(&w)).then_some(w)
+}
+
+/// A box course for `seed` (level 6, #214; also the #212 experiment's courses).
+#[must_use]
+pub fn box_course(seed: u64) -> World {
+    // The first layout that works (almost always the first try).
+    (0..)
+        .find_map(|attempt| try_box(&mut Pcg32::with_stream(seed, 77_000 + attempt)))
+        .unwrap_or_default()
+}
+
 /// The test course `index` (0-based) of `level` (1-based).
 #[must_use]
 pub fn test_course(level: usize, index: usize) -> World {
@@ -170,6 +233,7 @@ pub fn test_course(level: usize, index: usize) -> World {
     match level {
         3 => generate(seed),
         4 => generate_varied(seed),
+        6 => box_course(seed),
         _ => {
             let mut attempt = 0;
             loop {
@@ -265,6 +329,24 @@ mod tests {
         assert_eq!(door.goal_or_default().rules.len(), 2);
         assert!(door.objects.iter().any(|o| o.kind == ObjectKind::Door));
         assert!(test_course(1, 0).objects.iter().all(|o| o.kind != ObjectKind::Wall));
+    }
+
+    #[test]
+    fn box_courses_need_the_long_way_round() {
+        use crate::course::{blocked_cells, cell_of, distance_field};
+        for index in 0..COURSES_PER_LEVEL {
+            let c = test_course(6, index);
+            let ball = c.objects.iter().find(|o| o.kind == ObjectKind::Ball).unwrap();
+            let pad = c.objects.iter().find(|o| o.kind == ObjectKind::HomePad).unwrap();
+            let (b, p) = (cell_of(ball.x, ball.z), cell_of(pad.x, pad.z));
+            let walk = distance_field(&blocked_cells(&c), p)[b.0][b.1];
+            #[allow(clippy::cast_precision_loss)] // Cells below 20.
+            let straight = (b.0.abs_diff(p.0) + b.1.abs_diff(p.1)) as f32;
+            assert!(
+                walk >= straight + 4.0,
+                "course {index}: walk {walk} vs straight {straight}"
+            );
+        }
     }
 
     #[test]
