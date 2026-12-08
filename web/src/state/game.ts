@@ -140,7 +140,7 @@ export interface GameDeps {
   trainer: {
     train(brain: string, dataset: string, maxEpochs?: number): Promise<Trained>;
     /** Runs the IQ test on a brain (#188). */
-    iq(brain: string): Promise<number>;
+    iq(brain: string): Promise<{ iq: number; levels: number[] }>;
   };
   datasetAppend: (dataset: string, obs: Float32Array, actions: Uint8Array, kind: number) => string;
   freshBrain: (seed: number) => string;
@@ -749,7 +749,7 @@ export class Game {
   private measureIq(index: number, brain: string): void {
     void this.d.trainer
       .iq(brain)
-      .then((iq) => {
+      .then(({ iq, levels }) => {
         const slot = this.s.slots[index];
         // Trained again (or replaced) meanwhile: that brain gets its own measurement.
         if (slot?.brain !== brain) return;
@@ -757,7 +757,9 @@ export class Game {
         const before = slot.iq;
         const recent = [...(slot.iqRecent ?? []), iq].slice(-STEADY_TESTS);
         const steady = steadyIq(recent);
-        this.updateSlot((s) => ({ ...s, iq: steady, iqRecent: recent }), index);
+        // Its skills (#217): courses completed at each level, for the latest tests.
+        const levelsRecent = [...(slot.levelsRecent ?? []), levels].slice(-STEADY_TESTS);
+        this.updateSlot((s) => ({ ...s, iq: steady, iqRecent: recent, levelsRecent }), index);
         this.d.log.log('iq_measured', index, { iq, steady, before: before ?? null });
         if (before !== undefined && steady > before) {
           this.d.store.setState({ iqUp: { from: before, to: steady } });

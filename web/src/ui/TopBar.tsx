@@ -134,17 +134,20 @@ export function TopBar() {
                 </span>
               )}
               <TrophyBadge />
-              {slot?.iq !== undefined && (
-                <span
-                  role="img"
-                  aria-label={`${slot.name}'s IQ is ${String(slot.iq)}`}
-                  className="absolute -bottom-2 -left-4 whitespace-nowrap rounded-full bg-sky-600 px-1 text-xs font-extrabold text-white shadow ring-2 ring-white"
-                >
-                  🧠{slot.iq}
-                </span>
-              )}
             </span>
           </IconButton>
+        )}
+        {account && slot?.iq !== undefined && (
+          <button
+            type="button"
+            aria-label={`${slot.name}'s IQ is ${String(slot.iq)}: see skills`}
+            className="rounded-full bg-sky-600 px-2 py-1 font-display text-sm font-extrabold text-white shadow ring-2 ring-white active:scale-95"
+            onClick={() => {
+              store.setState({ skillsOpen: true });
+            }}
+          >
+            🧠{slot.iq}
+          </button>
         )}
         {saveTrouble && (
           <span role="status" className="rounded-full bg-red-500 px-2 py-1 text-xs font-bold text-white">

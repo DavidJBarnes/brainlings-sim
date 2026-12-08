@@ -55,6 +55,8 @@ export interface UiState {
   tryLimit: number;
   /** Ticks left on the Try clock (paused while the kid has the wheel). */
   ticksLeft: number;
+  /** The skills panel is open (#217). */
+  skillsOpen: boolean;
   /** Brainlings Studio is open (#207). */
   studioOpen: boolean;
   /** Teach asks "Did you show it?" (#148): the demonstration reached the goal, or the kid stopped. */
@@ -154,6 +156,7 @@ export function createAppStore(
     getReady: false,
     ticksLeft: 0,
     studioOpen: false,
+    skillsOpen: false,
     teachAsk: false,
     timeBonus: 0,
     celebrate: 0,

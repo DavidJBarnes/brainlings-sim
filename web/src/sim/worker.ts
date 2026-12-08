@@ -20,9 +20,9 @@ void loadSim().then(() => {
     },
     iq: (brain) => {
       const r = iq_test(brain);
-      const iq = r.iq;
+      const out = { iq: r.iq, levels: Array.from(r.levels) };
       r.free();
-      return iq;
+      return out;
     },
     now: () => performance.now(),
     post: (msg) => {

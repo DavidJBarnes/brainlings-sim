@@ -84,7 +84,12 @@ describe('PlayApi', () => {
           ...brainling,
           hat: 'crown',
           iq: 42,
-          iq_history: [{ iq: 30 }, { iq: 40 }, { iq: 44 }, { iq: 42 }],
+          iq_history: [
+            { iq: 30 },
+            { iq: 40 },
+            { iq: 44, levels: [6, 5, 4, 3, 2, 1] },
+            { iq: 42, levels: [6, 6, 5, 4, 3, 2] },
+          ],
         },
       },
       'GET /api/courses': {
@@ -117,6 +122,7 @@ describe('PlayApi', () => {
               practiced: 0,
               iq: 42,
               iqRecent: [40, 44, 42],
+              levelsRecent: [[], [6, 5, 4, 3, 2, 1], [6, 6, 5, 4, 3, 2]],
               look: { body: 'round', eyes: 'big', hat: 'crown' },
             },
           },

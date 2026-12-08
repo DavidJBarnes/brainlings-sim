@@ -236,6 +236,11 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
         (Some(0), Some(7))
     );
     assert!(history[1]["at"].as_str().is_some());
+    // Each test says how many courses it completed at each level: the Brainling's skills (#217).
+    assert_eq!(
+        history[1]["levels"].as_array().map(Vec::len),
+        Some(brainlings_sim::iq::LEVELS)
+    );
     // The IQ can't be sent in: only the server's test counts.
     let sneaky = send(
         &app,

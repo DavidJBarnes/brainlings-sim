@@ -40,7 +40,9 @@ const BrainlingIqSchema = z.object({
   profile: z.string(),
   name: z.string(),
   colour: z.string(),
-  history: z.array(z.object({ iq: z.number(), lessons: z.number(), at: z.string() })),
+  history: z.array(
+    z.object({ iq: z.number(), lessons: z.number(), at: z.string(), levels: z.array(z.number()).optional() }),
+  ),
 });
 /** A Brainling's IQ over time. */
 export type BrainlingIq = z.infer<typeof BrainlingIqSchema>;

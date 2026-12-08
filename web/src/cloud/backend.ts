@@ -71,7 +71,7 @@ const BrainlingJson = z.object({
   /** Its steady IQ, tested by the server (#187, #198); null before its first test. */
   iq: z.number().nullable().optional(),
   /** Its IQ tests, oldest first. */
-  iq_history: z.array(z.object({ iq: z.number() })).optional(),
+  iq_history: z.array(z.object({ iq: z.number(), levels: z.array(z.number()).optional() })).optional(),
   /** Its look (#206). */
   body: z.string().optional(),
   eyes: z.string().optional(),
@@ -112,6 +112,16 @@ function courseBody(c: CourseData) {
 /** A Brainling's latest raw IQ tests (#198): from its history, or just its IQ without one. */
 function recentIq(iq: number, history: { iq: number }[] = []): number[] {
   return (history.length > 0 ? history.map((t) => t.iq) : [iq]).slice(-3);
+}
+
+/** A loaded Brainling's IQ: the steady IQ and its latest raw tests and skills (none before its
+ *  first test). */
+function iqParts(
+  iq: number | null | undefined,
+  history: { iq: number; levels?: number[] }[] = [],
+): Partial<Slot> {
+  if (iq == null) return {};
+  return { iq, iqRecent: recentIq(iq, history), levelsRecent: history.slice(-3).map((t) => t.levels ?? []) };
 }
 
 export class PlayApi implements PlayBackend {
@@ -163,7 +173,7 @@ export class PlayApi implements PlayBackend {
           teaches: v.teaches,
           practiced: v.practiced,
           look: LookSchema.parse({ body: v.body, eyes: v.eyes, hat: v.hat }),
-          ...(v.iq == null ? {} : { iq: v.iq, iqRecent: recentIq(v.iq, v.iq_history) }),
+          ...iqParts(v.iq, v.iq_history),
         },
       });
     }

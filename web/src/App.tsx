@@ -14,6 +14,7 @@ import { Confetti, GetReady, IqUp, Thinking } from './ui/Overlays';
 import { NewCourseDialog } from './ui/NewCourse';
 import { TeachAsk } from './ui/TeachAsk';
 import { Studio } from './ui/Studio';
+import { SkillsPanel } from './ui/Skills';
 import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
 import { ResultModal } from './ui/ResultModal';
@@ -66,6 +67,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
           <CoursePanel />
           <ParentPanel />
           <Studio />
+          <SkillsPanel />
         </div>
       </RaceProvider>
     </GameContext.Provider>
