@@ -25,6 +25,11 @@ pub const COURSES_PER_LEVEL: usize = 6;
 pub const IQ_SEED_START: u64 = 2_000_000_000;
 /// Time limit per level, in ticks (10 per second).
 pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900, 600, 900];
+/// How much each level's courses count: how hard the skill is, not where it sits in the test.
+/// Levels 1-6 count as they always did (their number); Forks count like Walls (#223): their
+/// corridors guide a Brainling, so even a wanderer gets through some, and counting them as the
+/// hardest level gave a Brainling that can't fetch on an open field an IQ of 96.
+pub const WEIGHTS: [f64; LEVELS] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.0];
 /// Turns raw points into IQ: chosen so a Brainling taught and trained on five varied kid courses
 /// scores about 100. Measured in `tests/iq_gate.rs` (2026-12-07, mean of four seeds): untrained 0,
 /// taught 60, then trained 99; the same teaching and training in one open room 80.
@@ -362,7 +367,7 @@ pub fn test_course(level: usize, index: usize) -> World {
 /// speed; a two-step course half done scores a little. A trap scores nothing.
 #[allow(clippy::cast_precision_loss)]
 fn points(level: usize, complete: bool, progress: u32, steps: usize, ticks: u32, limit: u32) -> f64 {
-    let weight = level as f64;
+    let weight = WEIGHTS.get(level - 1).copied().unwrap_or(0.0);
     if complete {
         weight * (1.0 + 0.5 * (1.0 - f64::from(ticks) / f64::from(limit.max(1))))
     } else {
@@ -450,6 +455,13 @@ mod tests {
                 "course {index}: walk {walk} vs straight {straight}"
             );
         }
+    }
+
+    #[test]
+    fn random_forks_open_on_either_side_and_can_be_done() {
+        let forks: Vec<Fork> = (0..20).map(fork).collect();
+        assert!(forks.iter().any(|f| f.left_open) && forks.iter().any(|f| !f.left_open));
+        assert!(forks.iter().all(|f| solvable(&f.world)));
     }
 
     #[test]
