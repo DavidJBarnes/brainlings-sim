@@ -16,6 +16,8 @@ export const SlotSchema = z.object({
   teaches: z.number().int().nonnegative().default(0),
   stars: z.number().int().nonnegative().default(0),
   practiced: z.number().int().nonnegative().default(0),
+  /** Its IQ (#188): the server's after loading, then measured after each training. */
+  iq: z.number().int().nonnegative().optional(),
 });
 /** One Brainling: name, color, brain and dataset. */
 export type Slot = z.infer<typeof SlotSchema>;

@@ -13,6 +13,7 @@ pub mod privacy;
 pub mod races;
 pub mod routes;
 pub mod store;
+pub mod suggest;
 
 use sqlx::postgres::{PgPool, PgPoolOptions};
 

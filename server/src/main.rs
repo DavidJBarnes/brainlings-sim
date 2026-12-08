@@ -13,6 +13,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mailer =
         brainlings_server::mail::Mailer::from_setting(&config.mailer, config.mail_from.as_deref())
             .await?;
+    // Courses saved before suggested IQs existed get one, in the background (#189).
+    let backfill = db.clone();
+    tokio::spawn(async move {
+        match brainlings_server::suggest::backfill(&backfill).await {
+            Ok(n) => tracing::info!(courses = n, "suggested IQs estimated"),
+            Err(e) => tracing::error!(error = %e, "estimating suggested IQs failed"),
+        }
+    });
     let app = router(
         AppState {
             db,

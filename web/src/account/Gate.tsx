@@ -1,5 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { FAILURE_TEXT, type AccountApi, type Failure, type Family, type Profile } from './api';
+import {
+  FAILURE_TEXT,
+  type AccountApi,
+  type BrainlingIq,
+  type Failure,
+  type Family,
+  type Profile,
+} from './api';
 import { CODE_LENGTH, PICTURES, PROFILE_COLOURS } from './pictures';
 import QRCode from 'qrcode';
 import { downloadText } from '../ui/download';
@@ -268,6 +275,40 @@ function Picker({
 }
 
 /** Grown-ups: add, rename, recode and remove kids; sign this device out. */
+/** A tiny line of IQ over time. */
+function Sparkline({ values }: { values: number[] }) {
+  const w = 80;
+  const h = 22;
+  const top = Math.max(1, ...values);
+  const step = values.length > 1 ? w / (values.length - 1) : 0;
+  const points = values.map((v, i) => `${String(i * step)},${String(h - 2 - (v / top) * (h - 4))}`).join(' ');
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${String(w)} ${String(h)}`} aria-hidden className="shrink-0">
+      <polyline points={points} fill="none" stroke="#0284c7" strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Each of a kid's Brainlings: its IQ now and over time (#188). */
+function BrainlingIqs({ list }: { list: BrainlingIq[] }) {
+  if (list.length === 0) return null;
+  return (
+    <ul aria-label="IQ" className="mt-1 flex flex-col gap-1 pl-8">
+      {list.map((b, i) => {
+        const now = b.history.at(-1)?.iq;
+        return (
+          <li key={i} className="flex items-center gap-2 text-sm text-slate-700">
+            <span className="h-3 w-3 rounded-full" style={{ background: b.colour }} aria-hidden />
+            <span className="font-bold">{b.name}</span>
+            <span>{now === undefined ? 'IQ not tested yet' : `🧠 IQ ${String(now)}`}</span>
+            {b.history.length > 1 && <Sparkline values={b.history.map((p) => p.iq)} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function GrownUps({
   api,
   family,
@@ -289,6 +330,16 @@ function GrownUps({
   const [name, setName] = useState('');
   const [colour, setColour] = useState(PROFILE_COLOURS[0] ?? '#3fa7ff');
   const [coding, setCoding] = useState<Profile | 'new' | null>(null);
+  const [iqs, setIqs] = useState<BrainlingIq[]>([]);
+  useEffect(() => {
+    let live = true;
+    void api.familyIq().then((r) => {
+      if (live && r.ok) setIqs(r.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [api]);
   const done = (r: { ok: boolean; why?: Failure }) => {
     setWhy(r.ok ? null : (r.why ?? 'offline'));
     if (r.ok) onChanged();
@@ -415,6 +466,7 @@ function GrownUps({
                 🗑️
               </button>
             </div>
+            <BrainlingIqs list={iqs.filter((b) => b.profile === p.id)} />
             {settingsFor === p.id && (
               <KidSwitches
                 profile={p}

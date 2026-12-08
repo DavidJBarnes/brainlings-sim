@@ -19,8 +19,21 @@ function goalOf(layout: string): string {
 }
 
 /** One course row: name, goal, Load; saved courses can be renamed and deleted. */
+/** "🧠 40", or "🧠 102+" when even the strongest reference Brainling couldn't (#189). */
+export function suggestedIqText(course: Course): string | null {
+  if (course.suggestedIq === undefined) return null;
+  return `🧠 ${String(course.suggestedIq)}${course.suggestedPlus ? '+' : ''}`;
+}
+
 function CourseRow({ course, starter }: { course: Course; starter: boolean }) {
   const { game } = useGame();
+  const slot = useUi((s) => s.slots[s.activeSlot]);
+  const suggested = suggestedIqText(course);
+  // A friendly hint, never a block: the kid can still try it.
+  const tooHard =
+    slot?.iq !== undefined &&
+    course.suggestedIq !== undefined &&
+    (slot.iq < course.suggestedIq || (course.suggestedPlus === true && slot.iq <= course.suggestedIq));
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(course.name);
   const [error, setError] = useState(false);
@@ -58,7 +71,19 @@ function CourseRow({ course, starter }: { course: Course; starter: boolean }) {
         {course.mine === false && course.by && (
           <p className="text-xs font-bold text-sky-700">by {course.by}</p>
         )}
-        <p className="text-sm text-slate-600">🎯 {goalOf(course.layout)}</p>
+        <p className="text-sm text-slate-600">
+          🎯 {goalOf(course.layout)}
+          {suggested && (
+            <span className="ml-2 font-bold text-sky-700" aria-label={`Needs IQ ${suggested.slice(3)}`}>
+              {suggested}
+            </span>
+          )}
+        </p>
+        {tooHard && (
+          <p className="text-sm font-bold text-amber-700">
+            {slot.name} might need more training for this one!
+          </p>
+        )}
         {error && <p className="text-sm font-bold text-red-600">This course can’t be loaded.</p>}
       </div>
       {!starter && course.mine !== false && !editing && (

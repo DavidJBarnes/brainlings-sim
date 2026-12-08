@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { makeHandle, withGame } from '../test/harness';
-import { CoursePanel } from './CoursePanel';
+import { CoursePanel, suggestedIqText } from './CoursePanel';
 import { TopBar } from './TopBar';
 
 describe('CoursePanel', () => {
@@ -116,5 +116,28 @@ describe('Time control', () => {
     for (let i = 0; i < 20; i++) fireEvent.click(screen.getByRole('button', { name: 'Less time' }));
     expect(screen.getByRole('button', { name: 'Less time' })).toHaveProperty('disabled', true);
     expect(screen.getByRole('group', { name: 'Try time' }).textContent).toContain('⏱️ 15 s');
+  });
+
+  it("shows each course's suggested IQ, and a hint when the Brainling needs more training (#189)", async () => {
+    const h = await makeHandle();
+    const layout = h.store.getState().layout;
+    const slot = h.store.getState().slots[0];
+    if (!slot) throw new Error('no slot');
+    h.store.setState({
+      slots: [{ ...slot, iq: 50 }, null, null],
+      courses: [
+        { id: 'a', name: 'Easy', layout, savedAt: '', suggestedIq: 34, suggestedPlus: false },
+        { id: 'b', name: 'Hard', layout, savedAt: '', suggestedIq: 73, suggestedPlus: false },
+        { id: 'c', name: 'Hardest', layout, savedAt: '', suggestedIq: 102, suggestedPlus: true },
+        { id: 'd', name: 'New', layout, savedAt: '' },
+      ],
+      coursesOpen: true,
+    });
+    render(withGame(h, <CoursePanel />));
+    expect(screen.getByLabelText('Needs IQ 34').textContent).toBe('🧠 34');
+    expect(screen.getByLabelText('Needs IQ 102+').textContent).toBe('🧠 102+');
+    // Blip (IQ 50) gets a friendly hint on the two harder courses only.
+    expect(screen.getAllByText(`${slot.name} might need more training for this one!`)).toHaveLength(2);
+    expect(suggestedIqText({ id: 'd', name: 'New', layout, savedAt: '' })).toBeNull();
   });
 });

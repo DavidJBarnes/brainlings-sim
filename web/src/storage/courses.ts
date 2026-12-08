@@ -15,6 +15,10 @@ export const CourseSchema = z.object({
   mine: z.boolean().optional(),
   /** Its Try time limit in ticks (10 per second); 60 s when not set. */
   tryTicks: z.number().int().positive().optional(),
+  /** The IQ a Brainling usually needs to complete it (#189); unknown until estimated. */
+  suggestedIq: z.number().int().nonnegative().optional(),
+  /** Even the strongest reference Brainling couldn't: "IQ {suggestedIq}+". */
+  suggestedPlus: z.boolean().optional(),
 });
 /** A saved course. */
 export type Course = z.infer<typeof CourseSchema>;

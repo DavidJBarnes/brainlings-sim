@@ -55,6 +55,10 @@ test('a kid trains on one tablet and carries on on another', async ({ browser })
       timeout: 20_000,
     })
     .toBe(1);
+  // The trained Brainling's IQ is measured and shown on the kid's icon (#188).
+  const iqBadge = (page: typeof tablet1) => page.getByRole('img', { name: /^Blip's IQ is \d+$/ });
+  await expect(iqBadge(tablet1)).toBeVisible({ timeout: 20_000 });
+  const iq = await iqBadge(tablet1).textContent();
   await tablet1.getByRole('button', { name: 'Courses' }).click();
   await tablet1.getByLabel('Course name').fill('Ava maze');
   await tablet1.getByRole('button', { name: '💾 Save' }).click();
@@ -74,6 +78,8 @@ test('a kid trains on one tablet and carries on on another', async ({ browser })
   const after = await bl(tablet2);
   expect(after.slots).toEqual(before.slots);
   expect(after.world.filter((o) => o.kind === 'wall')).toEqual(before.world.filter((o) => o.kind === 'wall'));
+  // The server tested the same brain: the same IQ on the other tablet.
+  await expect(iqBadge(tablet2)).toHaveText(iq ?? '');
   await tablet2.getByRole('button', { name: 'Courses' }).click();
   await expect(tablet2.getByText('Ava maze')).toBeVisible();
 });

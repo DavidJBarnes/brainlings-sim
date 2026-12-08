@@ -130,6 +130,27 @@ async fn kid(app: &App, name: &str) -> Vec<String> {
     vec![device, kid.cookies[0].clone()]
 }
 
+/// Waits (up to 60 s) until every course in the kid's library has its suggested IQ, estimated in
+/// the background (#189).
+async fn estimated(app: &App, kid: &[String]) {
+    for _ in 0..600 {
+        let list = send(app, Method::GET, "/api/courses", kid, None).await.json;
+        if list
+            .as_array()
+            .is_some_and(|l| l.iter().all(|c| !c["suggested_iq"].is_null()))
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("suggested IQs never arrived");
+}
+
+/// The suggested IQ the server estimates for a course (#189).
+fn suggested(world: &str, limit: u32) -> u32 {
+    brainlings_server::suggest::suggest(world, limit).iq
+}
+
 fn brain(seed: u64) -> String {
     brain_to_b64(&Mlp::new(&ARCHITECTURE, &mut Pcg32::new(seed)))
 }
@@ -420,7 +441,7 @@ async fn the_lesson_cap_drops_old_demonstrations_before_corrections() {
     assert!((kept.samples[2].obs[0] - 0.03).abs() < 1e-6);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn courses_and_the_current_course_and_settings() {
     let app = app().await;
     let me = kid(&app, "Ava").await;
@@ -456,11 +477,12 @@ async fn courses_and_the_current_course_and_settings() {
         .as_str()
         .unwrap()
         .to_owned();
+    estimated(&app, &me).await;
     assert_eq!(
         send(&app, Method::GET, "/api/courses", &me, None)
             .await
             .json,
-        json!([{ "id": id, "name": "Maze", "by": "Ava", "mine": true }])
+        json!([{ "id": id, "name": "Maze", "by": "Ava", "mine": true, "suggested_iq": suggested(&world, 600), "suggested_plus": false }])
     );
     let path = format!("/api/courses/{id}");
     let got = send(&app, Method::GET, &path, &me, None).await.json;
@@ -766,7 +788,7 @@ async fn siblings(app: &App) -> (Vec<String>, Vec<String>) {
     (kids.remove(0), kids.remove(0))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn the_course_library_is_the_whole_familys() {
     let app = app().await;
     let (ava, leo) = siblings(&app).await;
@@ -793,11 +815,12 @@ async fn the_course_library_is_the_whole_familys() {
     )
     .await;
     // Leo sees Ava's course, marked as hers, and can load it, but not rename or delete it.
+    estimated(&app, &leo).await;
     assert_eq!(
         send(&app, Method::GET, "/api/courses", &leo, None)
             .await
             .json,
-        json!([{ "id": id, "name": "Ava maze", "by": "Ava", "mine": false }])
+        json!([{ "id": id, "name": "Ava maze", "by": "Ava", "mine": false, "suggested_iq": suggested(&world, 600), "suggested_plus": false }])
     );
     let path = format!("/api/courses/{id}");
     assert_eq!(

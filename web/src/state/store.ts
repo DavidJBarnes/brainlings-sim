@@ -99,6 +99,8 @@ export interface UiState {
   celebrate: number;
   /** Loss of the most recent training run. */
   lastLoss: number | null;
+  /** The IQ just went up (#188): from, to (cleared once the banner has shown). */
+  iqUp: { from: number; to: number } | null;
   /** Parent panel open. */
   parentOpen: boolean;
   /** Slot panel open. */
@@ -147,6 +149,7 @@ export function createAppStore(
     ticksLeft: 0,
     celebrate: 0,
     lastLoss: null,
+    iqUp: null,
     parentOpen: false,
     slotsOpen: false,
     view: DEFAULT_VIEW,

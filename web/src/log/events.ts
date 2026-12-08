@@ -10,6 +10,7 @@ export const EVENT_TYPES = [
   'teach_start',
   'teach_end',
   'train_complete',
+  'iq_measured',
   'try_start',
   'try_end',
   'take_wheel',

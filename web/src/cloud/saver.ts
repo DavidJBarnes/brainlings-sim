@@ -108,7 +108,9 @@ export class CloudSaver {
       a.layout === b.layout &&
       a.tryTicks === b.tryTicks &&
       a.by === b.by &&
-      a.mine === b.mine;
+      a.mine === b.mine &&
+      a.suggestedIq === b.suggestedIq &&
+      a.suggestedPlus === b.suggestedPlus;
     const fresh = r.value.map((c) => {
       const id = local.get(c.id) ?? c.id;
       this.courseIds.set(id, c.id);
