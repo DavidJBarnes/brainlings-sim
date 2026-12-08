@@ -10,6 +10,11 @@ pub const TEMPERATURE: f32 = 0.7;
 /// "Boredom": after this many of its own Waits in a row (1 s), the Brainling must do something
 /// else. Pauses in kids' demos are recorded as Wait, and the last-action input lets one Wait
 /// snowball into sitting still for good.
+///
+/// Still needed (#208): removing it (#197) looked safe against IQ and scripted demonstrations, but a
+/// real kid-taught Brainling then stood still for 2 s+ in 32 of 200 unseen courses (0 with the rule)
+/// and completed 96 instead of 107. Kids pause in ways scripted teachers don't; don't remove this
+/// again without measuring real kid-taught brains.
 pub const BOREDOM_TICKS: u32 = 10;
 /// "No dithering": after this many left/right alternations of its own turns in a row, the
 /// opposite turn is ruled out, so the Brainling keeps turning the same way or moves. Kids aim
