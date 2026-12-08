@@ -17,6 +17,25 @@ export function steadyIq(tests: number[]): number {
   return Math.round(recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length));
 }
 
+/** Body shapes (#206), as the server knows them. */
+export const BODIES = ['round', 'tall', 'chunky'] as const;
+/** Eye styles. */
+export const EYES = ['big', 'sleepy', 'happy', 'wink'] as const;
+/** Hats. */
+export const HATS = ['none', 'crown', 'cap', 'bow', 'party', 'antenna'] as const;
+
+/** A Brainling's look (#206): body, eyes and hat (its colour is kept with it as before). Missing
+ *  parts are the look every Brainling had before Brainlings Studio. */
+export const LookSchema = z.object({
+  body: z.enum(BODIES).catch('round'),
+  eyes: z.enum(EYES).catch('big'),
+  hat: z.enum(HATS).catch('none'),
+});
+/** A Brainling's look. */
+export type Look = z.infer<typeof LookSchema>;
+/** Today's look: round body, big eyes, no hat. */
+export const DEFAULT_LOOK: Look = { body: 'round', eyes: 'big', hat: 'none' };
+
 export const SlotSchema = z.object({
   name: z.string().min(1).max(MAX_NAME),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -28,6 +47,8 @@ export const SlotSchema = z.object({
   practiced: z.number().int().nonnegative().default(0),
   /** Its steady IQ (#188, #198): the average of its latest tests. */
   iq: z.number().int().nonnegative().optional(),
+  /** Its look (#206); today's when not set. */
+  look: LookSchema.optional(),
   /** Its latest raw IQ test results, oldest first (up to {@link STEADY_TESTS}). */
   iqRecent: z.array(z.number().int().nonnegative()).optional(),
 });

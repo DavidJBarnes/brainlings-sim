@@ -208,6 +208,21 @@ async fn two_kids_race_and_the_server_keeps_the_official_result() {
         StatusCode::CONFLICT
     );
     hatch(&app, ava, "Blip", 1).await;
+    // Ava's Blip wears a crown (#206): races show each Brainling's look.
+    let blip = send(&app, Method::GET, "/api/brainlings", ava, None)
+        .await
+        .json[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    send(
+        &app,
+        Method::PATCH,
+        &format!("/api/brainlings/{blip}"),
+        ava,
+        Some(json!({ "hat": "crown", "eyes": "happy" })),
+    )
+    .await;
     // Not yourself, not a stranger, not a course you can't see.
     for (who, what) in [
         (ava_id.as_str(), course.as_str()),
@@ -301,6 +316,14 @@ async fn two_kids_race_and_the_server_keeps_the_official_result() {
     assert_eq!(race["racers"][0]["brain"].as_str(), Some(brain(1).as_str()));
     assert_eq!(race["racers"][1]["brain"].as_str(), Some(brain(2).as_str()));
     assert_eq!(race["racers"][1]["brainling"], "Zip");
+    assert_eq!(
+        (
+            race["racers"][0]["brainling_hat"].as_str(),
+            race["racers"][0]["brainling_eyes"].as_str()
+        ),
+        (Some("crown"), Some("happy"))
+    );
+    assert_eq!(race["racers"][1]["brainling_hat"], "none");
     // The official result is what a tablet computes from the same race.
     let seed = u32::try_from(race["seed"].as_i64().unwrap()).unwrap();
     let limit = u32::try_from(race["limit_ticks"].as_i64().unwrap()).unwrap();

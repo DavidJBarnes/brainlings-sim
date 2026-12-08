@@ -2,7 +2,7 @@ import { Race } from '../sim/wasm';
 import { parseWorld, frameFromWorld, type Frame } from '../sim/types';
 import { TICK_MS, toFrame } from '../state/game';
 import { createAppStore, type AppStore } from '../state/store';
-import type { Slot } from '../storage/brainlingFile';
+import { DEFAULT_LOOK, type Look, type Slot } from '../storage/brainlingFile';
 import type { Outcome } from './api';
 
 /** One Brainling's race, played on this tablet in step with the race's start (#169).
@@ -30,11 +30,18 @@ export class RaceRunner {
   private readonly race: Race;
 
   /** Throws when the course or brain can't be read. */
-  constructor(world: string, brain: string, seed: number, limit: number, colour: string) {
+  constructor(
+    world: string,
+    brain: string,
+    seed: number,
+    limit: number,
+    colour: string,
+    look: Look = DEFAULT_LOOK,
+  ) {
     this.race = new Race(world, brain, seed, limit);
     const start = parseWorld(this.race.world_json());
-    // Only its colour matters to the drawing.
-    const slot = { color: colour } as unknown as Slot;
+    // Only its colour and look matter to the drawing.
+    const slot = { color: colour, look } as unknown as Slot;
     this.store = createAppStore({
       slots: [slot, null, null],
       activeSlot: 0,

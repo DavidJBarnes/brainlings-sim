@@ -42,6 +42,10 @@ const RacerSchema = z.object({
   colour: z.string(),
   brainling: z.string().nullable(),
   brainling_colour: z.string().nullable(),
+  /** Its look (#206), frozen with it. */
+  brainling_body: z.string().nullish(),
+  brainling_eyes: z.string().nullish(),
+  brainling_hat: z.string().nullish(),
   /** The frozen brain (base64). */
   brain: z.string().nullable(),
   outcome: OutcomeSchema.nullable(),

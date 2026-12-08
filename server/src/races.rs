@@ -46,9 +46,18 @@ async fn family_of(pool: &PgPool, profile: Uuid) -> ApiResult<Uuid> {
 }
 
 /// The kid's active Brainling: name, colour and brain (as stored), or 409 when they have none.
-async fn active_brainling(pool: &PgPool, profile: Uuid) -> ApiResult<(String, String, Vec<u8>)> {
+/// The kid's active Brainling, frozen for a race: name, colour, brain and look (#206).
+struct Frozen {
+    name: String,
+    colour: String,
+    brain: Vec<u8>,
+    look: crate::look::Look,
+}
+
+async fn active_brainling(pool: &PgPool, profile: Uuid) -> ApiResult<Frozen> {
     let row = sqlx::query(
-        "SELECT b.name, b.colour, b.brain FROM profile_settings s JOIN brainlings b ON b.id = s.active_brainling
+        "SELECT b.name, b.colour, b.brain, b.body, b.eyes, b.hat FROM profile_settings s
+         JOIN brainlings b ON b.id = s.active_brainling
          WHERE s.profile_id = $1",
     )
     .bind(profile)
@@ -56,7 +65,16 @@ async fn active_brainling(pool: &PgPool, profile: Uuid) -> ApiResult<(String, St
     .await
     .map_err(StoreError::from)?
     .ok_or(status(StatusCode::CONFLICT))?;
-    Ok((row.get("name"), row.get("colour"), row.get("brain")))
+    Ok(Frozen {
+        name: row.get("name"),
+        colour: row.get("colour"),
+        brain: row.get("brain"),
+        look: crate::look::Look {
+            body: row.get("body"),
+            eyes: row.get("eyes"),
+            hat: row.get("hat"),
+        },
+    })
 }
 
 /// Forgets the frozen course and brains of races older than [`PLAYBACK_HOURS`] (results stay).
@@ -125,7 +143,12 @@ async fn create(
     opponent: Uuid,
     course: &StoredCourse,
 ) -> ApiResult<Uuid> {
-    let (name, colour, brain) = active_brainling(&state.db, me).await?;
+    let Frozen {
+        name,
+        colour,
+        brain,
+        look,
+    } = active_brainling(&state.db, me).await?;
     prune(&state.db).await?;
     // A kid has one challenge out at a time: a new one replaces the old.
     sqlx::query(
@@ -157,8 +180,9 @@ async fn create(
     .await
     .map_err(StoreError::from)?;
     sqlx::query(
-        "INSERT INTO race_racers (race_id, side, profile_id, brainling_name, brainling_colour, brain)
-         VALUES ($1, 0, $2, $3, $4, $5), ($1, 1, $6, NULL, NULL, NULL)",
+        "INSERT INTO race_racers (race_id, side, profile_id, brainling_name, brainling_colour, brain,
+                                  brainling_body, brainling_eyes, brainling_hat)
+         VALUES ($1, 0, $2, $3, $4, $5, $7, $8, $9), ($1, 1, $6, NULL, NULL, NULL, NULL, NULL, NULL)",
     )
     .bind(id)
     .bind(me)
@@ -166,6 +190,9 @@ async fn create(
     .bind(&colour)
     .bind(&brain)
     .bind(opponent)
+    .bind(&look.body)
+    .bind(&look.eyes)
+    .bind(&look.hat)
     .execute(&mut *tx)
     .await
     .map_err(StoreError::from)?;
@@ -255,7 +282,12 @@ async fn accept(
 /// `me` accepts waiting challenge `id`: their Brainling is frozen (409 without one), the race is
 /// run and its official result stored, and the start set a few seconds ahead.
 async fn run(state: &AppState, me: Uuid, id: Uuid) -> ApiResult<RaceView> {
-    let (name, colour, brain) = active_brainling(&state.db, me).await?;
+    let Frozen {
+        name,
+        colour,
+        brain,
+        look,
+    } = active_brainling(&state.db, me).await?;
     let mut tx = state.db.begin().await.map_err(StoreError::from)?;
     // Only a waiting, unexpired challenge to this kid; the row lock stops a double accept.
     let race = sqlx::query(&format!(
@@ -297,15 +329,22 @@ async fn run(state: &AppState, me: Uuid, id: Uuid) -> ApiResult<RaceView> {
     .execute(&mut *tx)
     .await
     .map_err(StoreError::from)?;
-    sqlx::query("UPDATE race_racers SET brainling_name = $3, brainling_colour = $4, brain = $5 WHERE race_id = $1 AND side = $2")
-        .bind(id)
-        .bind(1_i16)
-        .bind(&name)
-        .bind(&colour)
-        .bind(&brain)
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::from)?;
+    sqlx::query(
+        "UPDATE race_racers SET brainling_name = $3, brainling_colour = $4, brain = $5,
+                brainling_body = $6, brainling_eyes = $7, brainling_hat = $8
+         WHERE race_id = $1 AND side = $2",
+    )
+    .bind(id)
+    .bind(1_i16)
+    .bind(&name)
+    .bind(&colour)
+    .bind(&brain)
+    .bind(&look.body)
+    .bind(&look.eyes)
+    .bind(&look.hat)
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::from)?;
     for (side, o) in [(0_i16, first), (1, second)] {
         sqlx::query(
             "UPDATE race_racers SET complete = $3, trapped = $4, ticks = $5, progress = $6 WHERE race_id = $1 AND side = $2",
@@ -417,6 +456,10 @@ struct Racer {
     /// Their Brainling (once frozen).
     brainling: Option<String>,
     brainling_colour: Option<String>,
+    /// Its look (#206), frozen with it.
+    brainling_body: Option<String>,
+    brainling_eyes: Option<String>,
+    brainling_hat: Option<String>,
     /// The frozen brain (base64), until the playback copy is pruned.
     brain: Option<String>,
     /// How it went (once run).
@@ -467,7 +510,7 @@ async fn view(pool: &PgPool, family: Uuid, id: Uuid) -> ApiResult<Option<RaceVie
     };
     let racers: Vec<Racer> = sqlx::query(
         "SELECT x.side, x.profile_id, p.name, p.colour, x.brainling_name, x.brainling_colour, x.brain,
-                x.complete, x.trapped, x.ticks, x.progress
+                x.brainling_body, x.brainling_eyes, x.brainling_hat, x.complete, x.trapped, x.ticks, x.progress
          FROM race_racers x JOIN profiles p ON p.id = x.profile_id
          WHERE x.race_id = $1 ORDER BY x.side",
     )
@@ -483,6 +526,9 @@ async fn view(pool: &PgPool, family: Uuid, id: Uuid) -> ApiResult<Option<RaceVie
         colour: x.get("colour"),
         brainling: x.get("brainling_name"),
         brainling_colour: x.get("brainling_colour"),
+        brainling_body: x.get("brainling_body"),
+        brainling_eyes: x.get("brainling_eyes"),
+        brainling_hat: x.get("brainling_hat"),
         brain: x.get::<Option<Vec<u8>>, _>("brain").map(|b| STANDARD.encode(b)),
         outcome: x.get::<Option<bool>, _>("complete").map(|complete| RaceOutcomeBody {
             complete,
