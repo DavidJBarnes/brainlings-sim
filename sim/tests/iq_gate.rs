@@ -95,3 +95,31 @@ fn scripted_expert_iq_gate() {
         "varied training out-scores one open room ({trained} vs {room})"
     );
 }
+
+/// The box level (#214): teaching boxes raises IQ, and only through that level, since the scale
+/// didn't change (levels 1-5 score as before).
+#[test]
+fn scripted_expert_boxes_raise_iq() {
+    let courses = kid_courses();
+    let mut kid = Dataset::default();
+    for (i, c) in courses.iter().enumerate() {
+        kid.samples.extend(goal_demos(c, 2, 100 + i as u64).samples);
+    }
+    let mut boxes = kid.clone();
+    for i in 0..20_u64 {
+        boxes
+            .samples
+            .extend(goal_demos(&brainlings_sim::iq::box_course(i), 2, 300 + i).samples);
+    }
+    let report = |lessons: &Dataset| iq_test(&brain_to_b64(&taught(1, lessons))).unwrap();
+    let (without, with) = (report(&kid), report(&boxes));
+    println!(
+        "box level: kid courses only IQ {} (boxes {}/6), with boxes IQ {} (boxes {}/6)",
+        without.iq, without.levels[5], with.iq, with.levels[5]
+    );
+    assert!(
+        with.levels[5] >= without.levels[5] + 3,
+        "box lessons should escape more test boxes"
+    );
+    assert!(with.iq > without.iq, "and score a higher IQ");
+}
