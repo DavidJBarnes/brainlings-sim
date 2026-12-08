@@ -13,7 +13,7 @@ import {
   type Goal,
   type Mode,
 } from '../sim/types';
-import { exportSlot, type Slot, STEADY_TESTS, steadyIq } from '../storage/brainlingFile';
+import { exportSlot, MAX_NAME, type Look, type Slot, STEADY_TESTS, steadyIq } from '../storage/brainlingFile';
 import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
 import { courseGoal, courseKey, goalPossible } from './goal';
 import { Reactions } from './reactions';
@@ -767,6 +767,14 @@ export class Game {
       .catch((e: unknown) => {
         console.error('IQ test failed', e);
       });
+  }
+
+  /** Brainlings Studio (#207): gives the active Brainling a new name, colour and look. Its brain,
+   *  lessons and IQ stay as they are. A blank name keeps the old one. */
+  restyle(change: { name: string; color: string; look: Look }): void {
+    const name = change.name.trim().slice(0, MAX_NAME);
+    this.updateSlot((s) => ({ ...s, name: name || s.name, color: change.color, look: change.look }));
+    this.log('restyle', { ...change.look, color: change.color });
   }
 
   /** Trains the active slot's brain in the worker (queued if one is running). */
