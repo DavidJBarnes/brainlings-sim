@@ -61,6 +61,7 @@ export type Failure =
   | 'not-found'
   | 'wrong-email'
   | 'bad-code'
+  | 'mail-failed'
   | 'offline';
 
 /** A result: the value, or why it failed. */
@@ -111,6 +112,8 @@ export class AccountApi {
     if (!r) return fail('offline');
     if (r.status === 400) return fail('bad-email');
     if (r.status === 429) return fail('too-many');
+    // The email couldn't be sent: the site is fine (#127).
+    if (r.status === 503) return fail('mail-failed');
     return r.ok ? ok(null) : fail('offline');
   }
 
@@ -251,5 +254,6 @@ export const FAILURE_TEXT: Record<Failure, string> = {
   'not-found': 'That profile is gone.',
   'wrong-email': "That isn't the email this family signed in with.",
   'bad-code': "That code didn't work. Codes work once, for 10 minutes: ask for a new one.",
+  'mail-failed': "We couldn't send the email just now. Please try again in a few minutes.",
   offline: "Can't reach Brainlings right now. Check the connection and try again.",
 };

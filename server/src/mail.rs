@@ -1,6 +1,8 @@
 //! Sending sign-in emails: Amazon SES in production; locally and in tests the link is recorded
 //! instead of emailed.
 
+use aws_sdk_sesv2::error::ProvideErrorMetadata;
+use aws_sdk_sesv2::operation::RequestId;
 use std::sync::{Arc, Mutex};
 
 use aws_sdk_sesv2::types::{Body, Content, Destination, EmailContent, Message};
@@ -91,12 +93,11 @@ impl Mailer {
     /// Sends a sign-in link.
     ///
     /// # Errors
-    /// A message when sending fails.
+    /// A message when sending fails: only the service's error code and request id, never its
+    /// message text, which can name the recipient (#127). Safe to log.
     pub async fn send_sign_in(&self, to: &str, link: &str) -> Result<(), String> {
         match self {
-            Mailer::Ses { client, from } => send_ses(client, from, to, link)
-                .await
-                .map_err(|e| format!("SES: {e}"))?,
+            Mailer::Ses { client, from } => send_ses(client, from, to, link).await?,
             Mailer::Log => {
                 tracing::info!(to, link, "sign-in link (development mailer)");
             }
@@ -128,8 +129,6 @@ impl Mailer {
     }
 }
 
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
-
 /// UTF-8 email content. Building only fails without data, which is always given here.
 fn content(s: String) -> Content {
     Content::builder()
@@ -144,7 +143,7 @@ async fn send_ses(
     from: &str,
     to: &str,
     link: &str,
-) -> Result<(), BoxError> {
+) -> Result<(), String> {
     let (text, html) = sign_in_bodies(link);
     let message = Message::builder()
         .subject(content(SUBJECT.into()))
@@ -162,6 +161,13 @@ async fn send_ses(
         .content(EmailContent::builder().simple(message).build())
         .send()
         .await
-        .map_err(|e| aws_sdk_sesv2::error::DisplayErrorContext(e).to_string())?;
+        .map_err(|e| {
+            let code = e
+                .as_service_error()
+                .and_then(ProvideErrorMetadata::code)
+                .unwrap_or("no answer");
+            let request = e.request_id().unwrap_or("none");
+            format!("SES refused the send ({code}, request {request})")
+        })?;
     Ok(())
 }

@@ -81,6 +81,8 @@ impl From<AuthError> for ApiError {
             AuthError::BadEmail | AuthError::BadLink | AuthError::BadCode => {
                 StatusCode::BAD_REQUEST
             }
+            // Not "can't reach Brainlings": the email couldn't go out; try again later.
+            AuthError::MailFailed => StatusCode::SERVICE_UNAVAILABLE,
         })
     }
 }

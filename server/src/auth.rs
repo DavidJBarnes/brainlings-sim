@@ -13,7 +13,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::mail::Mailer;
-use crate::store::{StoreError, StoreResult};
+use crate::store::StoreResult;
 
 /// How long a sign-in link works.
 pub const LINK_MINUTES: i32 = 15;
@@ -35,6 +35,8 @@ pub enum AuthError {
     BadLink,
     /// A picture code must be [`CODE_LENGTH`] pictures, each below [`PICTURES`].
     BadCode,
+    /// The sign-in email couldn't be sent (logged without the address, #127).
+    MailFailed,
 }
 
 /// A fresh random token and its hash.
@@ -124,10 +126,12 @@ pub async fn request_link(
         .execute(db)
         .await?;
     let link = format!("{}/sign-in?token={raw}", public_url.trim_end_matches('/'));
-    mailer
-        .send_sign_in(&email, &link)
-        .await
-        .map_err(StoreError::Corrupt)?;
+    // A failed send is the mail service's problem, not storage's; its message never names the
+    // address (#127), so it can be logged.
+    if let Err(reason) = mailer.send_sign_in(&email, &link).await {
+        tracing::error!(%reason, "sign-in email couldn't be sent");
+        return Ok(Err(AuthError::MailFailed));
+    }
     Ok(Ok(()))
 }
 
