@@ -68,8 +68,10 @@ const BrainlingJson = z.object({
   stars: z.number(),
   teaches: z.number(),
   practiced: z.number(),
-  /** Its latest IQ, tested by the server (#187); null before its first test. */
+  /** Its steady IQ, tested by the server (#187, #198); null before its first test. */
   iq: z.number().nullable().optional(),
+  /** Its IQ tests, oldest first. */
+  iq_history: z.array(z.object({ iq: z.number() })).optional(),
 });
 const CourseListJson = z.object({
   id: z.string(),
@@ -103,6 +105,11 @@ function courseBody(c: CourseData) {
 }
 
 /** The server's play API (`/api/brainlings`, `/api/courses`, `/api/current`), for the kid playing. */
+/** A Brainling's latest raw IQ tests (#198): from its history, or just its IQ without one. */
+function recentIq(iq: number, history: { iq: number }[] = []): number[] {
+  return (history.length > 0 ? history.map((t) => t.iq) : [iq]).slice(-3);
+}
+
 export class PlayApi implements PlayBackend {
   constructor(private readonly fetcher: FetchLike) {}
 
@@ -151,7 +158,7 @@ export class PlayApi implements PlayBackend {
           stars: v.stars,
           teaches: v.teaches,
           practiced: v.practiced,
-          ...(v.iq == null ? {} : { iq: v.iq }),
+          ...(v.iq == null ? {} : { iq: v.iq, iqRecent: recentIq(v.iq, v.iq_history) }),
         },
       });
     }

@@ -13,7 +13,7 @@ import {
   type Goal,
   type Mode,
 } from '../sim/types';
-import { exportSlot, type Slot } from '../storage/brainlingFile';
+import { exportSlot, type Slot, STEADY_TESTS, steadyIq } from '../storage/brainlingFile';
 import { MAX_COURSE_NAME, STARTERS, type Course } from '../storage/courses';
 import { courseGoal, courseKey, goalPossible } from './goal';
 import { Reactions } from './reactions';
@@ -721,11 +721,14 @@ export class Game {
         const slot = this.s.slots[index];
         // Trained again (or replaced) meanwhile: that brain gets its own measurement.
         if (slot?.brain !== brain) return;
+        // What kids see is steady: the average of the latest tests (#198).
         const before = slot.iq;
-        this.updateSlot((s) => ({ ...s, iq }), index);
-        this.d.log.log('iq_measured', index, { iq, before: before ?? null });
-        if (before !== undefined && iq > before) {
-          this.d.store.setState({ iqUp: { from: before, to: iq } });
+        const recent = [...(slot.iqRecent ?? []), iq].slice(-STEADY_TESTS);
+        const steady = steadyIq(recent);
+        this.updateSlot((s) => ({ ...s, iq: steady, iqRecent: recent }), index);
+        this.d.log.log('iq_measured', index, { iq, steady, before: before ?? null });
+        if (before !== undefined && steady > before) {
+          this.d.store.setState({ iqUp: { from: before, to: steady } });
           this.cue('goal-complete');
         }
       })

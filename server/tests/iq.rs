@@ -222,7 +222,10 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
     );
     tested(&app, &id, 2).await;
     let got = send(&app, Method::GET, &path, me, None).await.json;
-    assert_eq!(got["iq"].as_i64(), Some(expected(&brain(2))));
+    // The IQ shown is steady: the average of the latest tests (#198).
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let steady = ((expected(&brain(1)) + expected(&brain(2))) as f64 / 2.0).round() as i64;
+    assert_eq!(got["iq"].as_i64(), Some(steady));
     let history = got["iq_history"].as_array().unwrap();
     assert_eq!(history.len(), 2);
     assert_eq!(
@@ -270,6 +273,59 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
             .map(Vec::len),
         Some(2)
     );
+    // Blip's real wobble (#198): tests of 80, 80, 55, 77 show as 80, 80, 72, 71.
+    let wobbly = send(
+        &app,
+        Method::POST,
+        "/api/brainlings",
+        me,
+        Some(json!({ "name": "Wob", "colour": "#ff4f6d", "brain": brain(9) })),
+    )
+    .await
+    .json["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tested(&app, &wobbly, 1).await;
+    sqlx::query("DELETE FROM iq_tests WHERE brainling_id = $1")
+        .bind(Uuid::parse_str(&wobbly).unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let mut shown = Vec::new();
+    for (i, iq) in [80, 80, 55, 77].into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO iq_tests (brainling_id, iq, completed, trapped, lessons, brain_hash, tested_at)
+             VALUES ($1, $2, 0, 0, 0, '\\x00', now() + $3 * interval '1 second')",
+        )
+        .bind(Uuid::parse_str(&wobbly).unwrap())
+        .bind(iq)
+        .bind(f64::from(u32::try_from(i).unwrap()))
+        .execute(&app.db)
+        .await
+        .unwrap();
+        shown.push(
+            send(
+                &app,
+                Method::GET,
+                &format!("/api/brainlings/{wobbly}"),
+                me,
+                None,
+            )
+            .await
+            .json["iq"]
+                .as_i64(),
+        );
+    }
+    assert_eq!(shown, vec![Some(80), Some(80), Some(72), Some(71)]);
+    send(
+        &app,
+        Method::DELETE,
+        &format!("/api/brainlings/{wobbly}"),
+        me,
+        None,
+    )
+    .await;
     // Grown-ups see every Brainling's IQ over time; without signing in, nothing.
     let chart = send(
         &app,
