@@ -193,7 +193,7 @@ fn path4(blocked: &[[bool; 20]; 20], from: (usize, usize), to: (usize, usize)) -
 
 /// Walks cell centre to cell centre along axis-aligned segments (keeping 0.5 clearance from
 /// walls), heading straight for the target only on the last cell.
-fn path_step(world: &World, tx: f32, tz: f32) -> Action {
+pub fn path_step(world: &World, tx: f32, tz: f32) -> Action {
     let b = &world.brainling;
     let blocked = blocked_cells(world);
     let route = cell_of(b.x, b.z)
