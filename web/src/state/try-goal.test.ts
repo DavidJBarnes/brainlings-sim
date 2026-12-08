@@ -65,10 +65,16 @@ describe('Try uses the course goal', () => {
     reload(h, room([6.5, 14.5], [14.5, 6.5]));
     h.game.setMode('try');
     expect(h.store.getState().tryActive).toBe(true);
+    // Some of the Try's time goes by.
+    for (let i = 0; i < 30; i++) h.game.tick();
+    const { tryLimit } = h.store.getState();
+    expect(h.store.getState().ticksLeft).toBeLessThan(tryLimit);
     // Step 1: the red ball reaches the star pad: the door opens, one step done.
     session(h).load_world(room([3.5, 3.5], [14.5, 6.5]));
     h.game.tick();
     expect(h.store.getState().goalProgress).toBe(1);
+    // ...and the next step gets the full time again (#141).
+    expect(h.store.getState()).toMatchObject({ ticksLeft: tryLimit, timeBonus: 1 });
     expect(h.store.getState().madeIt).toBe(false);
     expect(play).toHaveBeenCalledWith('door');
     expect(play).toHaveBeenCalledWith('goal-step');
@@ -88,6 +94,8 @@ describe('Try uses the course goal', () => {
     session(h).load_world(room([3.5, 3.5], [15.5, 15.5]));
     h.game.tick();
     expect(h.store.getState()).toMatchObject({ goalProgress: 2, madeIt: true });
+    // The last step ends the Try: no more time.
+    expect(h.store.getState().timeBonus).toBe(1);
     expect(play).toHaveBeenCalledWith('goal-complete');
   });
 

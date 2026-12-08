@@ -6,7 +6,7 @@ import { bootstrap, type AppHandle, type Env } from '../bootstrap';
 import { GameContext } from '../scene/GameContext';
 import { createTrainerHandler } from '../sim/trainerHandler';
 import type { WorkerLike } from '../sim/trainerClient';
-import { Trainer, iq_test } from '../sim/wasm';
+import { Trainer } from '../sim/wasm';
 import type {
   BrainlingChange,
   CourseData,
@@ -154,12 +154,9 @@ export class FakeWorker implements WorkerLike {
       const r = maxEpochs === undefined ? t.train(b, d, ms) : t.train_for(b, d, ms, maxEpochs);
       return { brain: r.brain, final_loss: r.final_loss, epochs: r.epochs, samples: r.samples };
     },
-    iq: (brain) => {
-      const r = iq_test(brain);
-      const iq = r.iq;
-      r.free();
-      return iq;
-    },
+    // Instant: the real IQ test takes seconds here, which made every test that trains slow (and
+    // flaky under load). IQ itself is tested natively, in WASM and in the browser tests.
+    iq: () => 0,
     now: () => performance.now(),
     post: (msg) => {
       setTimeout(() => this.onmessage?.({ data: msg } as MessageEvent), 0);
