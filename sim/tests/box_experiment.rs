@@ -16,12 +16,19 @@ use brainlings_sim::world::{Colour, EditOp, ObjectKind, Symbol, World};
 use common::{goal_demos, kid_courses};
 
 fn place(w: &mut World, kind: ObjectKind, x: i32, z: i32) -> bool {
-    w.edit(&EditOp::Place { kind, x, z, colour: Colour::Red, symbol: Symbol::Star }).is_ok()
+    w.edit(&EditOp::Place {
+        kind,
+        x,
+        z,
+        colour: Colour::Red,
+        symbol: Symbol::Star,
+    })
+    .is_ok()
 }
 
 /// A walled box around the start, one 2-cell opening on the side facing away from the star pad
 /// (outside, behind the opposite wall); the ball is inside with the Brainling.
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap, clippy::cast_sign_loss)] // Small cell counts.
 fn try_box(rng: &mut Pcg32) -> Option<World> {
     let mut w = World::default();
     w.edit(&EditOp::MoveAvatar { x: 0.5, z: 19.5 }).ok()?;
@@ -32,7 +39,11 @@ fn try_box(rng: &mut Pcg32) -> Option<World> {
     // Start inside first (the default start may sit on a wall).
     let sx = x0 + 1 + rng.below((s - 2) as u32) as i32;
     let sz = z0 + 1 + rng.below((s - 2) as u32) as i32;
-    w.edit(&EditOp::MoveBrainling { x: sx as f32 + 0.5, z: sz as f32 + 0.5 }).ok()?;
+    w.edit(&EditOp::MoveBrainling {
+        x: sx as f32 + 0.5,
+        z: sz as f32 + 0.5,
+    })
+    .ok()?;
     w.brainling.heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
     let side = rng.below(4); // 0: opening at -x (pad at +x), 1: +x, 2: -z, 3: +z
     let mid = s / 2;
@@ -77,7 +88,12 @@ fn on_boxes(brain: &str) -> u32 {
     (0..100_u64)
         .map(|i| {
             let w = box_course(5_000_000 + i).to_json();
-            u32::from(Race::new(&w, brain, u32::try_from(i).unwrap(), 600).unwrap().run().complete)
+            u32::from(
+                Race::new(&w, brain, u32::try_from(i).unwrap(), 600)
+                    .unwrap()
+                    .run()
+                    .complete,
+            )
         })
         .sum()
 }
@@ -99,7 +115,11 @@ fn box_escape_experiment() {
     // (a) The real Blip.
     if let Ok(path) = std::env::var("BLIP") {
         let b = std::fs::read_to_string(path).unwrap().trim().to_owned();
-        println!("(a) real Blip: boxes {}/100, IQ {}", on_boxes(&b), iq_test(&b).unwrap().iq);
+        println!(
+            "(a) real Blip: boxes {}/100, IQ {}",
+            on_boxes(&b),
+            iq_test(&b).unwrap().iq
+        );
     }
     // (c) The usual well-trained Brainling: varied kid courses, taught and practised.
     let kids = kid_courses();
@@ -107,7 +127,14 @@ fn box_escape_experiment() {
     for (i, c) in kids.iter().enumerate() {
         kid_lessons.samples.extend(goal_demos(c, 2, 100 + i as u64).samples);
     }
-    let mut p = Practicer::with_courses(taught(&kid_lessons, 1), 1, kids.clone(), Shake::Full, kid_lessons.clone()).unwrap();
+    let mut p = Practicer::with_courses(
+        taught(&kid_lessons, 1),
+        1,
+        kids.clone(),
+        Shake::Full,
+        kid_lessons.clone(),
+    )
+    .unwrap();
     p.run(4000);
     report("(c) trained on 5 kid courses", p.net());
     // (b) Taught on boxes: 20 training boxes, 2 demonstrations each; then practice on them.
