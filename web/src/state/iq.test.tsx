@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 describe('IQ after training (#188)', () => {
-  it('measures each trained brain: the first quietly, a rise with a cheer, a drop quietly', async () => {
+  it('shows a steady IQ (the average of the latest tests): the first quietly, a rise with a cheer, a wobble quietly (#198)', async () => {
     const h = await makeHandle({ makeWorker: () => iqWorker([30, 42, 35, new Error('boom')]) });
     const play = vi.spyOn(h.sfx, 'play');
     const iq = () => h.store.getState().slots[0]?.iq;
@@ -55,17 +55,20 @@ describe('IQ after training (#188)', () => {
     expect(iq()).toBe(30);
     expect(h.store.getState().iqUp).toBeNull();
     await train();
-    expect(iq()).toBe(42);
-    expect(h.store.getState().iqUp).toEqual({ from: 30, to: 42 });
+    // Tests of 30 then 42: the steady IQ is their average, 36.
+    expect(iq()).toBe(36);
+    expect(h.store.getState().iqUp).toEqual({ from: 30, to: 36 });
     expect(play).toHaveBeenCalledWith('goal-complete');
     h.store.setState({ iqUp: null });
     await train();
-    expect(iq()).toBe(35);
+    // A lower test (35) barely moves it: (30 + 42 + 35) / 3 = 36, no banner.
+    expect(iq()).toBe(36);
+    expect(h.store.getState().slots[0]?.iqRecent).toEqual([30, 42, 35]);
     expect(h.store.getState().iqUp).toBeNull();
     // A failed test leaves the IQ as it was.
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await train();
-    expect(iq()).toBe(35);
+    expect(iq()).toBe(36);
     expect(err).toHaveBeenCalledWith('IQ test failed', expect.any(Error));
     expect(h.log.all().filter((e) => e.type === 'iq_measured')).toHaveLength(3);
   });

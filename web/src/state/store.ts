@@ -57,6 +57,8 @@ export interface UiState {
   ticksLeft: number;
   /** Teach asks "Did you show it?" (#148): the demonstration reached the goal, or the kid stopped. */
   teachAsk: boolean;
+  /** Goal steps that gave the Try its full time again (#141); the timer flashes "+ time!". */
+  timeBonus: number;
   /** Why saving to the account is failing right now (null: everything is saved or on its way). */
   saveTrouble: 'offline' | 'refused' | null;
   /** A training run is in progress. */
@@ -150,6 +152,7 @@ export function createAppStore(
     getReady: false,
     ticksLeft: 0,
     teachAsk: false,
+    timeBonus: 0,
     celebrate: 0,
     lastLoss: null,
     iqUp: null,

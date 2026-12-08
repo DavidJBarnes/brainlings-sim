@@ -4,18 +4,17 @@ import { Color, Object3D, type InstancedMesh } from 'three';
 import { ARENA } from '../sim/types';
 import { fromThree } from './coords';
 import { useGame, useUi } from './GameContext';
-import { BORDER, useSeeThrough } from './seeThrough';
+import { BORDER } from './seeThrough';
 
 /** Pointer travel (px) beyond which a press is a drag or pinch, not a tap. */
 export const TAP_SLOP = 8;
 
-/** One boundary wall that fades when it hides the Brainling. */
+/** One boundary wall. */
 function BorderWall({ center, half }: (typeof BORDER)[number]) {
-  const material = useSeeThrough(center, half);
   return (
     <mesh position={center} castShadow receiveShadow>
       <boxGeometry args={[half[0] * 2, half[1] * 2, half[2] * 2]} />
-      <meshStandardMaterial ref={material} color="#c68b59" roughness={0.8} />
+      <meshStandardMaterial color="#c68b59" roughness={0.8} />
     </mesh>
   );
 }

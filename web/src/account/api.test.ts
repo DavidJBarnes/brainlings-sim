@@ -74,6 +74,9 @@ describe('AccountApi', () => {
     expect(fetcher.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ email: 'a@b.c' }));
     expect(await api(400).api.requestLink('x')).toEqual({ ok: false, why: 'bad-email' });
     expect(await api(429).api.requestLink('x')).toEqual({ ok: false, why: 'too-many' });
+    // The email couldn't go out: say so, not "can't reach Brainlings" (#127).
+    expect(await api(503).api.requestLink('x')).toEqual({ ok: false, why: 'mail-failed' });
+    expect(FAILURE_TEXT['mail-failed']).toContain("couldn't send the email");
     expect(await api(500).api.requestLink('x')).toEqual({ ok: false, why: 'offline' });
     expect(await offline.requestLink('x')).toEqual({ ok: false, why: 'offline' });
     expect(await api(204).api.verify('t')).toEqual({ ok: true, value: null });
@@ -127,7 +130,7 @@ describe('AccountApi', () => {
     expect(await offline.unlock('p1', [1, 2, 3])).toEqual({ ok: false, why: 'offline' });
     expect(await api(204).api.lock()).toEqual({ ok: true, value: null });
     expect(await offline.lock()).toEqual({ ok: false, why: 'offline' });
-    expect(Object.keys(FAILURE_TEXT)).toHaveLength(9);
+    expect(Object.keys(FAILURE_TEXT)).toHaveLength(10);
   });
 
   it("downloads and deletes the family's data", async () => {

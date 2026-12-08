@@ -4,18 +4,14 @@ import { Shape, type Group, type Mesh } from 'three';
 import type { Colour, PadSymbol, WorldObject } from '../sim/types';
 import { toThree } from './coords';
 import { useGame, useUi } from './GameContext';
-import { useSeeThrough } from './seeThrough';
-
-const BLOCK_HALF = [0.5, 0.5, 0.5] as const;
 
 /** A solid wall block. */
 function Wall({ o }: { o: WorldObject }) {
   const [x, z] = toThree(o.x, o.z);
-  const material = useSeeThrough([x, 0.5, z], BLOCK_HALF);
   return (
     <mesh position={[x, 0.5, z]} castShadow receiveShadow>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial ref={material} color="#b0703f" roughness={0.85} />
+      <meshStandardMaterial color="#b0703f" roughness={0.85} />
     </mesh>
   );
 }
@@ -24,7 +20,6 @@ function Wall({ o }: { o: WorldObject }) {
 function Spooky({ o }: { o: WorldObject }) {
   const [x, z] = toThree(o.x, o.z);
   const eyes = useRef<Group>(null);
-  const material = useSeeThrough([x, 0.5, z], BLOCK_HALF);
   useFrame(({ clock }) => {
     const g = eyes.current;
     if (g) g.rotation.z = Math.sin(clock.elapsedTime * 5 + o.id) * 0.25;
@@ -33,7 +28,7 @@ function Spooky({ o }: { o: WorldObject }) {
     <group position={[x, 0.5, z]}>
       <mesh castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial ref={material} color="#8e44ec" roughness={0.6} />
+        <meshStandardMaterial color="#8e44ec" roughness={0.6} />
       </mesh>
       <group ref={eyes} position={[0, 0.15, 0.51]}>
         {[-0.2, 0.2].map((ex) => (
@@ -143,7 +138,6 @@ const DOOR_OPEN_HEIGHT = 0.06;
 function Door({ o }: { o: WorldObject }) {
   const [x, z] = toThree(o.x, o.z);
   const ref = useRef<Group>(null);
-  const material = useSeeThrough([x, 0.5, z], BLOCK_HALF);
   const target = o.open ? DOOR_OPEN_HEIGHT : 1;
   // The starting height is fixed at mount; after that only the frame loop moves it, so opening
   // animates instead of snapping on re-render.
@@ -158,7 +152,7 @@ function Door({ o }: { o: WorldObject }) {
     <group ref={ref} position={[x, 0, z]} scale={[1, startHeight.current, 1]} name={`door-${o.id}`}>
       <mesh position={[0, 0.5, 0]} castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial ref={material} color="#2bb3a3" roughness={0.7} />
+        <meshStandardMaterial color="#2bb3a3" roughness={0.7} />
       </mesh>
       {[0.51, -0.51].map((side) => (
         <mesh key={side} position={[0.25, 0.5, side]}>
