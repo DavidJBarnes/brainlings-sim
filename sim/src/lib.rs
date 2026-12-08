@@ -269,6 +269,8 @@ pub struct Session {
     wait_streak: u32,
     /// Consecutive left/right alternations of the Brainling's own turns (for the no-dither rule).
     flips: u32,
+    /// Its own turns the same way in a row (for the dizzy rule, #224).
+    spin: u32,
 }
 
 #[wasm_bindgen]
@@ -287,6 +289,7 @@ impl Session {
             recording: None,
             wait_streak: 0,
             flips: 0,
+            spin: 0,
         }
     }
 
@@ -391,6 +394,9 @@ impl Session {
                 if self.flips >= crate::policy::DITHER_FLIPS {
                     banned.extend(crate::policy::opposite_turn(self.world.brainling.last_action));
                 }
+                if self.spin >= crate::policy::DIZZY_TURNS {
+                    banned.push(self.world.brainling.last_action);
+                }
                 (crate::policy::sample(&self.brain, &obs, &mut self.rng, &banned), true)
             }
             None => (Action::Wait, false),
@@ -399,6 +405,12 @@ impl Session {
             self.wait_streak + 1
         } else {
             0
+        };
+        let turning = matches!(action, Action::TurnLeft | Action::TurnRight);
+        self.spin = match (policy && turning, action == self.world.brainling.last_action) {
+            (true, true) => self.spin + 1,
+            (true, false) => 1,
+            (false, _) => 0,
         };
         let undoes_last = crate::policy::opposite_turn(self.world.brainling.last_action) == Some(action);
         self.flips = match (policy, action) {
@@ -468,6 +480,7 @@ impl Session {
         self.world.brainling.last_action = Action::Wait;
         self.wait_streak = 0;
         self.flips = 0;
+        self.spin = 0;
         self.world.shuffle(&mut self.rng);
     }
 
@@ -480,6 +493,7 @@ impl Session {
         self.world.brainling.last_action = Action::Wait;
         self.wait_streak = 0;
         self.flips = 0;
+        self.spin = 0;
     }
 
     /// Ends a Try and restores the pre-shuffle world.

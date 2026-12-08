@@ -20,6 +20,11 @@ pub const BOREDOM_TICKS: u32 = 10;
 /// opposite turn is ruled out, so the Brainling keeps turning the same way or moves. Kids aim
 /// by tapping ← → and overshooting; copied, that becomes an endless left-right-left loop.
 pub const DITHER_FLIPS: u32 = 3;
+/// "Dizzy" (#224): after this many of its own turns the same way in a row (a full circle at 15° a
+/// turn), that turn is ruled out until it does something else. Turning makes the next turn more
+/// likely (the last-action input), so a spin can snowball forever; kids saw Brainlings spinning on
+/// the spot.
+pub const DIZZY_TURNS: u32 = 24;
 
 /// The turn that would undo `last`, if `last` was a turn.
 #[must_use]
