@@ -329,4 +329,37 @@ describe('Races (#168)', () => {
     await flush();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('ignores an answer to a request sent before Rematch (#203)', async () => {
+    const quick = { ...view, starts_in_ms: 0 };
+    let staleAnswer: ((s: RaceSummary | null) => void) | null = null;
+    const f = fake({
+      race: vi.fn(() => Promise.resolve(quick as RaceView | null)),
+      rematch: vi.fn(() =>
+        Promise.resolve({ id: 'r2', started: false } as Rematch | typeof NO_BRAINLING | null),
+      ),
+    });
+    f.set({ ...summary, status: 'racing', starts_in_ms: 0 });
+    await setup(f.backend);
+    await wait(GO_MS + END_PAUSE_MS);
+    expect(screen.getByRole('dialog', { name: 'Race result' })).toBeTruthy();
+    // A poll is on its way (it will say: the finished race) when Leo taps Rematch.
+    vi.mocked(f.backend.current).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          staleAnswer = resolve;
+        }),
+    );
+    await wait(POLL_MS);
+    f.set({ ...summary, id: 'r2', mine: true, opponent: 'Ava' });
+    fireEvent.click(screen.getByRole('button', { name: '🔁 Rematch' }));
+    await flush();
+    expect(screen.getByRole('dialog', { name: 'Waiting' })).toBeTruthy();
+    // The old answer arrives late: it changes nothing.
+    await act(async () => {
+      staleAnswer?.({ ...summary, status: 'racing', starts_in_ms: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole('dialog', { name: 'Waiting' })).toBeTruthy();
+  });
 });

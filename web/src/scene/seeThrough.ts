@@ -1,11 +1,7 @@
-import { useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import type { MeshStandardMaterial } from 'three';
-import { lerpPose, toThree } from './coords';
+import { toThree } from './coords';
 import type { World } from '../sim/types';
 import { ARENA } from '../sim/types';
-import { useGame } from './GameContext';
-import { damp, segmentHitsBox } from './view';
+import { segmentHitsBox } from './view';
 
 const H = ARENA / 2 + 0.5;
 
@@ -33,33 +29,5 @@ export function brainlingHidden(
   );
 }
 
-/** Opacity of a block that hides the Brainling. */
-export const SEE_THROUGH_OPACITY = 0.35;
 /** Heights of the Brainling's body and head; a block "hides" it if it blocks either. */
 export const SIGHT_POINTS = [0.45, 1.05] as const;
-
-/** Returns a ref for a material that fades out while its box hides the Brainling from the camera. */
-export function useSeeThrough(
-  center: readonly [number, number, number],
-  half: readonly [number, number, number],
-) {
-  const { game } = useGame();
-  const camera = useThree((s) => s.camera);
-  const material = useRef<MeshStandardMaterial>(null);
-  useFrame((_, dt) => {
-    const m = material.current;
-    if (!m) return;
-    const pose = lerpPose(game.prev.brainling, game.curr.brainling, game.alpha);
-    const [bx, bz] = toThree(pose.x, pose.z);
-    const cam: [number, number, number] = [camera.position.x, camera.position.y, camera.position.z];
-    const hides = SIGHT_POINTS.some((y) => segmentHitsBox(cam, [bx, y, bz], center, half));
-    m.opacity = damp(m.opacity, hides ? SEE_THROUGH_OPACITY : 1, dt, 10);
-    const transparent = m.opacity < 0.99;
-    if (transparent !== m.transparent) {
-      m.transparent = transparent;
-      m.depthWrite = !transparent;
-      m.needsUpdate = true; // switching blending needs a shader rebuild
-    }
-  });
-  return material;
-}

@@ -111,19 +111,25 @@ export function RaceProvider({ children }: { children: ReactNode }) {
     };
   }, [backend, me]);
 
+  // Bumped by every action on this tablet (#203): an answer to a request sent before it is out of
+  // date (e.g. the finished race, after Rematch made a new challenge) and is ignored.
+  const generation = useRef(0);
+
   const show = useCallback((view: RaceView) => {
+    generation.current += 1;
     setRace({ view, start: Date.now() + (view.starts_in_ms ?? 0) });
   }, []);
 
   const refresh = useCallback(async () => {
     if (!backend) return;
+    const asked = generation.current;
     const c = await backend.current();
-    if (c === undefined) return; // couldn't ask: keep what we had, ask again soon
+    if (c === undefined || asked !== generation.current) return; // couldn't ask, or out of date
     const fresh = c && !done.current.has(c.id) ? c : null;
     setCurrent(fresh);
     if (fresh?.status === 'racing') {
       const view = await backend.race(fresh.id);
-      if (view)
+      if (view && asked === generation.current)
         setRace((r) => (r?.view.id === view.id ? r : { view, start: Date.now() + (view.starts_in_ms ?? 0) }));
     }
   }, [backend]);
@@ -174,6 +180,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
   }, [backend, me, ended]);
 
   const finish = (id: string) => {
+    generation.current += 1;
     done.current.add(id);
     setCurrent(null);
     setRace(null);
