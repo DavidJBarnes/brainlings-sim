@@ -8,6 +8,7 @@ import { Objects } from '../scene/Objects';
 import { FOLLOW_ZOOM, cameraPosition, fitDistance } from '../scene/view';
 import type { Racer, RaceView } from './api';
 import { RaceRunner } from './runner';
+import { LookSchema } from '../storage/brainlingFile';
 
 /** How long both finished Brainlings stay on screen before the result. */
 export const END_PAUSE_MS = 1500;
@@ -62,12 +63,14 @@ export function RaceWorld({
 function makeRunner(view: RaceView, r: Racer): RaceRunner | null {
   if (!view.course || !r.brain) return null;
   try {
+    const look = LookSchema.parse({ body: r.brainling_body, eyes: r.brainling_eyes, hat: r.brainling_hat });
     return new RaceRunner(
       view.course.world,
       r.brain,
       view.seed,
       view.limit_ticks,
       r.brainling_colour ?? r.colour,
+      look,
     );
   } catch {
     return null;

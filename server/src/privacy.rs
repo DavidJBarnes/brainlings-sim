@@ -90,6 +90,7 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
         {
             // A row deleted meanwhile is simply skipped.
             let iq_history = crate::iq::history(db, id, i64::MAX).await?;
+            let look = crate::look::get(db, id).await.ok();
             brainlings.extend(store::load_brainling(db, id).await?.map(|b| {
                 serde_json::json!({
                     "name": b.name,
@@ -99,6 +100,7 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
                     "brain": brain_to_b64(&b.brain),
                     "lessons": dataset_to_b64(&b.lessons, OBS_SIZE),
                     "iq_history": iq_history,
+                    "look": look,
                 })
             }));
         }

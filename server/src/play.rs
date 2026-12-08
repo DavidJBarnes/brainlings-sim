@@ -105,6 +105,9 @@ pub struct BrainlingBody {
     iq: Option<i32>,
     #[serde(default, skip_deserializing)]
     iq_history: Vec<crate::iq::IqPoint>,
+    /// Its look (#206): body, eyes and hat.
+    #[serde(flatten, default)]
+    look: crate::look::Look,
 }
 
 fn decode_brain(b64: &str) -> ApiResult<Mlp> {
@@ -150,6 +153,9 @@ async fn create_brainling(
     Json(b): Json<BrainlingBody>,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     let profile = playing(&state, &jar).await?;
+    if !b.look.valid() {
+        return Err(bad("unknown look"));
+    }
     let stored = StoredBrainling {
         name: b.name,
         colour: b.colour,
@@ -162,6 +168,7 @@ async fn create_brainling(
     let id = store::save_brainling(&state.db, profile, &stored)
         .await
         .map_err(|_| bad("refused"))?;
+    crate::look::set(&state.db, id, &b.look).await?;
     crate::iq::schedule(&state.db, id);
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
@@ -189,6 +196,7 @@ async fn get_brainling(
         practiced: b.practiced,
         iq: crate::iq::latest(&state.db, id).await?,
         iq_history: crate::iq::history(&state.db, id, crate::iq::HISTORY).await?,
+        look: crate::look::get(&state.db, id).await?,
     }))
 }
 
@@ -201,6 +209,10 @@ pub struct BrainlingChange {
     stars: Option<u32>,
     teaches: Option<u32>,
     practiced: Option<u32>,
+    /// Its look (#206); each part one of the known choices.
+    body: Option<String>,
+    eyes: Option<String>,
+    hat: Option<String>,
 }
 
 async fn change_brainling(
@@ -217,10 +229,18 @@ async fn change_brainling(
         .transpose()?
         .map(|b| store::brain_bytes(&b));
     let opt = |v: Option<u32>| v.map(to_i32).transpose();
+    // A part that isn't a known choice is refused (the database checks it too).
+    let known = |v: &Option<String>, all: &[&str]| v.as_deref().is_none_or(|v| all.contains(&v));
+    if !(known(&c.body, &crate::look::BODIES)
+        && known(&c.eyes, &crate::look::EYES)
+        && known(&c.hat, &crate::look::HATS))
+    {
+        return Err(bad("unknown look"));
+    }
     let done = sqlx::query(
         "UPDATE brainlings SET name = coalesce($3, name), colour = coalesce($4, colour), brain = coalesce($5, brain),
                 stars = coalesce($6, stars), teaches = coalesce($7, teaches), practiced = coalesce($8, practiced),
-                updated_at = now()
+                body = coalesce($9, body), eyes = coalesce($10, eyes), hat = coalesce($11, hat), updated_at = now()
          WHERE id = $1 AND profile_id = $2",
     )
     .bind(id)
@@ -231,6 +251,9 @@ async fn change_brainling(
     .bind(opt(c.stars)?)
     .bind(opt(c.teaches)?)
     .bind(opt(c.practiced)?)
+    .bind(c.body)
+    .bind(c.eyes)
+    .bind(c.hat)
     .execute(&state.db)
     .await;
     match done {

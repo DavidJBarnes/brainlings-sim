@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FetchLike } from '../account/api';
 import type { Course } from '../storage/courses';
-import type { Slot } from '../storage/brainlingFile';
+import { DEFAULT_LOOK, LookSchema, type Slot } from '../storage/brainlingFile';
 
 /** Why a save or load failed: no connection (try again), signed out, or refused as invalid. */
 export type PlayFailure = 'offline' | 'signed-out' | 'refused';
@@ -38,7 +38,7 @@ export interface Loaded {
 
 /** Changes to a Brainling's details or brain. */
 export type BrainlingChange = Partial<
-  Pick<Slot, 'name' | 'color' | 'brain' | 'stars' | 'teaches' | 'practiced'>
+  Pick<Slot, 'name' | 'color' | 'brain' | 'stars' | 'teaches' | 'practiced' | 'look'>
 >;
 
 /** Where a kid's things are kept: the server in the app, memory in tests. */
@@ -72,6 +72,10 @@ const BrainlingJson = z.object({
   iq: z.number().nullable().optional(),
   /** Its IQ tests, oldest first. */
   iq_history: z.array(z.object({ iq: z.number() })).optional(),
+  /** Its look (#206). */
+  body: z.string().optional(),
+  eyes: z.string().optional(),
+  hat: z.string().optional(),
 });
 const CourseListJson = z.object({
   id: z.string(),
@@ -158,6 +162,7 @@ export class PlayApi implements PlayBackend {
           stars: v.stars,
           teaches: v.teaches,
           practiced: v.practiced,
+          look: LookSchema.parse({ body: v.body, eyes: v.eyes, hat: v.hat }),
           ...(v.iq == null ? {} : { iq: v.iq, iqRecent: recentIq(v.iq, v.iq_history) }),
         },
       });
@@ -209,6 +214,7 @@ export class PlayApi implements PlayBackend {
         stars: slot.stars,
         teaches: slot.teaches,
         practiced: slot.practiced,
+        ...(slot.look ?? DEFAULT_LOOK),
       },
       Id,
     );
@@ -216,8 +222,12 @@ export class PlayApi implements PlayBackend {
   }
 
   changeBrainling(id: string, c: BrainlingChange): Promise<PlayResult<null>> {
-    const { color, ...rest } = c;
-    return this.call('PATCH', `/brainlings/${id}`, color === undefined ? rest : { ...rest, colour: color });
+    const { color, look, ...rest } = c;
+    return this.call('PATCH', `/brainlings/${id}`, {
+      ...rest,
+      ...(color === undefined ? {} : { colour: color }),
+      ...(look ?? {}),
+    });
   }
 
   writeLessons(id: string, lessons: string, replace: boolean): Promise<PlayResult<null>> {

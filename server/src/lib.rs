@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod config;
 pub mod iq;
+pub mod look;
 pub mod mail;
 pub mod pairing;
 pub mod play;

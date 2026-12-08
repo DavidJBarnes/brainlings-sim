@@ -218,7 +218,7 @@ export class CloudSaver {
 
   private changeSlot(i: number, before: Slot, after: Slot): void {
     const change: Partial<Slot> = {};
-    for (const k of ['name', 'color', 'brain', 'stars', 'teaches', 'practiced'] as const) {
+    for (const k of ['name', 'color', 'brain', 'stars', 'teaches', 'practiced', 'look'] as const) {
       if (after[k] !== before[k]) (change as Record<string, unknown>)[k] = after[k];
     }
     if (Object.keys(change).length > 0) {

@@ -1,3 +1,5 @@
+import { BODY_SHAPES, Eyes, Hat, eyeSpot, legSpots } from './BrainlingLook';
+import { DEFAULT_LOOK } from '../storage/brainlingFile';
 import { useRef } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
@@ -49,22 +51,13 @@ export function useDrag(who: 'brainling' | 'avatar') {
   };
 }
 
-/** The body and head boxes (size, position), shared by the Brainling and its silhouette. */
-const SILHOUETTE: [[number, number, number], [number, number, number]][] = [
-  [
-    [0.7, 0.45, 0.7],
-    [0, 0.35, 0],
-  ],
-  [
-    [0.55, 0.4, 0.6],
-    [0.05, 0.75, 0],
-  ],
-];
-
 /** The Brainling: rounded body and head, stubby legs and big expressive eyes. */
 export function Brainling() {
   const { game, store } = useGame();
   const color = useUi((s) => s.slots[s.activeSlot]?.color ?? '#3fa7ff');
+  const look = useUi((s) => s.slots[s.activeSlot]?.look ?? DEFAULT_LOOK);
+  const shape = BODY_SHAPES[look.body];
+  const parts = [shape.body, shape.head];
   const root = useRef<Group>(null);
   const body = useRef<Group>(null);
   const eyes = useRef<Group>(null);
@@ -115,8 +108,8 @@ export function Brainling() {
         {/* While a wall hides the Brainling, its silhouette shows through, only where hidden (#173):
             walls and doors stay solid, and a closed door never looks like a glass box. */}
         <group ref={xray} visible={false} name="xray">
-          {SILHOUETTE.map(([args, position]) => (
-            <RoundedBox key={position[1]} args={args} radius={0.15} position={position} renderOrder={10}>
+          {parts.map((p) => (
+            <RoundedBox key={p.at[1]} args={p.size} radius={0.15} position={p.at} renderOrder={10}>
               <meshBasicMaterial
                 color={color}
                 transparent
@@ -127,43 +120,28 @@ export function Brainling() {
             </RoundedBox>
           ))}
         </group>
-        <RoundedBox args={[0.7, 0.45, 0.7]} radius={0.15} position={[0, 0.35, 0]} castShadow>
-          <meshStandardMaterial color={color} roughness={0.5} />
-        </RoundedBox>
-        <RoundedBox args={[0.55, 0.4, 0.6]} radius={0.15} position={[0.05, 0.75, 0]} castShadow>
-          <meshStandardMaterial color={color} roughness={0.5} />
-        </RoundedBox>
-        {[
-          [-0.18, -0.2],
-          [-0.18, 0.2],
-          [0.18, -0.2],
-          [0.18, 0.2],
-        ].map(([lx, lz]) => (
-          <mesh key={`${lx}${lz}`} position={[lx ?? 0, 0.08, lz ?? 0]} castShadow>
+        {parts.map((p) => (
+          <RoundedBox key={p.at[1]} args={p.size} radius={0.15} position={p.at} castShadow>
+            <meshStandardMaterial color={color} roughness={0.5} />
+          </RoundedBox>
+        ))}
+        {legSpots(shape.body).map(([lx, lz]) => (
+          <mesh key={`${String(lx)}${String(lz)}`} position={[lx, 0.08, lz]} castShadow>
             <boxGeometry args={[0.16, 0.16, 0.16]} />
             <meshStandardMaterial color={color} roughness={0.6} />
           </mesh>
         ))}
-        <group ref={eyes} position={[0.33, 0.8, 0]}>
-          {[-0.14, 0.14].map((ez, i) => (
-            <group key={ez} position={[0, 0, ez]}>
-              <mesh rotation={[0, Math.PI / 2, 0]}>
-                <circleGeometry args={[0.12, 20]} />
-                <meshBasicMaterial color="white" />
-              </mesh>
-              <group
-                ref={(g) => {
-                  if (g) pupils.current[i] = g;
-                }}
-              >
-                <mesh rotation={[0, Math.PI / 2, 0]} position={[0.005, 0, 0]}>
-                  <circleGeometry args={[0.055, 16]} />
-                  <meshBasicMaterial color="#111" />
-                </mesh>
-              </group>
-            </group>
-          ))}
+        <group ref={eyes} position={eyeSpot(shape.head)}>
+          <Eyes
+            style={look.eyes}
+            colour={color}
+            spacing={look.body === 'chunky' ? 0.17 : 0.14}
+            onPupil={(i, g) => {
+              if (g) pupils.current[i] = g;
+            }}
+          />
         </group>
+        <Hat kind={look.hat} top={shape.head.at[1] + shape.head.size[1] / 2} front={shape.head.size[0] / 2} />
       </group>
     </group>
   );
