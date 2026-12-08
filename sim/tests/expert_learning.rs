@@ -87,9 +87,8 @@ fn scripted_expert_walled_fetch() {
     assert!(ok * 10 >= TRIES * 8, "walled fetch {ok}/{TRIES} fell below 80%");
 }
 
-/// Demos with human-like pauses (recorded as Wait) must not leave the Brainling sitting still.
-/// (Until #190 a "boredom" rule ended its own Wait streaks after 1 s; learning no longer needs it:
-/// 47/50 with or without it here, 50/50 both ways with 1-3 s pauses.)
+/// Demos with human-like pauses (recorded as Wait) must not leave the Brainling sitting still:
+/// the boredom rule (#49) ends its own Wait streaks after 1 s.
 #[test]
 fn scripted_expert_pausing_fetch() {
     let seed: u32 = std::env::var("BRAINLINGS_SEED")

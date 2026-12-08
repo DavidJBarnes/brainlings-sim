@@ -265,6 +265,8 @@ pub struct Session {
     before_try: Option<World>,
     /// Goal recorder and the course as built, while the kid demonstrates a goal.
     recording: Option<(recorder::Recorder, World)>,
+    /// Consecutive Waits the Brainling chose on its own (for the boredom rule).
+    wait_streak: u32,
     /// Consecutive left/right alternations of the Brainling's own turns (for the no-dither rule).
     flips: u32,
 }
@@ -283,6 +285,7 @@ impl Session {
             rng,
             before_try: None,
             recording: None,
+            wait_streak: 0,
             flips: 0,
         }
     }
@@ -382,12 +385,20 @@ impl Session {
             Some(a) => (a, false),
             None if mode == MODE_TRY => {
                 let mut banned = Vec::new();
+                if self.wait_streak >= crate::policy::BOREDOM_TICKS {
+                    banned.push(Action::Wait);
+                }
                 if self.flips >= crate::policy::DITHER_FLIPS {
                     banned.extend(crate::policy::opposite_turn(self.world.brainling.last_action));
                 }
                 (crate::policy::sample(&self.brain, &obs, &mut self.rng, &banned), true)
             }
             None => (Action::Wait, false),
+        };
+        self.wait_streak = if policy && action == Action::Wait {
+            self.wait_streak + 1
+        } else {
+            0
         };
         let undoes_last = crate::policy::opposite_turn(self.world.brainling.last_action) == Some(action);
         self.flips = match (policy, action) {
@@ -455,6 +466,7 @@ impl Session {
             self.before_try = Some(self.world.clone());
         }
         self.world.brainling.last_action = Action::Wait;
+        self.wait_streak = 0;
         self.flips = 0;
         self.world.shuffle(&mut self.rng);
     }
@@ -466,6 +478,7 @@ impl Session {
         let course = self.before_try.get_or_insert_with(|| self.world.clone()).clone();
         self.world = shake::shake_up(&course, shake::Shake::from_level(shake), &mut self.rng);
         self.world.brainling.last_action = Action::Wait;
+        self.wait_streak = 0;
         self.flips = 0;
     }
 
