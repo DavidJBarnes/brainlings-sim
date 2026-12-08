@@ -47,7 +47,9 @@ test('build, teach, train, try', async ({ page }) => {
   await hold(page, 'ArrowLeft', 300);
   await hold(page, 'ArrowUp', 1200);
   await page.keyboard.press('Space');
-  await page.getByRole('button', { name: 'Done' }).click();
+  // Once the kid stops driving, Teach asks "Did you show it?" (#148).
+  const ask = page.getByRole('dialog', { name: 'Did you show it?' });
+  await ask.getByRole('button', { name: '✅ Learn it!' }).click({ timeout: 15_000 });
   await expect.poll(() => countEvents(page, 'teach_end')).toBe(1);
   await expect.poll(() => countEvents(page, 'train_complete'), { timeout: 15_000 }).toBe(1);
   const trained = await page.evaluate(() =>

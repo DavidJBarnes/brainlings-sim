@@ -22,6 +22,8 @@ import type { AppStore, TryResult } from './store';
 
 /** Simulation tick length (10 ticks per second). */
 export const TICK_MS = 100;
+/** Teach asks "Did you show it?" after the kid stops driving this long (3 s) mid-demonstration (#148). */
+export const TEACH_ASK_IDLE_TICKS = 30;
 /** Default Try time limit in ticks (60 s); courses can change it. */
 export const TRY_TICKS = 600;
 /** Simulation ticks per second. */
@@ -237,6 +239,8 @@ export class Game {
   /** Ticks left in the post-delivery pause (0 when not cheering). */
   private cheering = 0;
   private trainPending = false;
+  /** Ticks since the kid last drove, during a demonstration. */
+  private teachIdle = 0;
 
   /** Creates the game around a session whose world is already loaded. */
   constructor(private readonly d: GameDeps) {
@@ -283,10 +287,21 @@ export class Game {
     // The kid's avatar is out of play (#145): it never moves.
     const avatar = null;
     let r: TickLike;
-    if (mode === 'teach') {
+    if (mode === 'teach' && this.s.teachAsk) {
+      // Waiting for the kid's answer: nothing moves and nothing is recorded.
+      r = this.d.session.step(null, avatar, MODE_CODE.build);
+    } else if (mode === 'teach') {
       if (!recording && kid !== null) this.startRecording();
       r = this.d.session.step(kid, avatar, MODE_CODE.teach);
-      if (this.s.recording) this.teach.push(r.observation, r.action);
+      if (this.s.recording) {
+        this.teach.push(r.observation, r.action);
+        this.teachIdle = kid === null ? this.teachIdle + 1 : 0;
+        // Kids don't know to tap the small ✅ (#148): ask once the demonstration reaches the goal
+        // or the kid stops. (Setting a goal has its own "That's the goal".)
+        if (!this.s.goalSetting && (r.goal_complete || this.teachIdle >= TEACH_ASK_IDLE_TICKS)) {
+          this.d.store.setState({ teachAsk: true });
+        }
+      }
     } else if (mode === 'try' && tryActive && this.cheering > 0) {
       // Made it home: hold still for a moment so the kid sees it, then end the Try.
       this.cheering -= 1;
@@ -399,6 +414,7 @@ export class Game {
   /** Starts recording a demonstration (on the kid's first Brainling input). */
   private startRecording(): void {
     this.teach.clear();
+    this.teachIdle = 0;
     this.d.store.setState({ recording: true });
     this.log('teach_start');
   }
@@ -417,9 +433,19 @@ export class Game {
       this.log('goal_cancel');
     }
     this.teach.clear();
-    this.d.store.setState({ recording: false });
+    this.d.store.setState({ recording: false, teachAsk: false });
     this.d.session.end_try();
     this.refreshWorld(false);
+  }
+
+  /** 🔄 Show again: throws this demonstration away and starts a fresh round (#148). */
+  teachAgain(): void {
+    if (!this.s.recording) return;
+    this.log('teach_again', { ticks: this.teach.length });
+    this.teach.clear();
+    this.d.store.setState({ recording: false, teachAsk: false });
+    this.d.session.end_try();
+    this.newTeachRound();
   }
 
   /** Done: stores the demonstration, resets the arena and trains. */
@@ -430,7 +456,7 @@ export class Game {
     this.teach.trimTrailing(Action.Wait);
     const frames = this.teach.length;
     this.appendFrames(this.teach, SampleKind.Demo);
-    this.d.store.setState({ recording: false });
+    this.d.store.setState({ recording: false, teachAsk: false });
     this.updateSlot((s) => ({ ...s, teaches: s.teaches + 1 }));
     this.log('teach_end', { ticks, frames });
     this.d.session.end_try();

@@ -55,6 +55,8 @@ export interface UiState {
   tryLimit: number;
   /** Ticks left on the Try clock (paused while the kid has the wheel). */
   ticksLeft: number;
+  /** Teach asks "Did you show it?" (#148): the demonstration reached the goal, or the kid stopped. */
+  teachAsk: boolean;
   /** Why saving to the account is failing right now (null: everything is saved or on its way). */
   saveTrouble: 'offline' | 'refused' | null;
   /** A training run is in progress. */
@@ -147,6 +149,7 @@ export function createAppStore(
     retryAfterTraining: false,
     getReady: false,
     ticksLeft: 0,
+    teachAsk: false,
     celebrate: 0,
     lastLoss: null,
     iqUp: null,

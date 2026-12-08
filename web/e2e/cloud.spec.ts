@@ -49,7 +49,9 @@ test('a kid trains on one tablet and carries on on another', async ({ browser })
   await clickCell(tablet1, 4, 4);
   await tablet1.getByRole('button', { name: 'Teach' }).click();
   await hold(tablet1, 'ArrowUp', 1000);
-  await tablet1.getByRole('button', { name: 'Done' }).click();
+  // Once the kid stops driving, Teach asks "Did you show it?" (#148).
+  const ask = tablet1.getByRole('dialog', { name: 'Did you show it?' });
+  await ask.getByRole('button', { name: '✅ Learn it!' }).click({ timeout: 15_000 });
   await expect
     .poll(async () => (await bl(tablet1)).events.filter((t) => t === 'train_complete').length, {
       timeout: 20_000,

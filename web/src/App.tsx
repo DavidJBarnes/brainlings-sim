@@ -12,6 +12,7 @@ import { CoursePanel } from './ui/CoursePanel';
 import { CourseCheck, GoalChip, GoalReview, NeedsGoal } from './ui/Goal';
 import { Confetti, GetReady, IqUp, Thinking } from './ui/Overlays';
 import { NewCourseDialog } from './ui/NewCourse';
+import { TeachAsk } from './ui/TeachAsk';
 import { Notice } from './ui/Notice';
 import { ParentPanel } from './ui/ParentPanel';
 import { ResultModal } from './ui/ResultModal';
@@ -58,6 +59,7 @@ export function App({ handle, hooks }: { handle: GameHandle; hooks: DebugHooks }
           <NewCourseDialog />
           <Confetti />
           <GetReady />
+          <TeachAsk />
           <IqUp />
           <SlotPanel />
           <CoursePanel />
