@@ -1,7 +1,10 @@
+import { useEffect, useRef, useState } from 'react';
 import { useUi } from '../scene/GameContext';
 import { Tip } from './Tip';
 
 const R = 24;
+/** How long "+ time!" shows. */
+export const BONUS_FLASH_MS = 1500;
 const CIRCUMFERENCE = 2 * Math.PI * R;
 
 /** The Try countdown: a ring that empties as time runs out, paused while the kid helps. */
@@ -9,6 +12,21 @@ export function TryTimer() {
   const left = useUi((s) => s.ticksLeft);
   const limit = useUi((s) => s.tryLimit);
   const paused = useUi((s) => s.wheel);
+  // "+ time!" for a moment when a goal step gives the Try its full time again (#141).
+  const bonus = useUi((s) => s.timeBonus);
+  const seen = useRef(bonus);
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (bonus === seen.current) return;
+    seen.current = bonus;
+    setFlash(true);
+    const t = setTimeout(() => {
+      setFlash(false);
+    }, BONUS_FLASH_MS);
+    return () => {
+      clearTimeout(t);
+    };
+  }, [bonus]);
   const secs = Math.ceil(left / 10);
   const urgent = secs <= 10;
   const fraction = limit > 0 ? left / limit : 0;
@@ -51,6 +69,14 @@ export function TryTimer() {
         <span className="relative text-lg font-extrabold" style={{ color }}>
           {paused ? '⏸' : secs}
         </span>
+        {flash && (
+          <span
+            role="status"
+            className="absolute -top-7 whitespace-nowrap rounded-full bg-green-500 px-2 text-sm font-extrabold text-white shadow"
+          >
+            + time!
+          </span>
+        )}
       </div>
     </Tip>
   );

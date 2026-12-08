@@ -341,6 +341,12 @@ export class Game {
         // Each step done rings the till; the whole goal gets applause (in a Try, when it's won).
         if (!r.goal_complete) this.cue('goal-step');
         else if (mode !== 'try') this.cue('goal-complete');
+        // A step that isn't the last gives the Try its full time again (#141), so each step of a
+        // long course gets the whole limit. The Try's total time still counts every step.
+        if (mode === 'try' && tryActive && !r.goal_complete) {
+          this.clock = 0;
+          this.d.store.setState({ ticksLeft: this.s.tryLimit, timeBonus: this.s.timeBonus + 1 });
+        }
       }
     }
     const trappedNow = mode === 'try' && tryActive && this.cheering === 0 && r.trapped && !madeIt;
