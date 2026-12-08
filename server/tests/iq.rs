@@ -168,15 +168,30 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
     .await;
     assert_eq!(made.status, StatusCode::CREATED);
     let id = made.json["id"].as_str().unwrap().to_owned();
-    // Tested on arrival: the same IQ a tablet computes for the same brain.
     let expected = |b: &str| i64::from(brainlings_sim::iq::iq_test(b).unwrap().iq);
+    let path = format!("/api/brainlings/{id}");
+    // A new Brainling isn't tested (#229): the tablet measures only after training.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(tests_of(&app, &id).await, 0);
+    let list = send(&app, Method::GET, "/api/brainlings", me, None)
+        .await
+        .json;
+    assert_eq!(list[0]["iq"], Value::Null);
+    // Its brain changes (training): tested, the same IQ a tablet computes for the same brain.
+    send(
+        &app,
+        Method::PATCH,
+        &path,
+        me,
+        Some(json!({ "brain": brain(1) })),
+    )
+    .await;
     tested(&app, &id, 1).await;
     let list = send(&app, Method::GET, "/api/brainlings", me, None)
         .await
         .json;
     assert_eq!(list[0]["iq"].as_i64(), Some(expected(&brain(1))));
     assert_eq!(tests_of(&app, &id).await, 1);
-    let path = format!("/api/brainlings/{id}");
     // A rename, or the same brain again, isn't a new test.
     send(
         &app,
@@ -251,6 +266,14 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
     )
     .await;
     let sneaky_id = sneaky.json["id"].as_str().unwrap().to_owned();
+    send(
+        &app,
+        Method::PATCH,
+        &format!("/api/brainlings/{sneaky_id}"),
+        me,
+        Some(json!({ "brain": brain(3) })),
+    )
+    .await;
     tested(&app, &sneaky_id, 1).await;
     let zip = send(
         &app,
@@ -291,7 +314,6 @@ async fn each_new_brain_is_iq_tested_and_kept_as_history() {
         .as_str()
         .unwrap()
         .to_owned();
-    tested(&app, &wobbly, 1).await;
     sqlx::query("DELETE FROM iq_tests WHERE brainling_id = $1")
         .bind(Uuid::parse_str(&wobbly).unwrap())
         .execute(&app.db)

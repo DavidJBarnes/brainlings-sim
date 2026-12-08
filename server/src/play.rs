@@ -169,7 +169,8 @@ async fn create_brainling(
         .await
         .map_err(|_| bad("refused"))?;
     crate::look::set(&state.db, id, &b.look).await?;
-    crate::iq::schedule(&state.db, id);
+    // Not IQ-tested yet (#229): the tablet measures IQ only after training, so the server tests only
+    // brains that change after creation, and both average the same tests.
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
