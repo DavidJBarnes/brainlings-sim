@@ -394,7 +394,9 @@ describe("Kids' tablets", () => {
     expect(iq.textContent).toContain('ZipIQ not tested yet');
     expect(iq.querySelectorAll('svg')).toHaveLength(1); // one test isn't a line yet
     // Each Brainling's skills, as stars (#217).
-    expect(screen.getByLabelText("Blip's skills").textContent).toBe('🟩⭐⭐⭐ 🧱⭐⭐⭐ 👻⭐⭐ 🎨⭐ 🚪☆ 📦☆');
+    expect(screen.getByLabelText("Blip's skills").textContent).toBe(
+      '🟩⭐⭐⭐ 🧱⭐⭐⭐ 👻⭐⭐ 🎨⭐ 🚪☆ 📦☆ 🔀☆',
+    );
   });
 
   it("turns each kid's switches on and off, behind ⚙️", async () => {

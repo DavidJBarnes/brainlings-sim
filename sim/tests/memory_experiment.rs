@@ -10,6 +10,7 @@ mod common;
 use brainlings_sim::brainling::{apply, Action};
 use brainlings_sim::goal::advance;
 use brainlings_sim::iq::iq_test;
+use brainlings_sim::iq::{fork, Fork};
 use brainlings_sim::mlp::{Mlp, ARCHITECTURE};
 use brainlings_sim::practice::Practicer;
 use brainlings_sim::race::Race;
@@ -18,91 +19,8 @@ use brainlings_sim::sensors::observe;
 use brainlings_sim::serialize::brain_to_b64;
 use brainlings_sim::shake::Shake;
 use brainlings_sim::train::{train, Dataset, SampleKind};
-use brainlings_sim::world::{Colour, EditOp, ObjectKind, Symbol, World};
+use brainlings_sim::world::World;
 use common::{goal_demos, goal_expert, kid_courses, path_step};
-
-/// A fork course and where its dead end is.
-struct Fork {
-    world: World,
-    /// The correct branch is the left one.
-    left_open: bool,
-    /// The centre of the left branch's top (the dead end when the right is open).
-    left_top: (f32, f32),
-}
-
-#[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-fn fork(seed: u64) -> Fork {
-    let mut rng = Pcg32::with_stream(seed, 88_000);
-    let mut open = [[false; 20]; 20];
-    let mut carve = |x0: i32, x1: i32, z0: i32, z1: i32| {
-        for x in x0..=x1 {
-            for z in z0..=z1 {
-                open[x as usize][z as usize] = true;
-            }
-        }
-    };
-    let sx = 8 + rng.below(3) as i32; // stem columns sx, sx+1
-    let jz = 9 + rng.below(3) as i32; // junction rows jz, jz+1
-    let lx = 2 + rng.below(3) as i32; // left branch columns
-    let rx = 14 + rng.below(3) as i32; // right branch columns
-    let left_open = rng.below(2) == 0;
-    carve(sx, sx + 1, jz, 18); // stem
-    carve(lx, rx + 1, jz, jz + 1); // junction
-    let (good, bad) = if left_open { (lx, rx) } else { (rx, lx) };
-    carve(good, good + 1, 1, jz); // the open branch reaches the top corridor
-    carve(bad, bad + 1, 4, jz); // the dead end stops short of it
-    let (a, b) = if left_open { (lx, sx + 1) } else { (sx, rx + 1) };
-    carve(a, b, 1, 2); // top corridor, from the open branch to the pad
-    let mut w = World::default();
-    w.edit(&EditOp::MoveAvatar { x: 19.5, z: 19.5 }).unwrap();
-    w.edit(&EditOp::MoveBrainling {
-        x: sx as f32 + 1.0,
-        z: 17.0,
-    })
-    .unwrap();
-    w.brainling.heading = -std::f32::consts::FRAC_PI_2;
-    for x in 0..20 {
-        for z in 0..20 {
-            let near = (-1..=1).any(|dx| {
-                (-1..=1).any(|dz| {
-                    let (nx, nz) = (x + dx, z + dz);
-                    (0..20).contains(&nx) && (0..20).contains(&nz) && open[nx as usize][nz as usize]
-                })
-            });
-            if near && !open[x as usize][z as usize] {
-                let _ = w.edit(&EditOp::Place {
-                    kind: ObjectKind::Wall,
-                    x,
-                    z,
-                    colour: Colour::Red,
-                    symbol: Symbol::Star,
-                });
-            }
-        }
-    }
-    w.edit(&EditOp::Place {
-        kind: ObjectKind::HomePad,
-        x: sx,
-        z: 1,
-        colour: Colour::Red,
-        symbol: Symbol::Star,
-    })
-    .unwrap();
-    w.edit(&EditOp::Place {
-        kind: ObjectKind::Ball,
-        x: sx,
-        z: 15,
-        colour: Colour::Red,
-        symbol: Symbol::Star,
-    })
-    .unwrap();
-    assert!(brainlings_sim::course::solvable(&w), "fork {seed}");
-    Fork {
-        world: w,
-        left_open,
-        left_top: (lx as f32 + 1.0, 4.5),
-    }
-}
 
 /// Records a demonstration by `teacher` (`state` is its memory); none when it doesn't finish.
 fn demo(course: &World, teacher: &mut dyn FnMut(&World) -> Action) -> Option<Dataset> {
@@ -219,4 +137,56 @@ fn memory_experiment() {
         p.run(4000);
         report(&format!("{label}, taught + practised"), p.net());
     }
+}
+
+/// The Forks level (#223): exploring lessons show on it. Over four training seeds, Brainlings taught
+/// and practised with an exploring teacher clear more of the IQ test's forks than ones taught only
+/// the way (one run alone swings too much to judge).
+#[test]
+fn scripted_expert_exploring_shows_on_the_forks_level() {
+    let forks: Vec<Fork> = (0..20).map(fork).collect();
+    let courses: Vec<World> = forks.iter().map(|f| f.world.clone()).collect();
+    let run = |exploring: bool, seed: u64| {
+        let mut l = Dataset::default();
+        for _ in 0..2 {
+            l.samples.extend(lessons(&forks, exploring).samples);
+        }
+        let mut p = Practicer::with_courses(taught(&l, seed), seed + 1, courses.clone(), Shake::None, l).unwrap();
+        p.run(4000);
+        let level = iq_test(&brain_to_b64(p.net())).unwrap().levels[6];
+        (level, on_forks(p.net()).0)
+    };
+    let seeds = [1_u64, 3, 7, 11];
+    let results: Vec<(bool, u64, (u32, u32))> = std::thread::scope(|s| {
+        let handles: Vec<_> = [false, true]
+            .iter()
+            .flat_map(|&e| seeds.iter().map(move |&seed| (e, seed)))
+            .map(|(e, seed)| s.spawn(move || (e, seed, run(e, seed))))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let total = |e: bool| {
+        results
+            .iter()
+            .filter(|r| r.0 == e)
+            .fold((0, 0), |a, r| (a.0 + r.2 .0, a.1 + r.2 .1))
+    };
+    for r in &results {
+        println!(
+            "forks, {} seed {}: IQ forks level {}/6, unseen forks {}/100",
+            if r.0 { "exploring" } else { "the way" },
+            r.1,
+            r.2 .0,
+            r.2 .1
+        );
+    }
+    let (knowing, exploring) = (total(false), total(true));
+    println!(
+        "forks totals over 4 seeds: the way {}/24 level, {}/400 unseen; exploring {}/24 level, {}/400 unseen",
+        knowing.0, knowing.1, exploring.0, exploring.1
+    );
+    assert!(
+        exploring.0 >= knowing.0 + 4,
+        "exploring lessons should clear more of the forks level"
+    );
 }
