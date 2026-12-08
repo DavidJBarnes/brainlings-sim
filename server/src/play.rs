@@ -120,11 +120,11 @@ async fn list_brainlings(
     jar: CookieJar,
 ) -> ApiResult<Json<Vec<BrainlingSummary>>> {
     let profile = playing(&state, &jar).await?;
-    let rows = sqlx::query(
-        "SELECT b.id, b.name, b.colour, b.stars, b.teaches, b.practiced,
-                (SELECT iq FROM iq_tests t WHERE t.brainling_id = b.id ORDER BY tested_at DESC, t.id LIMIT 1) AS iq
+    let rows = sqlx::query(&format!(
+        "SELECT b.id, b.name, b.colour, b.stars, b.teaches, b.practiced, {} AS iq
          FROM brainlings b WHERE b.profile_id = $1 ORDER BY b.created_at, b.id",
-    )
+        crate::iq::steady_column("b.id")
+    ))
     .bind(profile)
     .fetch_all(&state.db)
     .await

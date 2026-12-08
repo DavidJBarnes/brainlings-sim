@@ -1,8 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeHandle, seedGoal, withGame } from '../test/harness';
 import { ActionBar } from './ActionBar';
-import { TryTimer } from './TryTimer';
+import { BONUS_FLASH_MS, TryTimer } from './TryTimer';
 
 describe('TryTimer', () => {
   it('shows seconds left, warns near the end and pauses while helping', async () => {
@@ -32,6 +32,22 @@ describe('TryTimer', () => {
       h.store.setState({ tryLimit: 0, ticksLeft: 0, wheel: false });
     });
     expect(screen.getByText('0')).toBeTruthy();
+  });
+
+  it('flashes "+ time!" when a goal step gives the Try its full time again (#141)', async () => {
+    const h = await makeHandle();
+    vi.useFakeTimers();
+    render(withGame(h, <TryTimer />));
+    expect(screen.queryByText('+ time!')).toBeNull();
+    act(() => {
+      h.store.setState({ tryLimit: 600, ticksLeft: 600, timeBonus: 1 });
+    });
+    expect(screen.getByRole('status').textContent).toBe('+ time!');
+    act(() => {
+      vi.advanceTimersByTime(BONUS_FLASH_MS);
+    });
+    expect(screen.queryByText('+ time!')).toBeNull();
+    vi.useRealTimers();
   });
 
   it('sits next to Stop during a Try', async () => {

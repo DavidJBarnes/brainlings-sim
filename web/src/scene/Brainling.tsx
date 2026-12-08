@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Plane, Vector3, type Group } from 'three';
+import { GreaterDepth, Plane, Vector3, type Group } from 'three';
 import { fromThree, gazeAngle, lerpPose, moved, toThree } from './coords';
 import { brainlingHidden } from './seeThrough';
 import { useGame, useUi } from './GameContext';
@@ -48,6 +48,18 @@ export function useDrag(who: 'brainling' | 'avatar') {
     },
   };
 }
+
+/** The body and head boxes (size, position), shared by the Brainling and its silhouette. */
+const SILHOUETTE: [[number, number, number], [number, number, number]][] = [
+  [
+    [0.7, 0.45, 0.7],
+    [0, 0.35, 0],
+  ],
+  [
+    [0.55, 0.4, 0.6],
+    [0.05, 0.75, 0],
+  ],
+];
 
 /** The Brainling: rounded body and head, stubby legs and big expressive eyes. */
 export function Brainling() {
@@ -99,14 +111,22 @@ export function Brainling() {
 
   return (
     <group ref={root} name="brainling" scale={1.4} {...drag}>
-      {/* X-ray silhouette, drawn on top of everything while a wall hides the Brainling. */}
-      <group ref={xray} visible={false} name="xray">
-        <mesh position={[0, 0.55, 0]} renderOrder={10}>
-          <boxGeometry args={[0.72, 0.95, 0.72]} />
-          <meshBasicMaterial color={color} transparent opacity={0.45} depthTest={false} depthWrite={false} />
-        </mesh>
-      </group>
       <group ref={body}>
+        {/* While a wall hides the Brainling, its silhouette shows through, only where hidden (#173):
+            walls and doors stay solid, and a closed door never looks like a glass box. */}
+        <group ref={xray} visible={false} name="xray">
+          {SILHOUETTE.map(([args, position]) => (
+            <RoundedBox key={position[1]} args={args} radius={0.15} position={position} renderOrder={10}>
+              <meshBasicMaterial
+                color={color}
+                transparent
+                opacity={0.6}
+                depthWrite={false}
+                depthFunc={GreaterDepth}
+              />
+            </RoundedBox>
+          ))}
+        </group>
         <RoundedBox args={[0.7, 0.45, 0.7]} radius={0.15} position={[0, 0.35, 0]} castShadow>
           <meshStandardMaterial color={color} roughness={0.5} />
         </RoundedBox>

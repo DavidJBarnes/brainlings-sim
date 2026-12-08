@@ -55,6 +55,8 @@ export interface UiState {
   tryLimit: number;
   /** Ticks left on the Try clock (paused while the kid has the wheel). */
   ticksLeft: number;
+  /** Goal steps that gave the Try its full time again (#141); the timer flashes "+ time!". */
+  timeBonus: number;
   /** Why saving to the account is failing right now (null: everything is saved or on its way). */
   saveTrouble: 'offline' | 'refused' | null;
   /** A training run is in progress. */
@@ -147,6 +149,7 @@ export function createAppStore(
     retryAfterTraining: false,
     getReady: false,
     ticksLeft: 0,
+    timeBonus: 0,
     celebrate: 0,
     lastLoss: null,
     iqUp: null,

@@ -19,6 +19,19 @@ use crate::AppState;
 
 /// How many past tests the API returns.
 pub const HISTORY: i64 = 30;
+/// The IQ shown is the average of this many latest tests (#198): one training can move a brain's
+/// test score by 20+ either way, which would scare a kid and then fake a celebration.
+pub const STEADY: i64 = 3;
+
+/// SQL for the steady IQ (the rounded average of the latest [`STEADY`] tests) of the Brainling whose
+/// id is the SQL expression `id_expr`.
+#[must_use]
+pub fn steady_column(id_expr: &str) -> String {
+    format!(
+        "(SELECT round(avg(iq))::int FROM (SELECT iq FROM iq_tests t WHERE t.brainling_id = {id_expr}
+                                            ORDER BY t.tested_at DESC, t.id LIMIT {STEADY}) recent)"
+    )
+}
 
 /// IQ tests run one at a time in the background (#194), so they never starve requests.
 static ONE_AT_A_TIME: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
@@ -109,17 +122,17 @@ pub async fn test(db: &PgPool, id: Uuid, brain: &[u8]) -> StoreResult<()> {
     Ok(())
 }
 
-/// Brainling `id`'s latest IQ (None before its first test).
+/// Brainling `id`'s steady IQ: the average of its latest [`STEADY`] tests (None before its first).
 ///
 /// # Errors
 /// Storage failures.
 pub async fn latest(db: &PgPool, id: Uuid) -> StoreResult<Option<i32>> {
-    Ok(sqlx::query_scalar(
-        "SELECT iq FROM iq_tests WHERE brainling_id = $1 ORDER BY tested_at DESC, id LIMIT 1",
+    Ok(
+        sqlx::query_scalar(&format!("SELECT {}", steady_column("$1")))
+            .bind(id)
+            .fetch_one(db)
+            .await?,
     )
-    .bind(id)
-    .fetch_optional(db)
-    .await?)
 }
 
 /// Brainling `id`'s IQ tests, oldest first: the latest `limit`.

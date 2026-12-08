@@ -7,6 +7,16 @@ export const COLORS = ['#ff7a59', '#ffc93c', '#4cd28b', '#3fa7ff', '#a77bff', '#
 export const MAX_NAME = 12;
 
 /** Schema for one Brainling slot. */
+/** The IQ shown is the average of this many latest tests (#198): one training can move a brain's
+ *  test score by 20+ either way. The same as the server's. */
+export const STEADY_TESTS = 3;
+
+/** The steady IQ of some test results (the average of the latest {@link STEADY_TESTS}). */
+export function steadyIq(tests: number[]): number {
+  const recent = tests.slice(-STEADY_TESTS);
+  return Math.round(recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length));
+}
+
 export const SlotSchema = z.object({
   name: z.string().min(1).max(MAX_NAME),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -16,8 +26,10 @@ export const SlotSchema = z.object({
   teaches: z.number().int().nonnegative().default(0),
   stars: z.number().int().nonnegative().default(0),
   practiced: z.number().int().nonnegative().default(0),
-  /** Its IQ (#188): the server's after loading, then measured after each training. */
+  /** Its steady IQ (#188, #198): the average of its latest tests. */
   iq: z.number().int().nonnegative().optional(),
+  /** Its latest raw IQ test results, oldest first (up to {@link STEADY_TESTS}). */
+  iqRecent: z.array(z.number().int().nonnegative()).optional(),
 });
 /** One Brainling: name, color, brain and dataset. */
 export type Slot = z.infer<typeof SlotSchema>;
