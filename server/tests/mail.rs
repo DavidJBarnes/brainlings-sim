@@ -19,9 +19,17 @@ async fn fake_ses(status: StatusCode) -> (String, Seen) {
             post(|State((seen, status)): State<(Seen, StatusCode)>, Json(body): Json<Value>| async move {
                 seen.lock().unwrap().push(body);
                 if status.is_success() {
-                    (status, Json(json!({ "MessageId": "m-1" })))
+                    (status, [("x-amzn-RequestId", "req-1")], Json(json!({ "MessageId": "m-1" })))
                 } else {
-                    (status, Json(json!({ "message": "Email address is not verified." })))
+                    // Like the real refusal (#127): AWS's message names the recipient.
+                    (
+                        status,
+                        [("x-amzn-RequestId", "req-42")],
+                        Json(json!({
+                            "__type": "MessageRejected",
+                            "message": "Email address is not verified. The following identities failed the check in region US-WEST-2: parent@example.com"
+                        })),
+                    )
                 }
             }),
         )
@@ -80,5 +88,39 @@ async fn reports_ses_failures() {
         .send_sign_in("parent@example.com", "https://x/sign-in?token=t")
         .await
         .unwrap_err();
-    assert!(err.starts_with("SES: "), "{err}");
+    // Only AWS's error code and request id: never its message, which names the recipient (#127).
+    assert!(!err.contains("parent@example.com"), "{err}");
+    assert_eq!(
+        err,
+        "SES refused the send (MessageRejected, request req-42)"
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_email_that_cant_go_out_says_so() {
+    use brainlings_server::{connect, routes::router, AppState};
+    use tower::ServiceExt;
+    let (url, _) = fake_ses(StatusCode::BAD_REQUEST).await;
+    let db = connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL"))
+        .await
+        .unwrap();
+    let app = router(
+        AppState {
+            db,
+            mailer: Mailer::ses(&config(&url), "hello@brainlings.davidjbarnes.com"),
+            public_url: "http://localhost:8080".into(),
+        },
+        std::path::Path::new("/nonexistent"),
+    );
+    let req = axum::http::Request::post("/api/auth/request")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(
+            json!({ "email": "parent@example.com" }).to_string(),
+        ))
+        .unwrap();
+    // Not a 500 ("can't reach Brainlings"): the email couldn't be sent, try again later (#127).
+    assert_eq!(
+        app.oneshot(req).await.unwrap().status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
 }
