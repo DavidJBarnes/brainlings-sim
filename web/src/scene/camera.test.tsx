@@ -1,11 +1,17 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer';
 import { useThree } from '@react-three/fiber';
 import { describe, expect, it, vi } from 'vitest';
-import type { Group, Mesh, MeshStandardMaterial } from 'three';
+import {
+  GreaterDepth,
+  type Group,
+  type Mesh,
+  type MeshBasicMaterial,
+  type MeshStandardMaterial,
+} from 'three';
 import { makeHandle, withGame } from '../test/harness';
 import { Brainling } from './Brainling';
 import { Objects } from './Objects';
-import { BORDER, SEE_THROUGH_OPACITY, brainlingHidden } from './seeThrough';
+import { BORDER, brainlingHidden } from './seeThrough';
 import {
   DEFAULT_VIEW,
   FOLLOW_ZOOM,
@@ -185,7 +191,7 @@ describe('camera rig and see-through', () => {
     h.game.moveBody('brainling', 10.5, 10, true);
   };
 
-  it('fades a wall that hides the Brainling and shows its outline', async () => {
+  it('keeps a wall that hides the Brainling solid and shows its silhouette through it (#173)', async () => {
     const h = await makeHandle();
     wallInFront(h);
     // Camera low on the near side, looking at the Brainling through the wall.
@@ -202,9 +208,13 @@ describe('camera rig and see-through', () => {
     await r.advanceFrames(10, 0.5);
     const wall = r.scene.findAll((n) => n.type === 'Mesh')[0]?.instance as Mesh;
     const mat = wall.material as MeshStandardMaterial;
-    expect(mat.transparent).toBe(true);
-    expect(mat.opacity).toBeCloseTo(SEE_THROUGH_OPACITY, 1);
-    expect((r.scene.findByProps({ name: 'xray' }).instance as Group).visible).toBe(true);
+    expect(mat.transparent).toBe(false);
+    const xray = r.scene.findByProps({ name: 'xray' }).instance as Group;
+    expect(xray.visible).toBe(true);
+    // Brainling-shaped, and drawn only where something is in front of it.
+    const parts = xray.children as Mesh[];
+    expect(parts).toHaveLength(2);
+    expect((parts[0]?.material as MeshBasicMaterial).depthFunc).toBe(GreaterDepth);
     await r.unmount();
 
     const r2 = await ReactThreeTestRenderer.create(
