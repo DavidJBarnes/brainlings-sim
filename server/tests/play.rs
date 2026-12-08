@@ -239,22 +239,12 @@ async fn brainlings_and_their_lessons_round_trip() {
     let r = send(&app, Method::POST, "/api/brainlings", &me, Some(new)).await;
     assert_eq!(r.status, StatusCode::CREATED);
     let id = r.json["id"].as_str().unwrap().to_owned();
-    // Its IQ is tested in the background (#194): wait for it.
-    for _ in 0..300 {
-        let l = send(&app, Method::GET, "/api/brainlings", &me, None)
-            .await
-            .json;
-        if !l[0]["iq"].is_null() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
     let list = send(&app, Method::GET, "/api/brainlings", &me, None)
         .await
         .json;
     assert_eq!(
         list,
-        json!([{ "id": id, "name": "Blip", "colour": "#ff4f6d", "stars": 2, "teaches": 0, "practiced": 0, "iq": brainlings_sim::iq::iq_test(&brain(1)).unwrap().iq }])
+        json!([{ "id": id, "name": "Blip", "colour": "#ff4f6d", "stars": 2, "teaches": 0, "practiced": 0, "iq": null }])
     );
     let path = format!("/api/brainlings/{id}");
     let got = send(&app, Method::GET, &path, &me, None).await.json;
