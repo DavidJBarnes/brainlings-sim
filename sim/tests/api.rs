@@ -161,6 +161,30 @@ fn a_bored_brainling_stops_waiting() {
 }
 
 #[test]
+fn a_dizzy_brainling_stops_spinning() {
+    // A brain that strongly prefers turning left (#224): after a full circle of its own turns the
+    // same way it must do something else, then it may turn again.
+    let mut net = brainlings_sim::mlp::Mlp::new(
+        &brainlings_sim::mlp::ARCHITECTURE,
+        &mut brainlings_sim::rng::Pcg32::new(1),
+    );
+    let n = net.params().len();
+    net.params_mut()[n - 5] = 50.0; // TurnLeft
+    let mut s = Session::new(8);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    s.brain_load(&brainlings_sim::serialize::brain_to_b64(&net)).unwrap();
+    let turns = brainlings_sim::policy::DIZZY_TURNS as usize;
+    let actions: Vec<u8> = (0..turns + 2)
+        .map(|_| s.step(None, None, MODE_TRY).unwrap().action())
+        .collect();
+    assert!(actions[..turns].iter().all(|&a| a == 1), "{actions:?}");
+    assert_ne!(actions[turns], 1, "a full circle: something else now");
+    assert_eq!(actions[turns + 1], 1, "then it may turn again");
+    s.begin_try();
+    assert_eq!(s.step(None, None, MODE_TRY).unwrap().action(), 1);
+}
+
+#[test]
 fn a_brainling_never_dithers_left_right_for_long() {
     // A brain that loves both turns equally: without the rule it alternates at random forever.
     let mut net = brainlings_sim::mlp::Mlp::new(
