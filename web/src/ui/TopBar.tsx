@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RaceButton, TrophyBadge } from '../race/Races';
+import { StudioButton } from './Studio';
 import type { Mode } from '../sim/types';
 import { useAccount, type Account } from '../account/Gate';
 import { useGame, useUi } from '../scene/GameContext';
@@ -95,6 +96,7 @@ export function TopBar() {
         </nav>
       )}
       <div className="flex items-center gap-2">
+        <StudioButton />
         <RaceButton />
         {account?.grownUp && (
           <IconButton
