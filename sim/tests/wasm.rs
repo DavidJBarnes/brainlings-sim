@@ -20,5 +20,5 @@ fn wasm_race_matches_native() {
 #[wasm_bindgen_test]
 fn wasm_iq_matches_native() {
     // Same report as `tests/iq.rs` natively.
-    assert_eq!(common::iq_fingerprint(), (59, 17, 2, vec![6, 5, 3, 3, 0, 0, 0]));
+    assert_eq!(common::iq_fingerprint(), (59, 17, 2, vec![6, 5, 3, 3, 0, 0, 0, 0]));
 }

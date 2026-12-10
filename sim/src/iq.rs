@@ -17,19 +17,20 @@ use crate::rng::Pcg32;
 use crate::world::{Colour, EditOp, ObjectKind, Symbol, World};
 
 /// Levels in the test.
-pub const LEVELS: usize = 7;
+pub const LEVELS: usize = 8;
 /// Courses per level.
 pub const COURSES_PER_LEVEL: usize = 6;
 /// First seed of the IQ test's courses (inside the seeds reserved for benchmarks, past the
 /// "unseen" courses).
 pub const IQ_SEED_START: u64 = 2_000_000_000;
 /// Time limit per level, in ticks (10 per second).
-pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900, 600, 900];
+pub const LIMITS: [u32; LEVELS] = [300, 400, 600, 600, 900, 600, 900, 900];
 /// How much each level's courses count: how hard the skill is, not where it sits in the test.
 /// Levels 1-6 count as they always did (their number); Forks count like Walls (#223): their
 /// corridors guide a Brainling, so even a wanderer gets through some, and counting them as the
-/// hardest level gave a Brainling that can't fetch on an open field an IQ of 96.
-pub const WEIGHTS: [f64; LEVELS] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.0];
+/// hardest level gave a Brainling that can't fetch on an open field an IQ of 96. Loops (#232) count
+/// like Colours: a Brainling never taught them escapes none (#230).
+pub const WEIGHTS: [f64; LEVELS] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.0, 3.0];
 /// Turns raw points into IQ: chosen so a Brainling taught and trained on five varied kid courses
 /// scores about 100. Measured in `tests/iq_gate.rs` (2026-12-07, mean of four seeds): untrained 0,
 /// taught 60, then trained 99; the same teaching and training in one open room 80.
@@ -332,6 +333,126 @@ pub fn fork_open(seed: u64, left: Option<bool>) -> Fork {
     }
 }
 
+/// A loop course and its corridor's shape.
+pub struct Ring {
+    /// The course.
+    pub world: World,
+    /// The corridor's corners, clockwise: top-left, top-right, bottom-right, bottom-left.
+    pub corners: [(f32, f32); 4],
+    /// The side the exit is on (0 top, 1 right, 2 bottom, 3 left).
+    pub exit: usize,
+    /// The side the Brainling starts on (opposite the exit).
+    pub start: usize,
+    /// The island's centre.
+    pub centre: (f32, f32),
+}
+
+/// A loop course for `seed` (level 8, #232; also the #230 experiment's courses): the Brainling
+/// starts in a corridor that loops round a solid island, facing the outer wall; the star pad is
+/// just outside that wall; the only exit is on the far side, hidden behind the island.
+#[must_use]
+pub fn ring(seed: u64) -> Ring {
+    ring_exit(seed, None)
+}
+
+/// A loop course for `seed`, its exit on side `exit` (0 top, 1 right, 2 bottom, 3 left) or at
+/// random (`None`).
+///
+/// # Panics
+/// Never: every cell it touches is inside the 20 × 20 field.
+#[must_use]
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::many_single_char_names
+)] // Cells below 20; short names for the geometry.
+pub fn ring_exit(seed: u64, exit: Option<usize>) -> Ring {
+    let mut rng = Pcg32::with_stream(seed, 99_000);
+    let island = 4 + rng.below(3) as i32;
+    let side = island + 6; // the outer square, walls included
+    let ox = 3 + rng.below((20 - side - 6 + 1) as u32) as i32;
+    let oz = 3 + rng.below((20 - side - 6 + 1) as u32) as i32;
+    let random = rng.below(4) as usize;
+    let exit = exit.unwrap_or(random) % 4;
+    let start = (exit + 2) % 4;
+    let mut w = World::default();
+    let _ = w.edit(&EditOp::MoveAvatar { x: 19.5, z: 19.5 });
+    let mid = side / 2;
+    // The start, in the middle of the corridor on its side, facing the outer wall (and the star).
+    let (sx, sz, heading) = match start {
+        0 => (ox + mid, oz + 1, -std::f32::consts::FRAC_PI_2),
+        1 => (ox + side - 2, oz + mid, 0.0),
+        2 => (ox + mid, oz + side - 2, std::f32::consts::FRAC_PI_2),
+        _ => (ox + 1, oz + mid, std::f32::consts::PI),
+    };
+    let _ = w.edit(&EditOp::MoveBrainling {
+        x: sx as f32 + 0.5,
+        z: sz as f32 + 0.5,
+    });
+    w.brainling.heading = heading;
+    let wall = |w: &mut World, x: i32, z: i32| {
+        let _ = w.edit(&EditOp::Place {
+            kind: ObjectKind::Wall,
+            x,
+            z,
+            colour: Colour::Red,
+            symbol: Symbol::Star,
+        });
+    };
+    for i in 0..side {
+        for (x, z, s) in [
+            (ox + i, oz, 0),
+            (ox + side - 1, oz + i, 1),
+            (ox + i, oz + side - 1, 2),
+            (ox, oz + i, 3),
+        ] {
+            if !(s == exit && (i == mid || i == mid - 1)) {
+                wall(&mut w, x, z);
+            }
+        }
+    }
+    for x in ox + 3..ox + 3 + island {
+        for z in oz + 3..oz + 3 + island {
+            wall(&mut w, x, z);
+        }
+    }
+    // The ball beside the start, in the corridor; the star outside, past the start side's wall.
+    let (bx, bz) = match start {
+        0 | 2 => (sx - 2, sz),
+        _ => (sx, sz - 2),
+    };
+    let _ = w.edit(&EditOp::Place {
+        kind: ObjectKind::Ball,
+        x: bx,
+        z: bz,
+        colour: Colour::Red,
+        symbol: Symbol::Star,
+    });
+    let (px, pz) = match start {
+        0 => (ox + mid, oz - 2),
+        1 => (ox + side + 1, oz + mid),
+        2 => (ox + mid, oz + side + 1),
+        _ => (ox - 2, oz + mid),
+    };
+    let _ = w.edit(&EditOp::Place {
+        kind: ObjectKind::HomePad,
+        x: px,
+        z: pz,
+        colour: Colour::Red,
+        symbol: Symbol::Star,
+    });
+    let (a, b) = (ox as f32 + 2.0, (ox + side) as f32 - 2.0);
+    let (c, d) = (oz as f32 + 2.0, (oz + side) as f32 - 2.0);
+    Ring {
+        world: w,
+        corners: [(a, c), (b, c), (b, d), (a, d)],
+        exit,
+        start,
+        centre: (f32::midpoint(a, b), f32::midpoint(c, d)),
+    }
+}
+
 /// The test course `index` (0-based) of `level` (1-based).
 #[must_use]
 pub fn test_course(level: usize, index: usize) -> World {
@@ -342,6 +463,8 @@ pub fn test_course(level: usize, index: usize) -> World {
         6 => box_course(seed),
         // Half open on each side, so a Brainling that always turns one way can't score by luck.
         7 => fork_open(seed, Some(index.is_multiple_of(2))).world,
+        // An exit on every side, so no one way round is always shorter.
+        8 => ring_exit(seed, Some(index % 4)).world,
         _ => {
             let mut attempt = 0;
             loop {
@@ -455,6 +578,13 @@ mod tests {
                 "course {index}: walk {walk} vs straight {straight}"
             );
         }
+    }
+
+    #[test]
+    fn random_rings_exit_on_every_side_and_can_be_done() {
+        let rings: Vec<Ring> = (0..40).map(ring).collect();
+        assert!((0..4).all(|e| rings.iter().any(|r| r.exit == e && r.start == (e + 2) % 4)));
+        assert!(rings.iter().all(|r| solvable(&r.world)));
     }
 
     #[test]
