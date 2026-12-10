@@ -18,6 +18,7 @@ mod common;
 
 use brainlings_sim::brainling::{apply, Action};
 use brainlings_sim::goal::advance;
+use brainlings_sim::iq::{ring, Ring};
 use brainlings_sim::mlp::{Mlp, ARCHITECTURE};
 use brainlings_sim::practice::Practicer;
 use brainlings_sim::race::Race;
@@ -26,111 +27,8 @@ use brainlings_sim::sensors::observe;
 use brainlings_sim::serialize::brain_to_b64;
 use brainlings_sim::shake::Shake;
 use brainlings_sim::train::{train, Dataset, SampleKind};
-use brainlings_sim::world::{Colour, EditOp, ObjectKind, Symbol, World};
+use brainlings_sim::world::World;
 use common::{goal_demos, goal_expert, kid_courses, path_step};
-
-struct Ring {
-    world: World,
-    /// Corridor corners, clockwise: top-left, top-right, bottom-right, bottom-left.
-    corners: [(f32, f32); 4],
-    /// The side the exit is on (0 top, 1 right, 2 bottom, 3 left) and the side the start is on.
-    exit: usize,
-    start: usize,
-    centre: (f32, f32),
-}
-
-#[allow(
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss,
-    clippy::too_many_lines
-)]
-fn ring(seed: u64) -> Ring {
-    let mut rng = Pcg32::with_stream(seed, 99_000);
-    let is = 4 + rng.below(3) as i32; // island side
-    let s = is + 6; // outer square side, walls included
-    let ox = 3 + rng.below((20 - s - 6 + 1) as u32) as i32;
-    let oz = 3 + rng.below((20 - s - 6 + 1) as u32) as i32;
-    let exit = rng.below(4) as usize;
-    let start = (exit + 2) % 4;
-    let mut w = World::default();
-    let _ = w.edit(&EditOp::MoveAvatar { x: 19.5, z: 19.5 });
-    let mid = s / 2;
-    // The start, in the corridor's middle on the start side, facing the outer wall (and the star).
-    let (sx, sz, heading) = match start {
-        0 => (ox + mid, oz + 1, -std::f32::consts::FRAC_PI_2),
-        1 => (ox + s - 2, oz + mid, 0.0),
-        2 => (ox + mid, oz + s - 2, std::f32::consts::FRAC_PI_2),
-        _ => (ox + 1, oz + mid, std::f32::consts::PI),
-    };
-    let _ = w.edit(&EditOp::MoveBrainling {
-        x: sx as f32 + 0.5,
-        z: sz as f32 + 0.5,
-    });
-    w.brainling.heading = heading;
-    let wall = |w: &mut World, x: i32, z: i32| {
-        let _ = w.edit(&EditOp::Place {
-            kind: ObjectKind::Wall,
-            x,
-            z,
-            colour: Colour::Red,
-            symbol: Symbol::Star,
-        });
-    };
-    for i in 0..s {
-        for (x, z, side) in [
-            (ox + i, oz, 0),
-            (ox + s - 1, oz + i, 1),
-            (ox + i, oz + s - 1, 2),
-            (ox, oz + i, 3),
-        ] {
-            let gap = side == exit && (i == mid || i == mid - 1);
-            if !gap {
-                wall(&mut w, x, z);
-            }
-        }
-    }
-    for x in ox + 3..ox + 3 + is {
-        for z in oz + 3..oz + 3 + is {
-            wall(&mut w, x, z);
-        }
-    }
-    // The ball beside the start, in the corridor; the star outside, past the start side's wall.
-    let (bx, bz) = match start {
-        0 | 2 => (sx - 2, sz),
-        _ => (sx, sz - 2),
-    };
-    let _ = w.edit(&EditOp::Place {
-        kind: ObjectKind::Ball,
-        x: bx,
-        z: bz,
-        colour: Colour::Red,
-        symbol: Symbol::Star,
-    });
-    let (px, pz) = match start {
-        0 => (ox + mid, oz - 2),
-        1 => (ox + s + 1, oz + mid),
-        2 => (ox + mid, oz + s + 1),
-        _ => (ox - 2, oz + mid),
-    };
-    let _ = w.edit(&EditOp::Place {
-        kind: ObjectKind::HomePad,
-        x: px,
-        z: pz,
-        colour: Colour::Red,
-        symbol: Symbol::Star,
-    });
-    assert!(brainlings_sim::course::solvable(&w), "ring {seed}");
-    let (a, b) = (ox as f32 + 2.0, (ox + s) as f32 - 2.0);
-    let (c, d) = (oz as f32 + 2.0, (oz + s) as f32 - 2.0);
-    Ring {
-        world: w,
-        corners: [(a, c), (b, c), (b, d), (a, d)],
-        exit,
-        start,
-        centre: (f32::midpoint(a, b), f32::midpoint(c, d)),
-    }
-}
 
 /// The systematic teacher: always goes round clockwise, corner to corner, and heads for the star
 /// once it reaches the exit's side.
@@ -199,6 +97,11 @@ fn on_rings(net: &Mlp) -> (u32, u32) {
     (done, circled)
 }
 
+/// Its score on the IQ test's Loops level (#232), out of 6.
+fn on_level(net: &Mlp) -> u32 {
+    brainlings_sim::iq::iq_test(&brain_to_b64(net)).unwrap().levels[7]
+}
+
 #[test]
 #[ignore = "experiment (#230), run by hand"]
 fn loop_experiment() {
@@ -213,8 +116,11 @@ fn loop_experiment() {
     let mut p = Practicer::with_courses(taught(&kid, 1), 1, kids, Shake::Full, kid.clone()).unwrap();
     p.run(4000);
     let (d, c) = on_rings(p.net());
-    println!("(0) trained on kid courses, no rings: rings {d}/100, circled without leaving {c}");
-    let results: Vec<(&str, u64, (u32, u32), (u32, u32))> = std::thread::scope(|s| {
+    println!(
+        "(0) trained on kid courses, no rings: rings {d}/100, circled without leaving {c}, IQ level {}/6",
+        on_level(p.net())
+    );
+    let results: Vec<(&str, u64, (u32, u32), (u32, u32), u32)> = std::thread::scope(|s| {
         let handles: Vec<_> = [("(a) the shorter way", false), ("(b) always the same way round", true)]
             .into_iter()
             .flat_map(|t| [1_u64, 7].map(move |seed| (t, seed)))
@@ -236,15 +142,15 @@ fn loop_experiment() {
                     let after_teaching = on_rings(&net);
                     let mut p = Practicer::with_courses(net, seed + 1, courses.clone(), Shake::None, l).unwrap();
                     p.run(4000);
-                    (label, seed, after_teaching, on_rings(p.net()))
+                    (label, seed, after_teaching, on_rings(p.net()), on_level(p.net()))
                 })
             })
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    for (label, seed, t, p) in results {
+    for (label, seed, t, p, level) in results {
         println!(
-            "{label}, seed {seed}: taught {}/100 (circled {}), + practice {}/100 (circled {})",
+            "{label}, seed {seed}: taught {}/100 (circled {}), + practice {}/100 (circled {}), IQ level {level}/6",
             t.0, t.1, p.0, p.1
         );
     }

@@ -86,7 +86,7 @@ test('a kid trains on one tablet and carries on on another', async ({ browser })
   // Tapping it shows Blip's skills, from the server's IQ tests (#217).
   await iqBadge(tablet2).click();
   const skills = tablet2.getByRole('dialog', { name: "Blip's skills" });
-  await expect(skills.getByRole('listitem')).toHaveCount(7);
+  await expect(skills.getByRole('listitem')).toHaveCount(8);
   if (process.env.SHOTS) await tablet2.screenshot({ path: `${process.env.SHOTS}/skills.png` });
   await skills.getByRole('button', { name: '👍 OK' }).click();
   await tablet2.getByRole('button', { name: 'Courses' }).click();

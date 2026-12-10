@@ -17,6 +17,8 @@ export const SKILLS = [
     name: 'Forks',
     hint: 'explore: try one way, and if it is a dead end, come back and try the other',
   },
+  // Learned from a steady habit, not from the shortest way (#230, #232).
+  { pic: '🔁', name: 'Loops', hint: 'always go round the same way until the way out shows up' },
 ] as const;
 
 /** 0-3 stars for each skill: the average courses completed at its level over the latest tests
