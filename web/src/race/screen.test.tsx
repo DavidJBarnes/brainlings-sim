@@ -5,7 +5,7 @@ import { makeHandle, seedGoal } from '../test/harness';
 import { fresh_brain } from '../sim/wasm';
 import type { RaceView } from './api';
 import { view as baseView, racer } from './api.test';
-import { END_PAUSE_MS, RaceScreen, RaceWorld } from './RaceScreen';
+import { END_PAUSE_MS, LAST_CHANCE_MS, RaceScreen, RaceWorld } from './RaceScreen';
 import { RaceRunner } from './runner';
 
 vi.mock('@react-three/fiber', async (orig) => ({
@@ -65,6 +65,35 @@ describe('RaceScreen (#169)', () => {
     rerender(ui(t));
     expect(screen.getByLabelText("Ava's time").textContent).toMatch(/^(⏰ Time!|😵 Stuck|🏁 .*)$/);
     expect(onDone).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(END_PAUSE_MS);
+    });
+    expect(onDone).toHaveBeenCalledWith(view.id);
+    vi.useRealTimers();
+  });
+
+  it("doesn't make kids wait out the clock: the other gets 5 s after the first finishes (#221)", async () => {
+    vi.useFakeTimers();
+    const view = { ...(await race(true)), limit_ticks: 600 };
+    let t = 0;
+    const onDone = vi.fn();
+    const ui = (now: number) => (
+      <RaceScreen view={view} start={0} me="ava" now={now} clock={() => t} onDone={onDone} />
+    );
+    const { rerender } = render(ui(0));
+    expect(screen.queryByRole('status')).toBeNull();
+    t = 1000; // Leo's finished at 0.1 s; Ava's has until 5.1 s
+    rerender(ui(t));
+    expect(screen.getByRole('status').textContent).toMatch(/^🏁 Leo's .* finished! 5$/);
+    t = 4200;
+    rerender(ui(t));
+    expect(screen.getByLabelText('seconds left').textContent).toBe('1');
+    act(() => {
+      vi.advanceTimersByTime(END_PAUSE_MS);
+    });
+    expect(onDone).not.toHaveBeenCalled();
+    t = 100 + LAST_CHANCE_MS; // time's up for the last chance, well before the race's 60 s
+    rerender(ui(t));
     act(() => {
       vi.advanceTimersByTime(END_PAUSE_MS);
     });

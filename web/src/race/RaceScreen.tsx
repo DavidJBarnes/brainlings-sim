@@ -12,6 +12,10 @@ import { LookSchema } from '../storage/brainlingFile';
 
 /** How long both finished Brainlings stay on screen before the result. */
 export const END_PAUSE_MS = 1500;
+/** After the first Brainling finishes, how long the other has to finish too before the result
+ *  shows (#221): kids shouldn't wait out the clock. The server's official result is the full run,
+ *  so a later finish still shows its real time in the result. */
+export const LAST_CHANCE_MS = 5000;
 /** If a race somehow never ends on this tablet, the result shows this long after its time limit. */
 const GRACE_MS = 3000;
 
@@ -113,7 +117,15 @@ export function RaceScreen({
   );
   // Up to date on every redraw too (not only on 3D frames), so the timers show the race's own time.
   for (const r of runners) r?.advanceTo(clock() - start);
-  const finished = runners.every((r) => !r || r.done) || now - start > view.limit_ticks * 100 + GRACE_MS;
+  // The first to finish, if anyone has: their side and race time in ticks.
+  const leader = runners.reduce<{ side: number; ticks: number } | null>((best, r, side) => {
+    const o = r?.outcome;
+    return o?.complete && (!best || o.ticks < best.ticks) ? { side, ticks: o.ticks } : best;
+  }, null);
+  const lastChanceLeft = leader ? start + leader.ticks * 100 + LAST_CHANCE_MS - now : Infinity;
+  const allDone = runners.every((r) => !r || r.done);
+  const finished = allDone || lastChanceLeft <= 0 || now - start > view.limit_ticks * 100 + GRACE_MS;
+  const winner = leader ? racers[leader.side] : undefined;
   const reported = useRef(false);
   useEffect(() => {
     if (!finished || reported.current) return;
@@ -129,6 +141,15 @@ export function RaceScreen({
 
   return (
     <div role="region" aria-label="Race" className="fixed inset-0 z-40 grid grid-cols-2 gap-1 bg-sky-900">
+      {winner && !allDone && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-x-0 bottom-6 z-10 mx-auto w-fit rounded-3xl bg-white/90 px-6 py-3 text-center text-2xl font-extrabold text-sky-900 shadow-lg"
+        >
+          🏁 {winner.name}'s {winner.brainling ?? 'Brainling'} finished!{' '}
+          <span aria-label="seconds left">{Math.max(0, Math.ceil(lastChanceLeft / 1000))}</span>
+        </div>
+      )}
       {racers.map((r, i) => {
         const runner = runners[i] ?? null;
         let status = '';
