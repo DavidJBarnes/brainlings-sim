@@ -38,6 +38,34 @@ export const view = {
   starts_in_ms: 5000,
 };
 
+export const trial = {
+  course: { name: 'Ava maze', try_ticks: 300, world: '{}' },
+  seed: 7,
+  limit_ticks: 300,
+  runner: { name: 'Zip', colour: '#00ff00', body: 'round', eyes: 'big', hat: 'none' },
+  brain: 'AAAA',
+  outcome: { complete: true, trapped: false, ticks: 145, progress: 1 },
+  family_best: true,
+  board: [
+    {
+      brainling: 'Zip',
+      brainling_colour: '#00ff00',
+      kid: 'Leo',
+      kid_colour: '#ff4f6d',
+      ticks: 145,
+      mine: true,
+    },
+    {
+      brainling: 'Blip',
+      brainling_colour: '#ff00ff',
+      kid: 'Ava',
+      kid_colour: '#3fa7ff',
+      ticks: 161,
+      mine: false,
+    },
+  ],
+};
+
 describe('RaceApi', () => {
   it('talks to the race server', async () => {
     const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -77,6 +105,15 @@ describe('RaceApi', () => {
     expect(await api.rematch('r1')).toBe(NO_BRAINLING);
     fetcher.mockResolvedValueOnce(json({ races: 4, wins: 3 }));
     expect(await api.record()).toEqual({ races: 4, wins: 3 });
+    // Time trials (#236).
+    fetcher.mockResolvedValueOnce(json(trial, 201));
+    expect(await api.trial('c1')).toEqual(trial);
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/trials',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ course: 'c1' }) }),
+    );
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    expect(await api.trial('c1')).toBe(NO_BRAINLING);
   });
 
   it('says when it failed', async () => {
