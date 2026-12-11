@@ -47,6 +47,8 @@ pub struct KidExport {
     /// Their races (#167): how many, how many won, and each one's result.
     pub race_record: crate::races::Record,
     pub races: Vec<serde_json::Value>,
+    /// Their time trials (#235): each run's course, Brainling and time.
+    pub trials: Vec<serde_json::Value>,
 }
 
 /// A signed-in device.
@@ -123,6 +125,7 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
         }
         let races = crate::races::export(db, profile).await?;
         let race_record = crate::races::record(db, profile).await?;
+        let trials = crate::trials::export(db, profile).await?;
         kids.push(KidExport {
             name: p.get("name"),
             colour: p.get("colour"),
@@ -132,6 +135,7 @@ pub async fn export_family(db: &PgPool, family: Uuid) -> StoreResult<FamilyExpor
             courses,
             race_record,
             races,
+            trials,
         });
     }
     let devices = sqlx::query("SELECT created_at, last_seen_at, revoked_at IS NOT NULL AS signed_out FROM devices WHERE family_id = $1 ORDER BY created_at")

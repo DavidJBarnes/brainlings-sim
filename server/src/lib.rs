@@ -15,6 +15,7 @@ pub mod races;
 pub mod routes;
 pub mod store;
 pub mod suggest;
+pub mod trials;
 
 use sqlx::postgres::{PgPool, PgPoolOptions};
 

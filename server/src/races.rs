@@ -35,7 +35,7 @@ fn status(code: StatusCode) -> ApiError {
     ApiError::Status(code)
 }
 
-async fn family_of(pool: &PgPool, profile: Uuid) -> ApiResult<Uuid> {
+pub(crate) async fn family_of(pool: &PgPool, profile: Uuid) -> ApiResult<Uuid> {
     Ok(
         sqlx::query_scalar("SELECT family_id FROM profiles WHERE id = $1")
             .bind(profile)
@@ -47,16 +47,17 @@ async fn family_of(pool: &PgPool, profile: Uuid) -> ApiResult<Uuid> {
 
 /// The kid's active Brainling: name, colour and brain (as stored), or 409 when they have none.
 /// The kid's active Brainling, frozen for a race: name, colour, brain and look (#206).
-struct Frozen {
-    name: String,
-    colour: String,
-    brain: Vec<u8>,
-    look: crate::look::Look,
+pub(crate) struct Frozen {
+    pub(crate) id: Uuid,
+    pub(crate) name: String,
+    pub(crate) colour: String,
+    pub(crate) brain: Vec<u8>,
+    pub(crate) look: crate::look::Look,
 }
 
-async fn active_brainling(pool: &PgPool, profile: Uuid) -> ApiResult<Frozen> {
+pub(crate) async fn active_brainling(pool: &PgPool, profile: Uuid) -> ApiResult<Frozen> {
     let row = sqlx::query(
-        "SELECT b.name, b.colour, b.brain, b.body, b.eyes, b.hat FROM profile_settings s
+        "SELECT b.id, b.name, b.colour, b.brain, b.body, b.eyes, b.hat FROM profile_settings s
          JOIN brainlings b ON b.id = s.active_brainling
          WHERE s.profile_id = $1",
     )
@@ -66,6 +67,7 @@ async fn active_brainling(pool: &PgPool, profile: Uuid) -> ApiResult<Frozen> {
     .map_err(StoreError::from)?
     .ok_or(status(StatusCode::CONFLICT))?;
     Ok(Frozen {
+        id: row.get("id"),
         name: row.get("name"),
         colour: row.get("colour"),
         brain: row.get("brain"),
@@ -148,6 +150,7 @@ async fn create(
         colour,
         brain,
         look,
+        ..
     } = active_brainling(&state.db, me).await?;
     prune(&state.db).await?;
     // A kid has one challenge out at a time: a new one replaces the old.
@@ -287,6 +290,7 @@ async fn run(state: &AppState, me: Uuid, id: Uuid) -> ApiResult<RaceView> {
         colour,
         brain,
         look,
+        ..
     } = active_brainling(&state.db, me).await?;
     let mut tx = state.db.begin().await.map_err(StoreError::from)?;
     // Only a waiting, unexpired challenge to this kid; the row lock stops a double accept.
