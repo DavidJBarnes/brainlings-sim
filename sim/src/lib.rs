@@ -395,10 +395,9 @@ impl Session {
                 senses: [0.0; sensors::SENSES],
             }
         };
-        let from = (self.world.brainling.x, self.world.brainling.z);
         let outcome = brainling::apply(&mut self.world, action);
-        let moved = crate::policy::got_somewhere(from, &self.world);
-        self.habits.note(policy, action, last, moved);
+        let at = (self.world.brainling.x, self.world.brainling.z);
+        self.habits.note(policy, action, last, at);
         if let Some(a) = avatar_act {
             avatar::apply(&mut self.world, a);
         }

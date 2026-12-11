@@ -1,0 +1,3 @@
+-- Getting somewhere now means leaving a spot (#241), so the reference Brainlings' IQs moved:
+-- estimate every library course's suggested IQ again (in the background at startup).
+UPDATE courses SET suggested_iq = NULL, suggested_plus = false;

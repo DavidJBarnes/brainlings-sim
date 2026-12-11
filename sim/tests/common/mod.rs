@@ -107,8 +107,8 @@ pub fn trajectory_hash(seed: u32) -> u64 {
 }
 
 /// The trajectory hash shared by the native and WASM determinism tests.
-// #239: the bump and sweep rules (and pauses not ending a spin) change what a Brainling does.
-pub const EXPECTED_HASH: u64 = 0x5a2c_5491_f6e0_54ff;
+// #241: getting somewhere means leaving a spot, and a free step is a whole step.
+pub const EXPECTED_HASH: u64 = 0xcd07_8d41_a88c_a425;
 
 /// Playtest course A: home in a pocket behind a wall row, ball in a corridor between walls.
 pub const WALLED_ARENA: &str = r#"{"objects":[
@@ -480,7 +480,7 @@ pub fn race_hash(seed: u32) -> u64 {
 
 /// The race hash shared by the native and WASM race tests (#166).
 #[allow(dead_code)]
-pub const RACE_HASH: u64 = 0xccf5_f5d1_a86d_6e89;
+pub const RACE_HASH: u64 = 0x687d_57a8_2a83_d584;
 
 /// A course from objects `(kind, x, z, colour, symbol)`, a start cell and a goal.
 pub fn kid_course(
