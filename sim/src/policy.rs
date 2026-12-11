@@ -150,22 +150,18 @@ mod tests {
     }
 }
 
-/// Less than this far in a tick isn't getting anywhere (a Brainling sliding along a wall into a
-/// corner moves a hair each tick; a step forward is about 0.1).
-pub const STUCK_DISTANCE: f32 = 0.01;
+/// Getting somewhere means leaving a circle this wide around where it last was (#241): a Brainling
+/// wiggling in a corner slides a little along a wall now and then, which isn't getting anywhere.
+pub const SPOT_RADIUS: f32 = 0.5;
 
-/// True when the Brainling is at least [`STUCK_DISTANCE`] from `from` now.
-#[must_use]
-pub fn got_somewhere(from: (f32, f32), world: &World) -> bool {
-    (world.brainling.x - from.0).hypot(world.brainling.z - from.1) >= STUCK_DISTANCE
-}
-
-/// True when a step forward would get the Brainling somewhere from where it is now.
+/// True when a step forward from here is free: it goes (nearly) a whole step. Sliding along a wall
+/// or pushing into one isn't.
 #[must_use]
 pub fn moves_forward(world: &World) -> bool {
     let mut ahead = world.clone();
     brainling::apply(&mut ahead, Action::Forward);
-    got_somewhere((world.brainling.x, world.brainling.z), &ahead)
+    let went = (ahead.brainling.x - world.brainling.x).hypot(ahead.brainling.z - world.brainling.z);
+    went >= 0.9 * brainling::STEP
 }
 
 /// What a Brainling has been doing on its own in a Try, for the rules that stop it getting stuck
@@ -179,11 +175,13 @@ pub struct Habits {
     /// Its own turns the same way in a row, pauses aside, and which way (dizzy, #224).
     spin: u32,
     spin_way: Option<Action>,
-    /// Its own Forwards that didn't move it since it last got anywhere (bump, #239).
+    /// Its own Forwards since it last got anywhere (bump, #239).
     bumps: u32,
     /// Its own ticks since it last got anywhere, and its last turn (sweep, #239).
     still: u32,
     last_turn: Option<Action>,
+    /// Where it last got to (getting somewhere is leaving [`SPOT_RADIUS`] around it, #241).
+    spot: Option<(f32, f32)>,
 }
 
 impl Habits {
@@ -210,11 +208,16 @@ impl Habits {
     }
 
     /// Notes a tick: `action` (chosen by the Brainling itself when `own`, else the kid's), the
-    /// action before it, and whether it got anywhere.
-    pub fn note(&mut self, own: bool, action: Action, last: Action, moved: bool) {
+    /// action before it, and where the Brainling is now.
+    pub fn note(&mut self, own: bool, action: Action, last: Action, at: (f32, f32)) {
         if !own {
             *self = Habits::default();
             return;
+        }
+        let spot = *self.spot.get_or_insert(at);
+        let moved = (at.0 - spot.0).hypot(at.1 - spot.1) > SPOT_RADIUS;
+        if moved {
+            self.spot = Some(at);
         }
         self.wait_streak = if action == Action::Wait {
             self.wait_streak + 1
