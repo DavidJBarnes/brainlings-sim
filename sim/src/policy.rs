@@ -1,9 +1,10 @@
 //! The Brainling's own decisions at runtime: temperature sampling with pointless moves ruled out.
 
-use crate::brainling::Action;
+use crate::brainling::{self, Action};
 use crate::mlp::{softmax, Mlp};
 use crate::rng::Pcg32;
 use crate::sensors::{FEATURES_PER_RAY, NUM_RAYS};
+use crate::world::World;
 
 /// Policy sampling temperature.
 pub const TEMPERATURE: f32 = 0.7;
@@ -25,6 +26,17 @@ pub const DITHER_FLIPS: u32 = 3;
 /// likely (the last-action input), so a spin can snowball forever; kids saw Brainlings spinning on
 /// the spot.
 pub const DIZZY_TURNS: u32 = 24;
+/// "Bump" (#239): after this many of its own Forwards that didn't move it (1 s; turning in between
+/// doesn't count as getting anywhere), Forward is ruled out for as long as it still wouldn't move
+/// it. Forward makes the next Forward more likely (the last-action input), so a Brainling that walks
+/// into a wall can keep walking into it for good, nudging its heading now and then; a kid's IQ-100
+/// Brainling stood against the arena wall for 45 s.
+pub const BUMP_TICKS: u32 = 10;
+/// "Sweep" (#239): after this many ticks of its own without getting anywhere (3 s), it can't turn
+/// back the other way, so it keeps turning one way until a way opens and it moves. Looking left,
+/// then right, then left again (in runs too long for the no-dither rule) kept a kid's Brainling on
+/// the spot for good.
+pub const SWEEP_TICKS: u32 = 30;
 
 /// The turn that would undo `last`, if `last` was a turn.
 #[must_use]
@@ -135,5 +147,104 @@ mod tests {
         // When the move is useful it is still chosen.
         assert_eq!(sample(&drop_lover, &obs(true), &mut rng, &[]), Action::Drop);
         assert_eq!(sample(&grab_lover, &obs(false), &mut rng, &[]), Action::Grab);
+    }
+}
+
+/// Less than this far in a tick isn't getting anywhere (a Brainling sliding along a wall into a
+/// corner moves a hair each tick; a step forward is about 0.1).
+pub const STUCK_DISTANCE: f32 = 0.01;
+
+/// True when the Brainling is at least [`STUCK_DISTANCE`] from `from` now.
+#[must_use]
+pub fn got_somewhere(from: (f32, f32), world: &World) -> bool {
+    (world.brainling.x - from.0).hypot(world.brainling.z - from.1) >= STUCK_DISTANCE
+}
+
+/// True when a step forward would get the Brainling somewhere from where it is now.
+#[must_use]
+pub fn moves_forward(world: &World) -> bool {
+    let mut ahead = world.clone();
+    brainling::apply(&mut ahead, Action::Forward);
+    got_somewhere((world.brainling.x, world.brainling.z), &ahead)
+}
+
+/// What a Brainling has been doing on its own in a Try, for the rules that stop it getting stuck
+/// (boredom, no dithering, dizzy, bump, sweep). The kid steering resets them.
+#[derive(Clone, Debug, Default)]
+pub struct Habits {
+    /// Its own Waits in a row (boredom).
+    wait_streak: u32,
+    /// Left/right alternations of its own turns in a row (no dithering).
+    flips: u32,
+    /// Its own turns the same way in a row, pauses aside, and which way (dizzy, #224).
+    spin: u32,
+    spin_way: Option<Action>,
+    /// Its own Forwards that didn't move it since it last got anywhere (bump, #239).
+    bumps: u32,
+    /// Its own ticks since it last got anywhere, and its last turn (sweep, #239).
+    still: u32,
+    last_turn: Option<Action>,
+}
+
+impl Habits {
+    /// The actions ruled out now, in `world`.
+    #[must_use]
+    pub fn banned(&self, world: &World) -> Vec<Action> {
+        let mut banned = Vec::new();
+        if self.wait_streak >= BOREDOM_TICKS {
+            banned.push(Action::Wait);
+        }
+        if self.flips >= DITHER_FLIPS {
+            banned.extend(opposite_turn(world.brainling.last_action));
+        }
+        if self.spin >= DIZZY_TURNS {
+            banned.extend(self.spin_way);
+        }
+        if self.still >= SWEEP_TICKS {
+            banned.extend(self.last_turn.and_then(opposite_turn));
+        }
+        if self.bumps >= BUMP_TICKS && !moves_forward(world) {
+            banned.push(Action::Forward);
+        }
+        banned
+    }
+
+    /// Notes a tick: `action` (chosen by the Brainling itself when `own`, else the kid's), the
+    /// action before it, and whether it got anywhere.
+    pub fn note(&mut self, own: bool, action: Action, last: Action, moved: bool) {
+        if !own {
+            *self = Habits::default();
+            return;
+        }
+        self.wait_streak = if action == Action::Wait {
+            self.wait_streak + 1
+        } else {
+            0
+        };
+        let turning = matches!(action, Action::TurnLeft | Action::TurnRight);
+        // A pause doesn't end a spin (#239): the turn before it is the one that counts.
+        if action != Action::Wait {
+            self.spin = match (turning, Some(action) == self.spin_way) {
+                (true, true) => self.spin + 1,
+                (true, false) => 1,
+                (false, _) => 0,
+            };
+            self.spin_way = turning.then_some(action);
+        }
+        self.flips = match action {
+            _ if opposite_turn(last) == Some(action) => self.flips + 1,
+            Action::TurnLeft | Action::TurnRight => self.flips,
+            _ => 0,
+        };
+        // Only getting somewhere ends a bump; turning on the spot doesn't.
+        self.bumps = if moved {
+            0
+        } else {
+            self.bumps + u32::from(action == Action::Forward)
+        };
+        self.still = if moved { 0 } else { self.still + 1 };
+        if turning {
+            self.last_turn = Some(action);
+        }
     }
 }

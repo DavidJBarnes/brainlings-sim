@@ -107,8 +107,8 @@ pub fn trajectory_hash(seed: u32) -> u64 {
 }
 
 /// The trajectory hash shared by the native and WASM determinism tests.
-// #145: the kid's avatar left play (no longer blocks, is seen or is shuffled).
-pub const EXPECTED_HASH: u64 = 0x87cd_05a6_a67c_c448;
+// #239: the bump and sweep rules (and pauses not ending a spin) change what a Brainling does.
+pub const EXPECTED_HASH: u64 = 0x5a2c_5491_f6e0_54ff;
 
 /// Playtest course A: home in a pocket behind a wall row, ball in a corridor between walls.
 pub const WALLED_ARENA: &str = r#"{"objects":[
