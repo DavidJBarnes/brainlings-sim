@@ -265,12 +265,8 @@ pub struct Session {
     before_try: Option<World>,
     /// Goal recorder and the course as built, while the kid demonstrates a goal.
     recording: Option<(recorder::Recorder, World)>,
-    /// Consecutive Waits the Brainling chose on its own (for the boredom rule).
-    wait_streak: u32,
-    /// Consecutive left/right alternations of the Brainling's own turns (for the no-dither rule).
-    flips: u32,
-    /// Its own turns the same way in a row (for the dizzy rule, #224).
-    spin: u32,
+    /// What the Brainling has been doing on its own, for the rules that stop it getting stuck.
+    habits: crate::policy::Habits,
 }
 
 #[wasm_bindgen]
@@ -287,9 +283,7 @@ impl Session {
             rng,
             before_try: None,
             recording: None,
-            wait_streak: 0,
-            flips: 0,
-            spin: 0,
+            habits: crate::policy::Habits::default(),
         }
     }
 
@@ -387,37 +381,12 @@ impl Session {
         let (action, policy) = match kid {
             Some(a) => (a, false),
             None if mode == MODE_TRY => {
-                let mut banned = Vec::new();
-                if self.wait_streak >= crate::policy::BOREDOM_TICKS {
-                    banned.push(Action::Wait);
-                }
-                if self.flips >= crate::policy::DITHER_FLIPS {
-                    banned.extend(crate::policy::opposite_turn(self.world.brainling.last_action));
-                }
-                if self.spin >= crate::policy::DIZZY_TURNS {
-                    banned.push(self.world.brainling.last_action);
-                }
+                let banned = self.habits.banned(&self.world);
                 (crate::policy::sample(&self.brain, &obs, &mut self.rng, &banned), true)
             }
             None => (Action::Wait, false),
         };
-        self.wait_streak = if policy && action == Action::Wait {
-            self.wait_streak + 1
-        } else {
-            0
-        };
-        let turning = matches!(action, Action::TurnLeft | Action::TurnRight);
-        self.spin = match (policy && turning, action == self.world.brainling.last_action) {
-            (true, true) => self.spin + 1,
-            (true, false) => 1,
-            (false, _) => 0,
-        };
-        let undoes_last = crate::policy::opposite_turn(self.world.brainling.last_action) == Some(action);
-        self.flips = match (policy, action) {
-            (true, _) if undoes_last => self.flips + 1,
-            (true, Action::TurnLeft | Action::TurnRight) => self.flips,
-            _ => 0,
-        };
+        let last = self.world.brainling.last_action;
         let influence = if mode == MODE_TRY {
             saliency::influence(&self.brain, &obs, usize::from(action.index()))
         } else {
@@ -426,7 +395,10 @@ impl Session {
                 senses: [0.0; sensors::SENSES],
             }
         };
+        let from = (self.world.brainling.x, self.world.brainling.z);
         let outcome = brainling::apply(&mut self.world, action);
+        let moved = crate::policy::got_somewhere(from, &self.world);
+        self.habits.note(policy, action, last, moved);
         if let Some(a) = avatar_act {
             avatar::apply(&mut self.world, a);
         }
@@ -478,9 +450,7 @@ impl Session {
             self.before_try = Some(self.world.clone());
         }
         self.world.brainling.last_action = Action::Wait;
-        self.wait_streak = 0;
-        self.flips = 0;
-        self.spin = 0;
+        self.habits = crate::policy::Habits::default();
         self.world.shuffle(&mut self.rng);
     }
 
@@ -491,9 +461,7 @@ impl Session {
         let course = self.before_try.get_or_insert_with(|| self.world.clone()).clone();
         self.world = shake::shake_up(&course, shake::Shake::from_level(shake), &mut self.rng);
         self.world.brainling.last_action = Action::Wait;
-        self.wait_streak = 0;
-        self.flips = 0;
-        self.spin = 0;
+        self.habits = crate::policy::Habits::default();
     }
 
     /// Ends a Try and restores the pre-shuffle world.

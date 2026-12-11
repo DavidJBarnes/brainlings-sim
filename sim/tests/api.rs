@@ -174,14 +174,87 @@ fn a_dizzy_brainling_stops_spinning() {
     s.load_world(common::FETCH_ARENA).unwrap();
     s.brain_load(&brainlings_sim::serialize::brain_to_b64(&net)).unwrap();
     let turns = brainlings_sim::policy::DIZZY_TURNS as usize;
-    let actions: Vec<u8> = (0..turns + 2)
+    let actions: Vec<u8> = (0..turns + 12)
         .map(|_| s.step(None, None, MODE_TRY).unwrap().action())
         .collect();
     assert!(actions[..turns].iter().all(|&a| a == 1), "{actions:?}");
-    assert_ne!(actions[turns], 1, "a full circle: something else now");
-    assert_eq!(actions[turns + 1], 1, "then it may turn again");
+    // A full circle: something else now; a pause doesn't count (#239).
+    let other = turns + actions[turns..].iter().position(|&a| a != 5).unwrap();
+    assert_ne!(actions[other], 1, "{actions:?}");
+    assert!(actions[other + 1..].contains(&1), "then it may turn again: {actions:?}");
     s.begin_try();
     assert_eq!(s.step(None, None, MODE_TRY).unwrap().action(), 1);
+}
+
+/// A Session in the fetch arena whose brain strongly prefers `favourites` (action indices).
+fn keen(favourites: &[(usize, f32)], seed: u32) -> Session {
+    let mut net = brainlings_sim::mlp::Mlp::new(
+        &brainlings_sim::mlp::ARCHITECTURE,
+        &mut brainlings_sim::rng::Pcg32::new(1),
+    );
+    let n = net.params().len();
+    for &(a, w) in favourites {
+        net.params_mut()[n - 6 + a] = w;
+    }
+    let mut s = Session::new(seed);
+    s.load_world(common::FETCH_ARENA).unwrap();
+    s.brain_load(&brainlings_sim::serialize::brain_to_b64(&net)).unwrap();
+    s
+}
+
+#[test]
+fn a_brainling_stops_walking_into_a_wall() {
+    // A brain that loves Forward (#239): it walks to the arena wall, then must turn away until a
+    // step forward gets it somewhere, rather than pushing against the wall for good.
+    let mut s = keen(&[(0, 50.0)], 2);
+    let (mut against, mut longest, mut last) = (0, 0, (f32::NAN, f32::NAN));
+    for _ in 0..600 {
+        let t = s.step(None, None, MODE_TRY).unwrap();
+        let p = (t.brainling_x(), t.brainling_z());
+        let stuck = t.action() == 0 && (p.0 - last.0).hypot(p.1 - last.1) < 0.01;
+        against = if stuck { against + 1 } else { 0 };
+        longest = longest.max(against);
+        last = p;
+    }
+    assert!(longest >= 5, "it did reach a wall ({longest})");
+    assert!(
+        longest <= brainlings_sim::policy::BUMP_TICKS as usize,
+        "{longest} Forwards into the wall"
+    );
+}
+
+#[test]
+fn a_pause_doesnt_end_a_spin() {
+    // A brain that loves turning left and, a bit less, waiting (#239): pauses don't let it spin on.
+    let mut s = keen(&[(1, 50.0), (5, 49.0)], 4);
+    let (mut lefts, mut most) = (0, 0);
+    for _ in 0..600 {
+        match s.step(None, None, MODE_TRY).unwrap().action() {
+            1 => lefts += 1,
+            5 => {}
+            _ => lefts = 0,
+        }
+        most = most.max(lefts);
+    }
+    assert!(most >= 10, "it did spin ({most})");
+    assert!(
+        most <= brainlings_sim::policy::DIZZY_TURNS as usize,
+        "{most} turns with pauses"
+    );
+}
+
+#[test]
+fn a_brainling_that_only_looks_around_gets_going() {
+    // A brain that loves both turns and never walks (#239): after 3 s on the spot it can't turn back,
+    // then it's dizzy, so it has to move.
+    let mut s = keen(&[(1, 50.0), (2, 50.0)], 5);
+    let start = s.step(None, None, MODE_TRY).unwrap();
+    let from = (start.brainling_x(), start.brainling_z());
+    let moved = (0..200).any(|_| {
+        let t = s.step(None, None, MODE_TRY).unwrap();
+        (t.brainling_x() - from.0).hypot(t.brainling_z() - from.1) > 0.05
+    });
+    assert!(moved);
 }
 
 #[test]
