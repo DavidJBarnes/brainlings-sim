@@ -69,6 +69,39 @@ const ViewSchema = z.object({
 /** Everything to play a race back, and its official result. */
 export type RaceView = z.infer<typeof ViewSchema>;
 
+const PlaceSchema = z.object({
+  brainling: z.string(),
+  brainling_colour: z.string(),
+  kid: z.string(),
+  kid_colour: z.string(),
+  ticks: z.number(),
+  /** The kid playing's own Brainling. */
+  mine: z.boolean(),
+});
+/** A place on a course's family board: one Brainling's best finish. */
+export type Place = z.infer<typeof PlaceSchema>;
+
+const TrialSchema = z.object({
+  course: z.object({ name: z.string(), try_ticks: z.number(), world: z.string() }),
+  seed: z.number(),
+  limit_ticks: z.number(),
+  runner: z.object({
+    name: z.string(),
+    colour: z.string(),
+    body: z.string(),
+    eyes: z.string(),
+    hat: z.string(),
+  }),
+  brain: z.string(),
+  outcome: OutcomeSchema,
+  /** The fastest finish the family has on the course. */
+  family_best: z.boolean(),
+  /** Each Brainling's best finish, fastest first. */
+  board: z.array(PlaceSchema),
+});
+/** A time trial's official result (#235), with everything to play it back. */
+export type Trial = z.infer<typeof TrialSchema>;
+
 /** Accepting failed because the kid has no Brainling to race with. */
 export const NO_BRAINLING = 'no-brainling';
 
@@ -101,6 +134,8 @@ export interface RaceBackend {
   rematch(id: string): Promise<Rematch | typeof NO_BRAINLING | null>;
   /** The kid's races and wins. */
   record(): Promise<RaceRecord | null>;
+  /** Runs the kid's Brainling on library course `course` against the clock (#236). */
+  trial(course: string): Promise<Trial | typeof NO_BRAINLING | null>;
 }
 
 /** The race server over HTTP. */
@@ -167,6 +202,12 @@ export class RaceApi implements RaceBackend {
     const res = await this.call('POST', `/races/${id}/rematch`);
     if (res?.status === 409) return NO_BRAINLING;
     return this.read(res, z.object({ id: z.string(), started: z.boolean() }));
+  }
+
+  async trial(course: string): Promise<Trial | typeof NO_BRAINLING | null> {
+    const res = await this.call('POST', '/trials', { course });
+    if (res?.status === 409) return NO_BRAINLING;
+    return this.read(res, TrialSchema);
   }
 
   async record(): Promise<RaceRecord | null> {

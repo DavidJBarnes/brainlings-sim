@@ -85,7 +85,8 @@ function seconds(ticks: number): string {
   return `${(ticks / 10).toFixed(1)} s`;
 }
 
-/** The race on this tablet: two arenas side by side, the kid's own Brainling on the left (#169).
+/** The race on this tablet: two arenas side by side, the kid's own Brainling on the left (#169);
+ *  or one, full-screen, for a time trial (#236).
  *  Nobody steers: both Brainlings race on their own, in step with the shared start. Calls `onDone`
  *  with the race's id a moment after both have finished. `now` re-renders it (for the timers). */
 export function RaceScreen({
@@ -140,7 +141,11 @@ export function RaceScreen({
   }, [finished, onDone, view.id]);
 
   return (
-    <div role="region" aria-label="Race" className="fixed inset-0 z-40 grid grid-cols-2 gap-1 bg-sky-900">
+    <div
+      role="region"
+      aria-label="Race"
+      className={`fixed inset-0 z-40 grid gap-1 bg-sky-900 ${racers.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}
+    >
       {winner && !allDone && (
         <div
           role="status"

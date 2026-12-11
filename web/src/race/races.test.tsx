@@ -13,9 +13,10 @@ import {
   type RaceSummary,
   type RaceView,
   type Rematch,
+  type Trial,
 } from './api';
-import { summary, view, racer } from './api.test';
-import { GO_MS, POLL_MS, RaceProvider, resultText } from './Races';
+import { summary, trial, view, racer } from './api.test';
+import { GO_MS, POLL_MS, RaceProvider, TRIAL_COUNTDOWN_MS, resultText, trialText } from './Races';
 import { END_PAUSE_MS } from './RaceScreen';
 
 const account: Account = {
@@ -39,6 +40,7 @@ function fake(over: Partial<RaceBackend> = {}) {
       Promise.resolve({ id: 'r9', started: false } as Rematch | typeof NO_BRAINLING | null),
     ),
     record: vi.fn(() => Promise.resolve({ races: 0, wins: 0 } as RaceRecord | null)),
+    trial: vi.fn(() => Promise.resolve(trial as Trial | typeof NO_BRAINLING | null)),
     ...over,
   };
   return {
@@ -89,13 +91,20 @@ describe('Races (#168)', () => {
   it('challenges a sibling on a course, waits, and can cancel', async () => {
     const f = fake();
     const h = await setup(f.backend);
-    // One sibling: straight to picking the course, each with its suggested IQ (#189).
+    // Who: a sibling or the clock (#236); then the course, each with its suggested IQ (#189).
     h.store.setState({
       courses: [
         { id: 'c1', name: 'Ava maze', layout: '{}', savedAt: '', suggestedIq: 47, suggestedPlus: false },
       ],
     });
     fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Time trial' }));
+    expect(screen.getByRole('dialog', { name: 'Pick a race course' }).textContent).toContain(
+      'Time trial on…',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ava' }));
     expect(screen.getByRole('dialog', { name: 'Pick a race course' }).textContent).toContain('Race Ava on…');
     f.set({ ...summary, mine: true, opponent: 'Ava' });
     expect(screen.getByRole('button', { name: /^Ava maze/ }).textContent).toBe('Ava maze🧠 47');
@@ -135,6 +144,7 @@ describe('Races (#168)', () => {
     const f = fake({ challenge: vi.fn(() => Promise.resolve(null)) });
     await setup(f.backend);
     fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ava' }));
     fireEvent.click(screen.getByRole('button', { name: 'Ava maze' }));
     await flush();
     expect(screen.getByRole('alert').textContent).toContain("Couldn't send the challenge");
@@ -142,9 +152,70 @@ describe('Races (#168)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('hides Race without a sibling', async () => {
-    await setup(fake({ siblings: vi.fn(() => Promise.resolve(null)) }).backend);
-    expect(screen.queryByRole('button', { name: 'Race' })).toBeNull();
+  it('runs a time trial: counts down, plays it back, then shows the time and the family board (#236)', async () => {
+    const f = fake({
+      siblings: vi.fn(() => Promise.resolve(null)), // no brother or sister: only the clock
+      trial: vi
+        .fn<() => Promise<Trial | typeof NO_BRAINLING | null>>()
+        .mockResolvedValueOnce(NO_BRAINLING)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ ...trial, family_best: false, board: [...trial.board].reverse() })
+        .mockResolvedValue(trial),
+    });
+    const h = await setup(f.backend);
+    const play = vi.spyOn(h.sfx, 'play');
+    const start = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Race' }));
+      expect(screen.getByRole('dialog', { name: 'Pick a race course' }).textContent).toContain(
+        'Time trial on…',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Ava maze' }));
+      await flush();
+    };
+    await start();
+    expect(screen.getByRole('alert').textContent).toBe('You need a Brainling to race!');
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await start();
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't start the time trial");
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    // Not a new best: the time, the board (the kid's own in bold), and a nudge to teach more.
+    await start();
+    expect(f.backend.trial).toHaveBeenLastCalledWith(expect.any(String));
+    expect(screen.getByRole('dialog', { name: 'Time trial countdown' }).textContent).toContain('3');
+    await wait(TRIAL_COUNTDOWN_MS);
+    expect(screen.getByRole('region', { name: 'Race' })).toBeTruthy();
+    expect(
+      screen.getAllByRole('region').filter((r) => r.getAttribute('aria-label')?.endsWith("'s race")),
+    ).toHaveLength(1);
+    await wait(trial.limit_ticks * 100 + 5000);
+    const result = screen.getByRole('dialog', { name: 'Time trial result' });
+    expect(result.textContent).toContain('⏱️ Zip: 14.5 s');
+    expect(result.textContent).toContain('Teach Zip more, then try again!');
+    const board = screen.getByRole('list', { name: 'Family best times' });
+    expect([...board.querySelectorAll('li')].map((l) => l.textContent)).toEqual([
+      '🥇Blip (Ava)16.1 s',
+      '🥈Zip (Leo)14.5 s',
+    ]);
+    expect(play).not.toHaveBeenCalledWith('goal-complete');
+    fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // A new family best: a cheer.
+    await start();
+    await wait(TRIAL_COUNTDOWN_MS);
+    await wait(trial.limit_ticks * 100 + 5000);
+    expect(screen.getByRole('dialog', { name: 'Time trial result' }).textContent).toContain(
+      '🏆 New family best!Zip: 14.5 s',
+    );
+    expect(play).toHaveBeenCalledWith('goal-complete');
+    fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
+  });
+
+  it("says when a Brainling didn't finish its time trial", () => {
+    expect(trialText({ ...trial, outcome: { ...trial.outcome, complete: false } })).toBe(
+      "😅 Zip didn't make it this time!",
+    );
   });
 
   it('hides Race without a race server', async () => {

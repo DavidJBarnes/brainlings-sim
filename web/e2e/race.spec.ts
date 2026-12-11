@@ -36,6 +36,7 @@ test('two kids race from their own tablets: challenge, accept, countdown, split-
 
   // Ava challenges Leo on her course.
   await avaTablet.getByRole('button', { name: 'Race' }).click();
+  await avaTablet.getByRole('button', { name: 'Leo', exact: true }).click();
   await avaTablet.getByRole('button', { name: 'Ava maze' }).click();
   await expect(avaTablet.getByRole('dialog', { name: 'Waiting' })).toContainText('Waiting for Leo…');
   // Leo's tablet pops up the challenge; he says yes.
@@ -84,4 +85,34 @@ test('two kids race from their own tablets: challenge, accept, countdown, split-
   for (const tablet of [avaTablet, leoTablet]) {
     await expect(tablet.getByRole('dialog', { name: 'Race countdown' })).toBeVisible({ timeout: 10_000 });
   }
+});
+
+test('a kid runs a time trial on a family course: countdown, full-screen run, the result (#236)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await signIn(page, newEmail());
+  await addPlayer(page, 'Ava', ['Dog', 'Cat', 'Fox']);
+  await play(page, 'Ava', ['Dog', 'Cat', 'Fox']);
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Less time' }).click();
+  await page.getByRole('button', { name: 'Courses' }).click();
+  await page.getByLabel('Course name').fill('Ava dash');
+  await page.getByRole('button', { name: '💾 Save' }).click();
+  await expect(page.getByRole('button', { name: 'Rename Ava dash' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await saved(page);
+  // No brother or sister: Race goes straight to a time trial.
+  await page.getByRole('button', { name: 'Race' }).click();
+  await expect(page.getByRole('dialog', { name: 'Pick a race course' })).toContainText('Time trial on…');
+  await page.getByRole('button', { name: 'Ava dash' }).click();
+  await expect(page.getByRole('dialog', { name: 'Time trial countdown' })).toBeVisible({ timeout: 10_000 });
+  const run = page.getByRole('region', { name: 'Race', exact: true });
+  await expect(run).toBeVisible({ timeout: 10_000 });
+  await expect(run.getByRole('region')).toHaveCount(1);
+  await expect(run.getByRole('region')).toHaveAccessibleName("Ava's race");
+  const result = page.getByRole('dialog', { name: 'Time trial result' });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result.getByRole('heading')).toHaveText(/New family best|didn't make it|⏱️/);
+  await result.getByRole('button', { name: '👍 OK' }).click();
+  await expect(result).toBeHidden();
 });

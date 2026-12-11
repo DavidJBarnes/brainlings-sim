@@ -8,9 +8,11 @@ import {
   NO_BRAINLING,
   useRaceBackend,
   type RaceRecord,
+  type Place,
   type RaceSummary,
   type RaceView,
   type Sibling,
+  type Trial,
 } from './api';
 
 /** How often a tablet asks the server what race it's in. */
@@ -22,11 +24,57 @@ const COUNT_MS = 3000;
 /** How long "Go!" shows over the start of the race. */
 export const GO_MS = 1000;
 
-type Picking = null | { step: 'who' } | { step: 'course'; opponent: Sibling };
+/** Picking a race: who against (or the clock, for a time trial: `opponent` null), then a course. */
+type Picking = null | { step: 'who' } | { step: 'course'; opponent: Sibling | null };
+
+/** How long the time trial's countdown lasts. */
+export const TRIAL_COUNTDOWN_MS = 3000;
+
+/** A time trial played back like a one-Brainling race (#236). */
+function trialView(t: Trial, id: string, kid: { id: string; name: string; colour: string }): RaceView {
+  return {
+    id,
+    status: 'racing',
+    seed: t.seed,
+    limit_ticks: t.limit_ticks,
+    course: t.course,
+    course_name: t.course.name,
+    racers: [
+      {
+        side: 0,
+        profile: kid.id,
+        name: kid.name,
+        colour: kid.colour,
+        brainling: t.runner.name,
+        brainling_colour: t.runner.colour,
+        brainling_body: t.runner.body,
+        brainling_eyes: t.runner.eyes,
+        brainling_hat: t.runner.hat,
+        brain: t.brain,
+        outcome: t.outcome,
+      },
+    ],
+    winner: null,
+    starts_in_ms: TRIAL_COUNTDOWN_MS,
+  };
+}
+
+/** A time in seconds, as kids see it. */
+function secs(ticks: number): string {
+  return `${(ticks / 10).toFixed(1)} s`;
+}
+
+/** What a time trial's result says (#236). */
+export function trialText(t: Trial): string {
+  if (!t.outcome.complete) return `😅 ${t.runner.name} didn't make it this time!`;
+  return t.family_best ? '🏆 New family best!' : `⏱️ ${t.runner.name}: ${secs(t.outcome.ticks)}`;
+}
 
 interface Races {
-  /** Other kids to race (empty: no Race button). */
+  /** Other kids to race. */
   siblings: Sibling[];
+  /** A kid is playing with the race server (the Race button shows: a time trial needs no one else). */
+  signedIn: boolean;
   /** The kid's races and wins (null until known). */
   record: RaceRecord | null;
   pick: () => void;
@@ -97,6 +145,9 @@ export function RaceProvider({ children }: { children: ReactNode }) {
   // The race this tablet has watched to the end (then its result shows).
   const [ended, setEnded] = useState<string | null>(null);
   const [record, setRecord] = useState<RaceRecord | null>(null);
+  // The time trial being played back, and its result (#236).
+  const [trial, setTrial] = useState<{ view: RaceView; result: Trial; start: number } | null>(null);
+  const trials = useRef(0);
   // Races this tablet is done with (answered, cancelled, or watched to the end).
   const done = useRef(new Set<string>());
 
@@ -152,7 +203,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
 
   // The countdown's clock.
   useEffect(() => {
-    if (!race) return;
+    if (!race && !trial) return;
     const id = setInterval(() => {
       setNow(Date.now());
     }, TICK_MS);
@@ -160,12 +211,12 @@ export function RaceProvider({ children }: { children: ReactNode }) {
     return () => {
       clearInterval(id);
     };
-  }, [race]);
+  }, [race, trial]);
 
-  // Cheering when a race ends.
+  // Cheering when a race ends (a time trial: when it's a new family best).
   useEffect(() => {
-    if (ended) handle.sfx?.play('goal-complete');
-  }, [ended, handle]);
+    if (ended && (trial?.view.id !== ended || trial.result.family_best)) handle.sfx?.play('goal-complete');
+  }, [ended, handle, trial]);
 
   // The kid's trophies: when they start playing, and after each race.
   useEffect(() => {
@@ -188,17 +239,56 @@ export function RaceProvider({ children }: { children: ReactNode }) {
 
   const value: Races = {
     siblings: backend ? siblings : [],
+    signedIn: Boolean(backend && me),
     record: backend ? record : null,
     pick: () => {
       setProblem(null);
-      setPicking(
-        siblings.length === 1 && siblings[0] ? { step: 'course', opponent: siblings[0] } : { step: 'who' },
-      );
+      // Without a brother or sister, it can only be a time trial.
+      setPicking(siblings.length === 0 ? { step: 'course', opponent: null } : { step: 'who' });
     },
   };
 
   let overlay: ReactNode = null;
-  if (backend && race) {
+  if (backend && trial) {
+    const { view, result } = trial;
+    const left = trial.start - now;
+    if (left > 0) {
+      overlay = (
+        <Card label="Time trial countdown">
+          <h2 className="font-display text-2xl font-extrabold text-sky-900">⏱️ {view.course_name}</h2>
+          <p aria-live="polite" className="text-6xl font-extrabold text-amber-500">
+            {Math.ceil(left / 1000)}
+          </p>
+        </Card>
+      );
+    } else if (ended !== view.id) {
+      overlay = <RaceScreen view={view} start={trial.start} me={me} now={now} onDone={setEnded} />;
+    } else {
+      overlay = (
+        <Card label="Time trial result">
+          <h2 className="font-display text-2xl font-extrabold text-sky-900">{trialText(result)}</h2>
+          {result.outcome.complete && result.family_best && (
+            <p className="font-bold text-slate-700">
+              {result.runner.name}: {secs(result.outcome.ticks)}
+            </p>
+          )}
+          <Board places={result.board} />
+          {!result.family_best && (
+            <p className="my-2 text-slate-700">Teach {result.runner.name} more, then try again!</p>
+          )}
+          <button
+            type="button"
+            className={`${BIG} mt-2 bg-slate-200 text-slate-800`}
+            onClick={() => {
+              setTrial(null);
+            }}
+          >
+            👍 OK
+          </button>
+        </Card>
+      );
+    }
+  } else if (backend && race) {
     const { view } = race;
     const left = race.start - now;
     const [a, b] = view.racers;
@@ -345,6 +435,21 @@ export function RaceProvider({ children }: { children: ReactNode }) {
               🏁 Who do you want to race?
             </h2>
             <div className="flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                className="flex flex-col items-center gap-1 rounded-2xl bg-amber-50 p-3 font-extrabold text-amber-900 shadow active:scale-95"
+                onClick={() => {
+                  setPicking({ step: 'course', opponent: null });
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-amber-300 text-3xl shadow"
+                >
+                  ⏱️
+                </span>
+                Time trial
+              </button>
               {siblings.map((s) => (
                 <button
                   key={s.id}
@@ -363,7 +468,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
         ) : (
           <>
             <h2 className="mb-3 font-display text-2xl font-extrabold text-sky-900">
-              🏁 Race {picking.opponent.name} on…
+              {picking.opponent ? `🏁 Race ${picking.opponent.name} on…` : '⏱️ Time trial on…'}
             </h2>
             {library.length === 0 ? (
               <p className="my-3 text-slate-700">No courses yet! Save a course first.</p>
@@ -378,7 +483,22 @@ export function RaceProvider({ children }: { children: ReactNode }) {
                       const opponent = picking.opponent;
                       setPicking(null);
                       // A course saved a moment ago may still be on its way to the server.
-                      void (handle.courseOnServer?.(c.id) ?? Promise.resolve(c.id))
+                      const onServer = handle.courseOnServer?.(c.id) ?? Promise.resolve(c.id);
+                      if (!opponent) {
+                        void onServer
+                          .then((course) => (course ? backend.trial(course) : null))
+                          .then((t) => {
+                            if (t === NO_BRAINLING) setProblem('You need a Brainling to race!');
+                            else if (!t || !account) setProblem("Couldn't start the time trial. Try again!");
+                            else {
+                              trials.current += 1;
+                              const view = trialView(t, `trial-${String(trials.current)}`, account.profile);
+                              setTrial({ view, result: t, start: Date.now() + TRIAL_COUNTDOWN_MS });
+                            }
+                          });
+                        return;
+                      }
+                      void onServer
                         .then((course) => (course ? backend.challenge(opponent.id, course) : null))
                         .then((id) => {
                           if (id) void refresh();
@@ -432,6 +552,33 @@ export function RaceProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** A course's family board (#236): each Brainling's best finish, fastest first; the kid's own in
+ *  bold. */
+function Board({ places }: { places: Place[] }) {
+  if (places.length === 0) return null;
+  return (
+    <ol aria-label="Family best times" className="my-3 space-y-1 text-left">
+      {places.map((p, i) => (
+        <li
+          key={`${p.brainling}-${p.kid}`}
+          className={`flex items-center gap-2 rounded-xl px-2 py-1 ${p.mine ? 'bg-amber-100 font-extrabold' : 'font-bold'} text-slate-700`}
+        >
+          <span className="w-6 text-center">{['🥇', '🥈', '🥉'][i] ?? String(i + 1)}</span>
+          <span
+            aria-hidden
+            className="h-4 w-4 rounded-full"
+            style={{ backgroundColor: p.brainling_colour }}
+          />
+          <span className="flex-1">
+            {p.brainling} <span className="font-normal text-slate-500">({p.kid})</span>
+          </span>
+          <span>{secs(p.ticks)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** The kid's race wins (#184): 🏆 N once they've won a race (never a sad 🏆 0). */
 export function TrophyBadge() {
   const record = useContext(RacesContext)?.record;
@@ -450,9 +597,15 @@ export function TrophyBadge() {
 /** 🏁 Race: for a kid with a brother or sister in the family. */
 export function RaceButton() {
   const races = useContext(RacesContext);
-  if (!races || races.siblings.length === 0) return null;
+  if (!races?.signedIn) return null;
   return (
-    <IconButton label="Race" caption="Race" tip="Race a brother or sister!" align="end" onClick={races.pick}>
+    <IconButton
+      label="Race"
+      caption="Race"
+      tip="Race a brother or sister, or the clock!"
+      align="end"
+      onClick={races.pick}
+    >
       🏁
     </IconButton>
   );
