@@ -8,7 +8,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::CookieJar;
 use base64::engine::general_purpose::STANDARD;
@@ -123,12 +123,14 @@ async fn run_trial(
         .ok()
         .map(|mut r| r.run())
         .ok_or(ApiError::Status(StatusCode::INTERNAL_SERVER_ERROR))?;
-    let best_before: Option<i32> = sqlx::query_scalar(
-        "SELECT min(ticks) FROM trials WHERE course_id = $1 AND layout = $2 AND complete",
+    // The best finish so far, and whose it is (the earlier run on a tie).
+    let best_before: Option<(i32, Uuid)> = sqlx::query_as(
+        "SELECT ticks, profile_id FROM trials WHERE course_id = $1 AND layout = $2 AND complete
+         ORDER BY ticks, created_at LIMIT 1",
     )
     .bind(t.course)
     .bind(&fingerprint)
-    .fetch_one(&state.db)
+    .fetch_optional(&state.db)
     .await
     .map_err(StoreError::from)?;
     let ticks = i32::try_from(o.ticks).unwrap_or(i32::MAX);
@@ -148,6 +150,22 @@ async fn run_trial(
     .execute(&state.db)
     .await
     .map_err(StoreError::from)?;
+    let family_best = o.complete && best_before.is_none_or(|(b, _)| ticks < b);
+    // Taking the top spot from a brother or sister: they hear about it (#243).
+    if let Some((_, beaten)) = best_before.filter(|&(_, who)| family_best && who != me) {
+        sqlx::query(
+            "INSERT INTO trial_notices (profile_id, course_id, by_profile, brainling_name, ticks)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(beaten)
+        .bind(t.course)
+        .bind(me)
+        .bind(&name)
+        .bind(ticks)
+        .execute(&state.db)
+        .await
+        .map_err(StoreError::from)?;
+    }
     let board = board(&state.db, t.course, &fingerprint, me).await?;
     Ok((
         StatusCode::CREATED,
@@ -163,7 +181,7 @@ async fn run_trial(
                 hat: look.hat,
             },
             brain,
-            family_best: o.complete && best_before.is_none_or(|b| ticks < b),
+            family_best,
             outcome: Outcome {
                 complete: o.complete,
                 trapped: o.trapped,
@@ -210,6 +228,65 @@ async fn board(
     .collect())
 }
 
+/// "Ava beat your time!" (#243): a sibling took the kid's top spot on a course.
+#[derive(Debug, Serialize)]
+struct Notice {
+    id: Uuid,
+    course: Uuid,
+    course_name: String,
+    by: String,
+    by_colour: String,
+    brainling: String,
+    ticks: i32,
+}
+
+/// The kid playing's unseen notices, newest first (one per course: the latest).
+async fn notices(State(state): State<AppState>, jar: CookieJar) -> ApiResult<Json<Vec<Notice>>> {
+    let me = playing(&state, &jar).await?;
+    let rows = sqlx::query(
+        "SELECT * FROM (
+             SELECT DISTINCT ON (n.course_id) n.id, n.course_id, c.name AS course_name, p.name AS by,
+                    p.colour AS by_colour, n.brainling_name, n.ticks, n.created_at
+             FROM trial_notices n JOIN courses c ON c.id = n.course_id JOIN profiles p ON p.id = n.by_profile
+             WHERE n.profile_id = $1 AND NOT n.seen
+             ORDER BY n.course_id, n.created_at DESC
+         ) latest ORDER BY created_at DESC",
+    )
+    .bind(me)
+    .fetch_all(&state.db)
+    .await
+    .map_err(StoreError::from)?;
+    Ok(Json(
+        rows.iter()
+            .map(|r| Notice {
+                id: r.get("id"),
+                course: r.get("course_id"),
+                course_name: r.get("course_name"),
+                by: r.get("by"),
+                by_colour: r.get("by_colour"),
+                brainling: r.get("brainling_name"),
+                ticks: r.get("ticks"),
+            })
+            .collect(),
+    ))
+}
+
+/// Marks the kid playing's notices on `course` seen.
+async fn seen(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(t): Json<TrialRequest>,
+) -> ApiResult<StatusCode> {
+    let me = playing(&state, &jar).await?;
+    sqlx::query("UPDATE trial_notices SET seen = true WHERE profile_id = $1 AND course_id = $2")
+        .bind(me)
+        .bind(t.course)
+        .execute(&state.db)
+        .await
+        .map_err(StoreError::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Kid `profile`'s time trials for the family download.
 ///
 /// # Errors
@@ -238,7 +315,39 @@ pub async fn export(pool: &PgPool, profile: Uuid) -> StoreResult<Vec<serde_json:
     .collect())
 }
 
+/// Kid `profile`'s "beat your time" notices for the family download (#243).
+///
+/// # Errors
+/// Storage failures.
+pub async fn export_notices(pool: &PgPool, profile: Uuid) -> StoreResult<Vec<serde_json::Value>> {
+    Ok(sqlx::query(
+        "SELECT c.name AS course, p.name AS by, n.brainling_name, n.ticks, n.seen, n.created_at
+         FROM trial_notices n JOIN courses c ON c.id = n.course_id JOIN profiles p ON p.id = n.by_profile
+         WHERE n.profile_id = $1 ORDER BY n.created_at",
+    )
+    .bind(profile)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|r| {
+        serde_json::json!({
+            "course": r.get::<String, _>("course"),
+            "beaten_by": r.get::<String, _>("by"),
+            "brainling": r.get::<String, _>("brainling_name"),
+            "ticks": r.get::<i32, _>("ticks"),
+            "seen": r.get::<bool, _>("seen"),
+            "at": r.get::<time::OffsetDateTime, _>("created_at")
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_default(),
+        })
+    })
+    .collect())
+}
+
 /// The time trials API, mounted under `/api`.
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/trials", post(run_trial))
+    Router::new()
+        .route("/trials", post(run_trial))
+        .route("/trials/notices", get(notices))
+        .route("/trials/notices/seen", post(seen))
 }

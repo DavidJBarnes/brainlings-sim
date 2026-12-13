@@ -102,6 +102,20 @@ const TrialSchema = z.object({
 /** A time trial's official result (#235), with everything to play it back. */
 export type Trial = z.infer<typeof TrialSchema>;
 
+const NoticeSchema = z.object({
+  id: z.string(),
+  /** The course (its id on the server). */
+  course: z.string(),
+  course_name: z.string(),
+  /** The brother or sister who beat the kid's time, and with which Brainling. */
+  by: z.string(),
+  by_colour: z.string(),
+  brainling: z.string(),
+  ticks: z.number(),
+});
+/** "Ava beat your time!" (#243). */
+export type Notice = z.infer<typeof NoticeSchema>;
+
 /** Accepting failed because the kid has no Brainling to race with. */
 export const NO_BRAINLING = 'no-brainling';
 
@@ -136,6 +150,10 @@ export interface RaceBackend {
   record(): Promise<RaceRecord | null>;
   /** Runs the kid's Brainling on library course `course` against the clock (#236). */
   trial(course: string): Promise<Trial | typeof NO_BRAINLING | null>;
+  /** When brothers or sisters beat the kid's top times (#243), newest first. */
+  notices(): Promise<Notice[] | null>;
+  /** The kid has seen the notices on course `course`. */
+  seen(course: string): Promise<boolean>;
 }
 
 /** The race server over HTTP. */
@@ -208,6 +226,14 @@ export class RaceApi implements RaceBackend {
     const res = await this.call('POST', '/trials', { course });
     if (res?.status === 409) return NO_BRAINLING;
     return this.read(res, TrialSchema);
+  }
+
+  async notices(): Promise<Notice[] | null> {
+    return this.read(await this.call('GET', '/trials/notices'), z.array(NoticeSchema));
+  }
+
+  async seen(course: string): Promise<boolean> {
+    return (await this.call('POST', '/trials/notices/seen', { course }))?.ok ?? false;
   }
 
   async record(): Promise<RaceRecord | null> {

@@ -66,6 +66,16 @@ export const trial = {
   ],
 };
 
+export const notice = {
+  id: 'n1',
+  course: 'srv-c1',
+  course_name: 'Ava maze',
+  by: 'Ava',
+  by_colour: '#3fa7ff',
+  brainling: 'Blip',
+  ticks: 124,
+};
+
 describe('RaceApi', () => {
   it('talks to the race server', async () => {
     const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -114,6 +124,21 @@ describe('RaceApi', () => {
     );
     fetcher.mockResolvedValueOnce(new Response(null, { status: 409 }));
     expect(await api.trial('c1')).toBe(NO_BRAINLING);
+    // Beaten times (#243).
+    fetcher.mockResolvedValueOnce(json([notice]));
+    expect(await api.notices()).toEqual([notice]);
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/trials/notices',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await api.seen('c1')).toBe(true);
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/trials/notices/seen',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ course: 'c1' }) }),
+    );
+    fetcher.mockRejectedValueOnce(new Error('offline'));
+    expect(await api.seen('c1')).toBe(false);
   });
 
   it('says when it failed', async () => {
