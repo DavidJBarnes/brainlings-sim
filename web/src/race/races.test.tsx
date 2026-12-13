@@ -13,9 +13,10 @@ import {
   type RaceSummary,
   type RaceView,
   type Rematch,
+  type Notice,
   type Trial,
 } from './api';
-import { summary, trial, view, racer } from './api.test';
+import { notice, summary, trial, view, racer } from './api.test';
 import { GO_MS, POLL_MS, RaceProvider, TRIAL_COUNTDOWN_MS, resultText, trialText } from './Races';
 import { END_PAUSE_MS } from './RaceScreen';
 
@@ -41,6 +42,8 @@ function fake(over: Partial<RaceBackend> = {}) {
     ),
     record: vi.fn(() => Promise.resolve({ races: 0, wins: 0 } as RaceRecord | null)),
     trial: vi.fn(() => Promise.resolve(trial as Trial | typeof NO_BRAINLING | null)),
+    notices: vi.fn(() => Promise.resolve([] as Notice[] | null)),
+    seen: vi.fn(() => Promise.resolve(true)),
     ...over,
   };
   return {
@@ -209,6 +212,33 @@ describe('Races (#168)', () => {
       '🏆 New family best!Zip: 14.5 s',
     );
     expect(play).toHaveBeenCalledWith('goal-complete');
+    fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
+  });
+
+  it('tells the kid when a sibling beat their time, and Try again runs a time trial there (#243)', async () => {
+    const f = fake({
+      notices: vi
+        .fn<() => Promise<Notice[] | null>>()
+        .mockResolvedValueOnce([notice, { ...notice, id: 'n2', course: 'srv-c2', course_name: 'Leo loop' }])
+        .mockResolvedValue(null),
+    });
+    await setup(f.backend);
+    const card = screen.getByRole('dialog', { name: 'Beaten time' });
+    expect(card.textContent).toContain("📣 Ava's Blip beat your time on Ava maze!");
+    expect(card.textContent).toContain('⏱️ 12.4 s');
+    // Later: seen, and the next one shows.
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(f.backend.seen).toHaveBeenCalledWith('srv-c1');
+    expect(screen.getByRole('dialog', { name: 'Beaten time' }).textContent).toContain('Leo loop');
+    // Try again: seen, and a time trial on that course.
+    fireEvent.click(screen.getByRole('button', { name: '⏱️ Try again' }));
+    await flush();
+    expect(f.backend.seen).toHaveBeenLastCalledWith('srv-c2');
+    expect(f.backend.trial).toHaveBeenCalledWith('srv-c2');
+    expect(screen.getByRole('dialog', { name: 'Time trial countdown' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Beaten time' })).toBeNull();
+    await wait(TRIAL_COUNTDOWN_MS);
+    await wait(trial.limit_ticks * 100 + 5000);
     fireEvent.click(screen.getByRole('button', { name: '👍 OK' }));
   });
 

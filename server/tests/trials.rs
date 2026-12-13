@@ -314,3 +314,131 @@ async fn kids_run_time_trials_and_the_family_board_keeps_the_best_times() {
     assert_eq!(leos[0]["brainling"], json!("Zip"));
     assert_eq!(leos[0]["finished"], json!(true));
 }
+
+#[tokio::test]
+async fn a_kid_hears_when_a_sibling_beats_their_top_time() {
+    let app = app().await;
+    assert_eq!(
+        send(&app, Method::GET, "/api/trials/notices", &[], None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let (parent, kids) = family(&app).await;
+    let (ava, _) = &kids[0];
+    let (leo, _) = &kids[1];
+    let world = brainlings_sim::iq::test_course(1, 1).to_json();
+    let course = send(
+        &app,
+        Method::POST,
+        "/api/courses",
+        ava,
+        Some(json!({ "name": "Speedy", "try_ticks": 300, "world": world })),
+    )
+    .await
+    .json["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let trial = json!({ "course": course });
+    // Ava's Blip sets the first best: nobody to tell.
+    hatch(&app, ava, "Blip", &reference(6)).await;
+    assert_eq!(
+        send(&app, Method::POST, "/api/trials", ava, Some(trial.clone()))
+            .await
+            .json["family_best"],
+        json!(true)
+    );
+    assert_eq!(
+        send(&app, Method::GET, "/api/trials/notices", ava, None)
+            .await
+            .json,
+        json!([])
+    );
+    // Leo's Zip is faster: Ava hears about it, Leo doesn't.
+    hatch(&app, leo, "Zip", &reference(7)).await;
+    let beat = send(&app, Method::POST, "/api/trials", leo, Some(trial.clone()))
+        .await
+        .json;
+    assert_eq!(beat["family_best"], json!(true));
+    assert_eq!(
+        send(&app, Method::GET, "/api/trials/notices", leo, None)
+            .await
+            .json,
+        json!([])
+    );
+    let n = send(&app, Method::GET, "/api/trials/notices", ava, None)
+        .await
+        .json;
+    assert_eq!(n.as_array().unwrap().len(), 1);
+    assert_eq!(n[0]["course"], json!(course));
+    assert_eq!(n[0]["course_name"], json!("Speedy"));
+    assert_eq!(n[0]["by"], json!("Leo"));
+    assert_eq!(n[0]["brainling"], json!("Zip"));
+    assert_eq!(n[0]["ticks"], beat["outcome"]["ticks"]);
+    // Beating your own best, or not beating the best, tells nobody.
+    send(&app, Method::POST, "/api/trials", leo, Some(trial.clone())).await;
+    send(&app, Method::POST, "/api/trials", ava, Some(trial.clone())).await;
+    assert_eq!(
+        send(&app, Method::GET, "/api/trials/notices", leo, None)
+            .await
+            .json,
+        json!([])
+    );
+    assert_eq!(
+        send(&app, Method::GET, "/api/trials/notices", ava, None)
+            .await
+            .json
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    // Seen: gone (only Ava's own are marked).
+    assert_eq!(
+        send(
+            &app,
+            Method::POST,
+            "/api/trials/notices/seen",
+            ava,
+            Some(trial.clone())
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(&app, Method::GET, "/api/trials/notices", ava, None)
+            .await
+            .json,
+        json!([])
+    );
+    // It's in the family download.
+    let export: Value = serde_json::from_slice(
+        &app.router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/family/export")
+                    .header(header::COOKIE, parent.join("; "))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    let avas = &export["kids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["name"] == "Ava")
+        .unwrap()["trial_notices"];
+    assert_eq!(avas[0]["beaten_by"], json!("Leo"));
+    assert_eq!(avas[0]["seen"], json!(true));
+}

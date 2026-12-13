@@ -8,6 +8,7 @@ import {
   NO_BRAINLING,
   useRaceBackend,
   type RaceRecord,
+  type Notice,
   type Place,
   type RaceSummary,
   type RaceView,
@@ -148,6 +149,8 @@ export function RaceProvider({ children }: { children: ReactNode }) {
   // The time trial being played back, and its result (#236).
   const [trial, setTrial] = useState<{ view: RaceView; result: Trial; start: number } | null>(null);
   const trials = useRef(0);
+  // "Ava beat your time!" (#243): the latest, until the kid answers it.
+  const [notices, setNotices] = useState<Notice[]>([]);
   // Races this tablet is done with (answered, cancelled, or watched to the end).
   const done = useRef(new Set<string>());
 
@@ -229,6 +232,40 @@ export function RaceProvider({ children }: { children: ReactNode }) {
       live = false;
     };
   }, [backend, me, ended]);
+
+  // Beaten times: when they start playing, and after each race or time trial.
+  useEffect(() => {
+    if (!backend || !me) return;
+    let live = true;
+    void backend.notices().then((n) => {
+      if (live && n) setNotices(n);
+    });
+    return () => {
+      live = false;
+    };
+  }, [backend, me, ended]);
+
+  /** Runs a time trial on course `course` (its id on the server, or null when it couldn't get there). */
+  const startTrial = (course: Promise<string | null>) => {
+    if (!backend) return;
+    void course
+      .then((c) => (c ? backend.trial(c) : null))
+      .then((t) => {
+        if (t === NO_BRAINLING) setProblem('You need a Brainling to race!');
+        else if (!t || !account) setProblem("Couldn't start the time trial. Try again!");
+        else {
+          trials.current += 1;
+          const view = trialView(t, `trial-${String(trials.current)}`, account.profile);
+          setTrial({ view, result: t, start: Date.now() + TRIAL_COUNTDOWN_MS });
+        }
+      });
+  };
+
+  /** The kid has answered a notice: it (and any others on that course) won't show again. */
+  const answer = (n: Notice) => {
+    setNotices((all) => all.filter((x) => x.course !== n.course));
+    void backend?.seen(n.course);
+  };
 
   const finish = (id: string) => {
     generation.current += 1;
@@ -485,17 +522,7 @@ export function RaceProvider({ children }: { children: ReactNode }) {
                       // A course saved a moment ago may still be on its way to the server.
                       const onServer = handle.courseOnServer?.(c.id) ?? Promise.resolve(c.id);
                       if (!opponent) {
-                        void onServer
-                          .then((course) => (course ? backend.trial(course) : null))
-                          .then((t) => {
-                            if (t === NO_BRAINLING) setProblem('You need a Brainling to race!');
-                            else if (!t || !account) setProblem("Couldn't start the time trial. Try again!");
-                            else {
-                              trials.current += 1;
-                              const view = trialView(t, `trial-${String(trials.current)}`, account.profile);
-                              setTrial({ view, result: t, start: Date.now() + TRIAL_COUNTDOWN_MS });
-                            }
-                          });
+                        startTrial(onServer);
                         return;
                       }
                       void onServer
@@ -540,6 +567,38 @@ export function RaceProvider({ children }: { children: ReactNode }) {
         >
           OK
         </button>
+      </Card>
+    );
+  } else if (backend && notices[0]) {
+    const n = notices[0];
+    overlay = (
+      <Card label="Beaten time">
+        <Face name={n.by} colour={n.by_colour} big />
+        <h2 className="mt-2 font-display text-2xl font-extrabold text-sky-900">
+          📣 {n.by}'s {n.brainling} beat your time on {n.course_name}!
+        </h2>
+        <p className="my-2 text-lg font-bold text-slate-700">⏱️ {secs(n.ticks)}</p>
+        <div className="mt-3 flex gap-3">
+          <button
+            type="button"
+            className={`${BIG} bg-amber-400 text-amber-950`}
+            onClick={() => {
+              answer(n);
+              startTrial(Promise.resolve(n.course));
+            }}
+          >
+            ⏱️ Try again
+          </button>
+          <button
+            type="button"
+            className={`${BIG} bg-slate-200 text-slate-800`}
+            onClick={() => {
+              answer(n);
+            }}
+          >
+            Later
+          </button>
+        </div>
       </Card>
     );
   }
