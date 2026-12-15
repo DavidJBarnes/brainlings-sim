@@ -161,6 +161,12 @@ pub fn train(
 }
 
 /// Like [`train`], stopping after at most `max_epochs` epochs.
+///
+/// The brain it leaves is a running average of the weights over about the last pass (#245), not
+/// where the last step happened to land. The tablet retrains after every lesson in a short burst
+/// with a fresh optimizer, and the last step's weights jumped around: a simulated kid's IQ moved
+/// 11.6 a lesson on average with 18 drops of 15+ over five kids; averaged, 7.6 with 4, and the IQ
+/// it ends up at went from 89 to 98 (`tests/steady_experiment.rs`).
 pub fn train_for(
     net: &mut Mlp,
     data: &Dataset,
@@ -168,6 +174,19 @@ pub fn train_for(
     max_epochs: u32,
     budget_ms: f64,
     now_ms: &mut dyn FnMut() -> f64,
+) -> TrainReport {
+    train_averaged(net, data, rng, max_epochs, budget_ms, now_ms, true)
+}
+
+/// [`train_for`], with the running average of the weights (`average`) or without.
+fn train_averaged(
+    net: &mut Mlp,
+    data: &Dataset,
+    rng: &mut Pcg32,
+    max_epochs: u32,
+    budget_ms: f64,
+    now_ms: &mut dyn FnMut() -> f64,
+    average: bool,
 ) -> TrainReport {
     let start = now_ms();
     let mut report = TrainReport {
@@ -183,6 +202,11 @@ pub fn train_for(
     let mut order: Vec<usize> = (0..data.len()).collect();
     let mut history: Vec<f32> = Vec::new();
     let mut dlogits = [0.0_f32; NUM_ACTIONS];
+    // Each step weighs 1/steps-per-pass, so the average covers about the last pass however far a
+    // time limit lets training go.
+    #[allow(clippy::cast_precision_loss)] // Batches per pass are far below 2^24.
+    let rate = 1.0 / data.len().div_ceil(BATCH_SIZE) as f32;
+    let mut averaged = net.params().to_vec();
     'epochs: for _ in 0..max_epochs {
         rng.shuffle(&mut order);
         let (mut loss_sum, mut weight_sum) = (0.0_f32, 0.0_f32);
@@ -205,6 +229,9 @@ pub fn train_for(
                 net.backward(&trace, &dlogits, &mut grad, false);
             }
             adam.step(net.params_mut(), &grad);
+            for (a, p) in averaged.iter_mut().zip(net.params()) {
+                *a += rate * (p - *a);
+            }
         }
         report.epochs += 1;
         report.final_loss = loss_sum / weight_sum.max(1e-12);
@@ -215,6 +242,9 @@ pub fn train_for(
                 break;
             }
         }
+    }
+    if average {
+        net.params_mut().copy_from_slice(&averaged);
     }
     report
 }
@@ -259,6 +289,38 @@ pub fn obs_size() -> usize {
 mod tests {
     use super::*;
     use crate::mlp::ARCHITECTURE;
+
+    #[test]
+    fn averaging_makes_retraining_steadier() {
+        // Retraining the same brain on the same lessons with different shuffles (#245): the
+        // averaged results agree more closely than where the last steps landed.
+        let data = toy_dataset(600);
+        let start = Mlp::new(&ARCHITECTURE, &mut Pcg32::new(9));
+        let spread = |average: bool| {
+            let runs: Vec<Vec<f32>> = (0..2)
+                .map(|seed| {
+                    let mut net = start.clone();
+                    train_averaged(
+                        &mut net,
+                        &data,
+                        &mut Pcg32::new(seed),
+                        3,
+                        f64::INFINITY,
+                        &mut || 0.0,
+                        average,
+                    );
+                    net.params().to_vec()
+                })
+                .collect();
+            runs[0].iter().zip(&runs[1]).map(|(a, b)| (a - b).powi(2)).sum::<f32>()
+        };
+        assert!(
+            spread(true) < 0.75 * spread(false),
+            "{} vs {}",
+            spread(true),
+            spread(false)
+        );
+    }
 
     #[test]
     fn weights_follow_spec() {
