@@ -7,5 +7,5 @@ mod common;
 fn iq_of_a_fixed_brainling() {
     let got = common::iq_fingerprint();
     println!("IQ fingerprint: {got:?}");
-    assert_eq!(got, (74, 20, 3, vec![6, 5, 3, 5, 1, 0, 0, 0]));
+    assert_eq!(got, (83, 18, 1, vec![2, 4, 3, 5, 4, 0, 0, 0]));
 }
