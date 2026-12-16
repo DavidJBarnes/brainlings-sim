@@ -76,6 +76,27 @@ describe('Game: build', () => {
 });
 
 describe('Game: teach', () => {
+  it('tidies a demonstration that wanders off and comes back (#250)', async () => {
+    const h = await makeHandle();
+    const { game, store, controls } = h;
+    game.setMode('teach');
+    // Out a few steps, turn right round, and back to where it started, then a little further on.
+    controls.press('brainling', 'forward');
+    ticks(game, 15);
+    controls.release('brainling', 'forward');
+    controls.press('brainling', 'left');
+    ticks(game, 12);
+    controls.release('brainling', 'left');
+    controls.press('brainling', 'forward');
+    ticks(game, 20);
+    controls.release('brainling', 'forward');
+    game.teachDone();
+    const end = h.log.all().find((e) => e.type === 'teach_end')?.data as { frames: number; tidied: number };
+    expect(end.tidied).toBeGreaterThan(20);
+    expect(dataset_len(store.getState().slots[0]?.dataset ?? '')).toBe(end.frames);
+    await until(() => !store.getState().training);
+  });
+
   it('records from the first input, trims idle ticks, trains on Done and reshuffles', async () => {
     const h = await makeHandle();
     const { game, store, controls } = h;
@@ -101,7 +122,7 @@ describe('Game: teach', () => {
     // 5 forward ticks kept; the 2 idle ticks before Done are trimmed.
     expect(dataset_len(store.getState().slots[0]?.dataset ?? '')).toBe(5);
     expect(store.getState().slots[0]?.teaches).toBe(1);
-    expect(h.log.all().find((e) => e.type === 'teach_end')?.data).toEqual({ ticks: 7, frames: 5 });
+    expect(h.log.all().find((e) => e.type === 'teach_end')?.data).toEqual({ ticks: 7, frames: 5, tidied: 0 });
     expect(game.curr.brainling).not.toEqual(firstStart);
     expect(store.getState().layout).toBe(layout);
     expect(store.getState().training).toBe(true);
