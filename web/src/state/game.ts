@@ -2,6 +2,7 @@ import type { Cue, Sfx } from '../audio/sfx';
 import type { Controls } from '../input/controls';
 import type { EventLog } from '../log/events';
 import { FINE_TUNE_EPOCHS, type Trained } from '../sim/protocol';
+import { tidyFrames, type Spot } from './tidy';
 import {
   Action,
   MODE_CODE,
@@ -157,11 +158,25 @@ export interface GameDeps {
 class Recording {
   obs: number[] = [];
   actions: number[] = [];
+  /** Where the Brainling was for each frame (Teach records them, for tidying, #250). */
+  spots: Spot[] = [];
 
-  /** Adds one frame. */
-  push(obs: Float32Array, action: number): void {
+  /** Adds one frame (and where the Brainling was, when known). */
+  push(obs: Float32Array, action: number, spot?: Spot): void {
     for (const v of obs) this.obs.push(v);
     this.actions.push(action);
+    if (spot) this.spots.push(spot);
+  }
+
+  /** Tidies the demonstration (#250) when every frame has its spot; returns the frames left. */
+  tidy(): number {
+    if (this.spots.length !== this.actions.length) return 0;
+    const width = this.actions.length > 0 ? this.obs.length / this.actions.length : 0;
+    const kept = tidyFrames(this.spots);
+    this.obs = kept.flatMap((i) => this.obs.slice(i * width, (i + 1) * width));
+    this.actions = kept.map((i) => this.actions[i] ?? Action.Wait);
+    this.spots = kept.map((i) => this.spots[i] ?? { x: 0, z: 0, holding: false });
+    return this.spots.length;
   }
 
   /** Number of frames. */
@@ -176,12 +191,14 @@ class Recording {
     while (keep > 0 && this.actions[keep - 1] === action) keep -= 1;
     this.actions.length = keep;
     this.obs.length = keep * width;
+    this.spots.length = Math.min(this.spots.length, keep);
   }
 
   /** Moves all of `other`'s frames onto the end of this buffer. */
   take(other: Recording): void {
     this.obs.push(...other.obs);
     this.actions.push(...other.actions);
+    this.spots.push(...other.spots);
     other.clear();
   }
 
@@ -189,6 +206,7 @@ class Recording {
   clear(): void {
     this.obs = [];
     this.actions = [];
+    this.spots = [];
   }
 }
 
@@ -292,9 +310,11 @@ export class Game {
       r = this.d.session.step(null, avatar, MODE_CODE.build);
     } else if (mode === 'teach') {
       if (!recording && kid !== null) this.startRecording();
+      // Where it was when it looked (the observation is taken before the step).
+      const at = { x: this.curr.brainling.x, z: this.curr.brainling.z, holding: this.curr.holding !== null };
       r = this.d.session.step(kid, avatar, MODE_CODE.teach);
       if (this.s.recording) {
-        this.teach.push(r.observation, r.action);
+        this.teach.push(r.observation, r.action, at);
         this.teachIdle = kid === null ? this.teachIdle + 1 : 0;
         // Kids don't know to tap the small ✅ (#148): ask once the demonstration reaches the goal
         // or the kid stops. (Setting a goal has its own "That's the goal".)
@@ -460,11 +480,13 @@ export class Game {
     const ticks = this.teach.length;
     // Idle ticks between the last real input and pressing Done would teach "sit still here".
     this.teach.trimTrailing(Action.Wait);
-    const frames = this.teach.length;
+    const trimmed = this.teach.length;
+    // Wandering off and coming back teaches doubling back (#250): those loops go.
+    const frames = this.teach.tidy();
     this.appendFrames(this.teach, SampleKind.Demo);
     this.d.store.setState({ recording: false, teachAsk: false });
     this.updateSlot((s) => ({ ...s, teaches: s.teaches + 1 }));
-    this.log('teach_end', { ticks, frames });
+    this.log('teach_end', { ticks, frames, tidied: trimmed - frames });
     this.d.session.end_try();
     this.newTeachRound();
     this.requestTraining();
